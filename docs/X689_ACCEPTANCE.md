@@ -1,0 +1,50 @@
+# X689 harness acceptance
+
+Use a full-feature debug build on the X689 (Android 11 / API 30) and record the
+commit, flavor, app PID, Termux and Shizuku/rish versions. Track results in
+[#387](https://github.com/obieda-hussien/OmniDev-Workspace/issues/387).
+
+## Scheduled write fixture
+
+Run this command using the Termux backend in an isolated test workspace. Replace
+`x689-run-001` with the scheduled occurrence ID before scheduling. Use a new
+ID for each independent trial and preserve the original ID during recovery.
+
+```sh
+mkdir -p "$HOME/omni-acceptance" || exit
+printf '%s\n' 'x689-run-001' >> "$HOME/omni-acceptance/effects.log" || exit
+sleep 45
+printf '%s\n' 'x689-run-001 done'
+```
+
+Watch the log from a separate Termux session. Kill only the Omni app process
+after the new line appears and before the delayed reply. Confirm the original
+PID disappeared. If Android keeps the process alive, mark that attempt
+blocked. Run force-stop as a separate case and reopen Omni manually afterward.
+
+Open Omni and inspect the scheduled occurrence and its evidence. Reopen again
+and trigger any offered resume flow. Count matching lines with
+`grep -Fxc -- 'x689-run-001' "$HOME/omni-acceptance/effects.log"`.
+Compare the count with the recorded dispatches. Expected result is one dispatch
+and one effect, with the original outcome uncertain until reconciled.
+A later recurrence with a different occurrence ID is expected to be independent.
+
+Repeat the fixture with these boundaries:
+
+| Boundary | Expected result |
+| --- | --- |
+| Process dies before dispatch | At most one execution, only after confirming no prior dispatch |
+| Process dies after effect, before receipt | No automatic replay, even through a different backend |
+| Process dies after receipt is saved | Resume from the checkpoint without repeating the action |
+| Tool times out after effect | Preserve uncertainty and verify through a read-only action |
+
+## Backends and evidence
+
+- For Termux, check a successful read and a nonzero exit with distinct stdout
+  and stderr. Repeat after removing and restoring permission.
+- For Shizuku and rish, run `id` and confirm the recorded backend. Repeat with
+  Shizuku stopped, then restarted. Check that any fallback is authorized.
+- Run each failure case three times, including a screen-off trial where the
+  device permits it. Log occurrence ID, dispatch count, effect count, receipt
+  status, timestamps and Pass/Fail/Blocked in the issue. Remove personal paths
+  and sensitive data from shared logs.
