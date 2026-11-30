@@ -17,7 +17,7 @@ buildscript {
             add("classpath", "com.google.protobuf:protobuf-kotlin:3.25.5")
             add("classpath", "org.jdom:jdom2:2.0.6.1")
             add("classpath", "commons-beanutils:commons-beanutils:1.11.0")
-            add("classpath", "org.apache.commons:commons-lang3:3.21.0")
+            add("classpath", "org.apache.commons:commons-lang3:3.22.0")
             add("classpath", "org.bitbucket.b_c:jose4j:0.9.7")
             add("classpath", "org.bouncycastle:bcpg-jdk18on:1.87")
             add("classpath", "org.jsoup:jsoup:1.23.2")
