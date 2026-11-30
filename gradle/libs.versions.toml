@@ -23,7 +23,7 @@ room = "2.8.5"
 ksp = "2.3.14"
 shizuku = "13.1.5"
 browser = "1.10.0"
-jsoup = "1.23.2"
+jsoup = "1.24.1"
 
 # Additional AI agent dependencies.
 # OkHttp 5.5+ requires compileSdk 37; keep the API 36-compatible line.
