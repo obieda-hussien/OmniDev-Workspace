@@ -48,7 +48,12 @@ class StructuredPlanRoomTest {
             val expected = scenario(roomTaskStateStore(db))
             db.close()
             db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).build()
-            assertEquals(expected, roomTaskStateStore(db).snapshot("task"))
+            val reopened = roomTaskStateStore(db).snapshot("task")!!
+            assertEquals(expected, reopened)
+            val metadata = checkNotNull(PlanCodec.metadata(reopened.latestPlan!!.metadataJson))
+            val restored = PlanCodec.restore(metadata, reopened.currentSteps)
+            assertEquals(plan().objective, restored.objective)
+            assertEquals(listOf("S1", "S2", "S3"), restored.steps.map { it.key })
             // Reconstruct just the v18 plan table. User data and invocation evidence remain intact.
             val raw = db.openHelper.writableDatabase
             raw.execSQL("ALTER TABLE agent_task_plans RENAME TO old_plans")
