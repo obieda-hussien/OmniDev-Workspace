@@ -70,6 +70,7 @@ data class Evaluation(
 
 /** Pure checks of a finish claim against runtime-produced evidence. No model output is trusted here. */
 object FinishVerifier {
+    private val FILE_METADATA_READS = setOf("file_info", "god_stat_file", "god_list_directory", "find_files")
 
     fun evaluate(ctx: VerificationContext, request: FinishRequest): Evaluation {
         val problems = ArrayList<String>()
@@ -165,7 +166,7 @@ object FinishVerifier {
             // Unknown targets are unverifiable: an unrelated or pathless read is not proof.
             path == null || evidence.none { r ->
                 r.seq > m.seq && r.kind == EvidenceKinds.Kind.READ && r.outcome == Outcome.OK &&
-                    EvidenceKinds.pathOf(r.target) == path
+                    r.tool !in FILE_METADATA_READS && EvidenceKinds.pathOf(r.target) == path
             }
         }
     }

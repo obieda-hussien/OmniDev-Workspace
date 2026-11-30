@@ -261,6 +261,8 @@ class FinishProtocolTest {
         assertTrue(r.state.nextAction().contains("/p/Foo.kt"))
         r.run("c2", "read_file", mapOf("path" to "/p/Other.kt"), "unrelated")
         assertTrue(r.finish("status" to "completed", "summary" to "d", "evidence" to "c1") is GateResult.Reject)
+        r.run("stat", "file_info", mapOf("path" to "/p/Foo.kt"), "File size: 15 bytes")
+        assertTrue(r.finish("status" to "completed", "summary" to "d", "evidence" to "c1,stat") is GateResult.Reject)
         r.run("c3", "read_file", mapOf("path" to "/p/Foo.kt"), "patched content")
         assertTrue(r.finish("status" to "completed", "summary" to "d", "evidence" to "c1,c3") is GateResult.Publish)
     }
