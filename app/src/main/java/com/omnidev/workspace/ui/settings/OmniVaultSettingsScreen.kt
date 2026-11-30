@@ -1,5 +1,9 @@
 package com.omnidev.workspace.ui.settings
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,13 +22,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import com.omnidev.workspace.data.vault.OmniVault
 import com.omnidev.workspace.data.vault.VaultAccessPolicy
@@ -34,6 +43,7 @@ import com.omnidev.workspace.data.vault.VaultAccessPolicy
 @Composable
 fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
     var showFinance by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
     if (showFinance) {
         FinanceVaultScreen { showFinance = false }
         return
@@ -42,10 +52,30 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
     val vault = remember(context) { OmniVault(context) }
     var site by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
     var references by remember { mutableStateOf(vault.listReferences()) }
     var message by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<OmniVault.Reference?>(null) }
+
+    val activity = remember(context) {
+        generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(activity, lifecycle) {
+        val window = activity?.window
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
+        window?.addFlags(flag)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) password = ""
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            password = ""
+            if (!alreadySecure) window?.clearFlags(flag)
+        }
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("OmniVault") },
@@ -58,7 +88,10 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
             item {
                 Text("Encrypted credentials", style = MaterialTheme.typography.titleMedium)
                 Text("Stored on this device only. Agents cannot read passwords. Automatic login is disabled.")
-                TextButton(onClick = { showFinance = true }) { Text("Bank accounts and cards") }
+                TextButton(onClick = {
+                    password = ""
+                    showFinance = true
+                }) { Text("Bank accounts and cards") }
             }
             item {
                 OutlinedTextField(site, { site = it.take(240) },
@@ -74,6 +107,7 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
                 OutlinedTextField(password, { password = it.take(2048) },
                     label = { Text("Password or secret") },
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             item {
