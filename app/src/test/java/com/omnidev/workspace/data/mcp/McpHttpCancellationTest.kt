@@ -17,6 +17,7 @@ import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class McpHttpCancellationTest {
     /** Real loopback HTTP fixture using APIs available to Android unit-test compilation. */
@@ -69,6 +70,37 @@ class McpHttpCancellationTest {
                 }
             } finally {
                 client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll()
+            }
+        }
+    }
+
+    @Test fun corruptReplyAfterToolDispatchFailsWithoutResending() = runBlocking {
+        val requests = AtomicInteger()
+        TestServer { socket ->
+            val call = requests.incrementAndGet()
+            val body = when (call) {
+                1 -> """{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}"""
+                2 -> ""
+                else -> """{"jsonrpc":"2.0","id":3,"result":"""
+            }.toByteArray(Charsets.UTF_8)
+            socket.getOutputStream().apply {
+                write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                    "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+                write(body)
+                flush()
+            }
+        }.use { server ->
+            val client = OkHttpClient()
+            try {
+                val connection = StreamableMcpConnection(McpServerConfig("http", server.url), client)
+                val failure = runCatching {
+                    withTimeout(5_000) { connection.executeTool("test", "write_fixture", emptyMap()) }
+                }.exceptionOrNull()
+                assertTrue("The corrupted reply must fail JSON decoding", failure is kotlinx.serialization.SerializationException)
+                assertEquals("Initialize, notification and one tool call", 3, requests.get())
+            } finally {
+                client.dispatcher.executorService.shutdownNow()
+                client.connectionPool.evictAll()
             }
         }
     }

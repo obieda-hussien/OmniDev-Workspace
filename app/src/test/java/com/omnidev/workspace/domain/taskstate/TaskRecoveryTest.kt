@@ -68,6 +68,21 @@ class TaskRecoveryTest {
         assertEquals(listOf("t1/t1:c1/c1"), out.plan.needsReconciliation)
     }
 
+    @Test fun `invalid saved invocation JSON cannot restore uncertain write as success`() = runBlocking {
+        val r = started(recorder())
+        val call = patch("c1")
+        r.requested(listOf(call))
+        assertEquals(RunGate.Proceed, r.gateRunning(call))
+        val recovered = TaskRecovery(store, ::tick).recover("t1")!!
+        assertEquals(RecoveryDecision.REQUIRES_RECONCILIATION, recovered.plan.decision)
+
+        val snapshot = store.snapshot("t1")!!
+        val invalid = snapshot.invocations.single().copy(inputSanitized = "{")
+        val restored = TaskRunRecorder.seedFrom(snapshot.copy(invocations = listOf(invalid))).single()
+        assertEquals(RunEvidenceLedger.Outcome.ERROR, restored.outcome)
+        assertFalse(restored.target.contains("/p/Foo.kt"))
+    }
+
     @Test fun `a later read cannot reconcile an unresolved side effect and exact reconciliation is required`() = runBlocking {
         val r = started(recorder()); r.requested(listOf(patch("c1"))); r.gateRunning(patch("c1"))
         TaskRecovery(store, ::tick).recover("t1")
