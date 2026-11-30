@@ -110,6 +110,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Trace Navigation 2.10.2 on the Lite runtime classpath
+        run: |
+          catalog=gradle/libs.versions.toml
+          baseline="$(mktemp)"
+          cp "$catalog" "$baseline"
+          trap 'cp "$baseline" "$catalog"' EXIT
+          sed -i 's/^navigationCompose = "2\.9\.7"$/navigationCompose = "2.10.2"/' "$catalog"
+          grep -Fx 'navigationCompose = "2.10.2"' "$catalog"
+          bash .github/scripts/gradle-with-retry.sh --no-daemon --max-workers 1 \
+            -Dorg.gradle.jvmargs="$CI_GRADLE_JVMARGS" \
+            :app:dependencyInsight --configuration liteReleaseRuntimeClasspath \
+            --dependency androidx.window
+
       - name: Fast quality compile gate
         run: |
           bash .github/scripts/gradle-with-retry.sh --no-daemon --max-workers 1 \
