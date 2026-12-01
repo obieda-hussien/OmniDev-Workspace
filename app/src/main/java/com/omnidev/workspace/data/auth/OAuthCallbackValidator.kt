@@ -12,13 +12,19 @@ import java.nio.charset.StandardCharsets
  * No browser launch, token exchange, storage or legacy OAuth re-enablement occurs here.
  */
 internal object OAuthCallbackValidator {
-    internal class VerifiedCode(code: String, verifier: String) {
+    internal class VerifiedCode(
+        code: String,
+        verifier: String,
+        private val acceptedAtMillis: Long,
+        private val expiresAtMillis: Long
+    ) {
         private class Credentials(val code: String, val verifier: String)
         private val pending = AtomicReference<Credentials?>(Credentials(code, verifier))
 
-        /** Claims the credentials once, even if exchange fails or is cancelled. */
-        suspend fun <T : Any> exchangeOnce(exchange: suspend (String, String) -> T): T? {
+        /** Claims the credentials once, within the original PKCE lifetime. Use the same clock as callback validation. */
+        suspend fun <T : Any> exchangeOnce(nowMillis: Long, exchange: suspend (String, String) -> T): T? {
             val credentials = pending.getAndSet(null) ?: return null
+            if (nowMillis < acceptedAtMillis || nowMillis >= expiresAtMillis) return null
             return exchange(credentials.code, credentials.verifier)
         }
 
@@ -62,7 +68,7 @@ internal object OAuthCallbackValidator {
         val state = fields["state"] ?: return null
         if (code.length > 2048 || code.any { it.isWhitespace() || Character.isISOControl(it) }) return null
         val verifier = transaction.consumeVerifier(state, nowMillis) ?: return null
-        return VerifiedCode(code, verifier)
+        return VerifiedCode(code, verifier, nowMillis, transaction.expiresAtMillis)
     }
 
     private fun decode(value: String): String? {
