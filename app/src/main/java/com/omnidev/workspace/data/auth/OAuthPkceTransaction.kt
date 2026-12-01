@@ -14,7 +14,7 @@ internal class OAuthPkceTransaction private constructor(
     val codeChallenge: String,
     private val verifier: String,
     private val issuedAtMillis: Long,
-    private val expiresAtMillis: Long
+    internal val expiresAtMillis: Long
 ) {
     private val consumed = AtomicBoolean(false)
 
