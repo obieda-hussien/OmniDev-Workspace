@@ -21,7 +21,8 @@ internal data class TeamOperation(val callId: String, val tool: String, val read
 @Serializable
 internal data class TeamWorkerAttempt(val assignment: WorkerAssignment, val status: TaskStatus = TaskStatus.RUNNING,
     val stage: String = "STARTING", val operations: List<TeamOperation> = emptyList(),
-    val checkpoint: WorkerCheckpoint? = null, val failure: String = "", val intervention: Boolean = false)
+    val checkpoint: WorkerCheckpoint? = null, val failure: String = "", val intervention: Boolean = false,
+    val tokenReservation: Int = 0)
 
 @Serializable
 internal data class TeamPlan(val revision: Long, val objective: String, val tasks: List<SwarmTask>, val reason: String,

@@ -416,6 +416,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
             val workerIdentity = assignment.identity.copy(sessionId = sessionId)
             var reviewTerminal: com.omnidev.workspace.domain.engine.completion.FinishStatus? = null
             val observedToolResults = mutableListOf<String>()
+            var workerTokens = 0
             try {
                 workerPipeline.execute(
                     userMessage = workerPrompt,
@@ -463,6 +464,8 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                         is AgentEvent.Thinking -> send(SwarmEvent.WorkerThinking(task, event.iteration))
                         is AgentEvent.ThinkingBlock -> send(SwarmEvent.WorkerThinkingBlock(task, event.content))
                         is AgentEvent.TokenUsageUpdate -> {
+                            workerTokens = (workerTokens.toLong() + event.iterationTokens.coerceAtLeast(0))
+                                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                             observedTeamTokens.addAndGet(event.iterationTokens.coerceAtLeast(0))
                             send(
                                 SwarmEvent.WorkerTokenUsage(
@@ -499,7 +502,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 reviewTerminal = receipt.status.takeIf { it != com.omnidev.workspace.domain.engine.completion.FinishStatus.INCOMPLETE }
                 taskError = "Worker result not accepted: ${receipt.reason}"
             }
-            durable?.checkpoint(assignment, observer, completionReport, taskResult, receipt, taskError)
+            durable?.checkpoint(assignment, observer, completionReport, taskResult, receipt, taskError, workerTokens.takeIf { it > 0 })
             val toolEvidence = observedToolResults.joinToString("\n").take(MAX_WORKER_TOOL_EVIDENCE_CHARS)
             if (taskError == null) return TaskOutcome(task, taskResult, toolEvidence = toolEvidence, receipt = receipt)
 

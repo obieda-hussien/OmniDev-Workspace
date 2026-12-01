@@ -13,16 +13,30 @@ import kotlinx.coroutines.withContext
 internal class DurableTeamRun private constructor(private val store: TeamStateEngine, val id: String,
     private val owner: String, val startingRecord: TeamRecord) {
     companion object {
+        private val liveCoordinators = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         suspend fun open(store: TeamStateEngine, id: String, sessionId: Long?, objective: String,
             scopePath: String, resumed: Boolean): DurableTeamRun {
             val owner = UUID.randomUUID().toString()
-            if (resumed) require(store.load(id)?.scopePath == scopePath) { "Resume must retain the saved execution scope" }
-            val record = if (resumed) store.claim(id, sessionId, owner) else store.create(id, sessionId, objective, scopePath, owner)
-            return DurableTeamRun(store, id, owner, record)
+            require(liveCoordinators.putIfAbsent(id, owner) == null) { "Team coordinator is still active in this process" }
+            try {
+                if (resumed) require(store.load(id)?.scopePath == scopePath) { "Resume must retain the saved execution scope" }
+                val record = if (resumed) store.claim(id, sessionId, owner) else store.create(id, sessionId, objective, scopePath, owner)
+                return DurableTeamRun(store, id, owner, record)
+            } catch (error: Throwable) {
+                liveCoordinators.remove(id, owner)
+                throw error
+            }
         }
     }
     suspend fun heartbeat() = store.heartbeat(id, owner)
-    suspend fun release() = store.release(id, owner)
+    suspend fun release() {
+        try {
+            store.release(id, owner)
+        } finally {
+            liveCoordinators.remove(id, owner)
+        }
+    }
     suspend fun plan(revision: Long) = store.load(id)?.plans?.singleOrNull { it.revision == revision }
     suspend fun assertMayPlan() = store.assertMayPlan(id, owner)
     suspend fun savePlan(revision: Long, objective: String, tasks: List<SwarmTask>) = store.savePlan(id, owner, revision, objective, tasks)
@@ -41,8 +55,8 @@ internal class DurableTeamRun private constructor(private val store: TeamStateEn
     suspend fun beforeTool(a: WorkerAssignment, call: ToolCall) = store.beforeTool(id, owner, a, call)
     suspend fun observed(a: WorkerAssignment, event: AgentEvent.ToolResult) = store.observed(id, owner, a, event)
     suspend fun checkpoint(a: WorkerAssignment, observer: WorkerCompletionObserver, report: CompletionReport?,
-        output: String, receipt: WorkerReceipt, error: String?) = withContext(Dispatchers.Default) {
-        store.finishWorker(id, owner, a, observer, report, output, receipt, error)
+        output: String, receipt: WorkerReceipt, error: String?, observedTokens: Int?) = withContext(Dispatchers.Default) {
+        store.finishWorker(id, owner, a, observer, report, output, receipt, error, observedTokens)
     }
     suspend fun restore(protocol: TeamCompletionProtocol): Map<String, String> = withContext(Dispatchers.Default) {
         val record = requireNotNull(store.load(id))
