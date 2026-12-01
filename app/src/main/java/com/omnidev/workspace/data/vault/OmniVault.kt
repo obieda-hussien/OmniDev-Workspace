@@ -76,18 +76,22 @@ class OmniVault private constructor(context: Context, private val finance: Boole
             check(folder.isDirectory || folder.mkdirs()) { "Vault directory unavailable" }
 
             val id = UUID.randomUUID().toString()
-            val encoded = Charsets.UTF_8.encode(CharBuffer.wrap(secret))
-            val passwordBytes = ByteArray(encoded.remaining())
-            encoded.get(passwordBytes)
-            if (encoded.hasArray()) encoded.array().fill(0)
+            val passwordBytes = ByteArray(secret.size * 3)
             encodedSecret = passwordBytes
+            val encoded = ByteBuffer.wrap(passwordBytes)
+            val encoder = Charsets.UTF_8.newEncoder()
+            check(encoder.encode(CharBuffer.wrap(secret), encoded, true).isUnderflow) {
+                "Credential contains invalid Unicode"
+            }
+            check(encoder.flush(encoded).isUnderflow)
+            val passwordLength = encoded.position()
 
             DataOutputStream(buffer).apply {
                 writeByte(RECORD_VERSION)
                 writeUTF(cleanLabel)
                 writeUTF(origin)
-                writeInt(passwordBytes.size)
-                write(passwordBytes)
+                writeInt(passwordLength)
+                write(passwordBytes, 0, passwordLength)
                 flush()
             }
             plaintext = buffer.toByteArray()
