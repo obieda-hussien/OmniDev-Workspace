@@ -116,7 +116,7 @@
     "sha256": "8be92692ac294739c8d1ed45737b8adb82fc9aa706cf4320e65e5366b5547d71"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/RunToolCatalog.kt": {
-    "sha256": "24b9cb939036591354f02ecf6d17826db4b678d5de48dea503e0c0bca49b4997",
+    "sha256": "2d5227226010f4b06567db56daf73d7a59ba81022e9c2015a4056d22537ba78b",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/SensitiveObservationRedactor.kt": {
