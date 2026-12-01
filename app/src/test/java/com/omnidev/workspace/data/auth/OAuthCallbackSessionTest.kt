@@ -15,7 +15,7 @@ class OAuthCallbackSessionTest {
         val second = callbackFor(session.begin("client", 1001L))
 
         assertNull(session.accept(first, 1002L))
-        assertEquals("example-code", session.accept(second, 1002L)?.exchangeOnce { code, _ -> code })
+        assertEquals("example-code", session.accept(second, 1002L)?.exchangeOnce(1002L) { code, _ -> code })
         assertNull(session.accept(second, 1003L))
     }
 
