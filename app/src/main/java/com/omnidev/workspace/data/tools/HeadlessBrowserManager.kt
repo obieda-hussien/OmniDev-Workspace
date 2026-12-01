@@ -228,10 +228,13 @@ class HeadlessBrowserManager(context: Context) {
         }
     }
 
-    fun requestPasswordAutofill(): Boolean {
+    fun requestPasswordAutofill(visibleSessionId: String, visibleUrl: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 26) return false
         val session = activeSessionId?.let { sessions[it] } ?: return false
-        if (session.isIncognito || android.os.Build.VERSION.SDK_INT < 26) return false
         val view = session.webView ?: return false
+        if (!view.isAttachedToWindow || !PasswordAutofillTarget.matches(
+                visibleSessionId, visibleUrl, session.id, view.url, session.isIncognito, session.isPageLoading
+            )) return false
         val manager = view.context.getSystemService(android.view.autofill.AutofillManager::class.java) ?: return false
         if (!manager.isEnabled) return false
         manager.requestAutofill(view)
@@ -1186,6 +1189,16 @@ ACTIONS:
             session.isPageLoading = true
             session.currentUrl = normalizeLeadingSlashHttpUrl(url ?: session.currentUrl)
             session.lastReadiness = PageReadinessSignal() // Reset
+            emitSessionsUpdate()
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (view == null || view !== session.webView || session.isPageLoading || url.isNullOrBlank()) return
+            if (url != view.url) return
+            val currentUrl = normalizeLeadingSlashHttpUrl(url)
+            if (currentUrl == session.currentUrl) return
+            session.currentUrl = currentUrl
             emitSessionsUpdate()
         }
 

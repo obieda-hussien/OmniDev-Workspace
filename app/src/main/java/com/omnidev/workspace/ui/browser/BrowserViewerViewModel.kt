@@ -33,7 +33,7 @@ class BrowserViewerViewModel(
 
     val browserError = manager.browserError
     fun clearBrowserError() = manager.clearBrowserError()
-    fun requestPasswordAutofill() = manager.requestPasswordAutofill()
+    fun requestPasswordAutofill(sessionId: String, url: String) = manager.requestPasswordAutofill(sessionId, url)
 
     // ─── WebView access ───────────────────────────────────────────────────────
 

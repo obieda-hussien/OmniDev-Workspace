@@ -1,0 +1,18 @@
+package com.omnidev.workspace.data.tools
+
+import java.net.URI
+
+internal object PasswordAutofillTarget {
+    fun matches(
+        visibleSessionId: String,
+        visibleUrl: String,
+        activeSessionId: String,
+        committedUrl: String?,
+        incognito: Boolean,
+        loading: Boolean
+    ): Boolean {
+        if (incognito || loading || visibleSessionId != activeSessionId || visibleUrl != committedUrl) return false
+        val page = runCatching { URI(visibleUrl) }.getOrNull() ?: return false
+        return page.scheme.equals("https", ignoreCase = true) && page.host != null && page.rawUserInfo == null
+    }
+}

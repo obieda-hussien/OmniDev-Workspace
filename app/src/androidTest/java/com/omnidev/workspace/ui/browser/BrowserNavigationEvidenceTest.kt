@@ -63,6 +63,16 @@ class BrowserNavigationEvidenceTest {
                     val ready = navigate("/ready")
                     assertFalse(ready.output, ready.isError)
 
+                    compose.runOnIdle {
+                        checkNotNull(browser.getWebViewForSession(sessionId))
+                            .evaluateJavascript("history.pushState({}, '', '/login#form')", null)
+                    }
+                    compose.waitUntil(timeoutMillis = 5_000) {
+                        browser.sessionsFlow.value.any {
+                            it.id == sessionId && it.currentUrl == "$origin/login#form" && !it.isLoading
+                        }
+                    }
+
                     val canonicalized = navigate("/old/../ready?q=women's+jobs")
                     assertFalse(canonicalized.output, canonicalized.isError)
 
