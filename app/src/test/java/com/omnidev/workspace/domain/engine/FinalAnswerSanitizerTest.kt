@@ -13,7 +13,7 @@ class FinalAnswerSanitizerTest {
     }
 
     @Test fun `strips accidental cjk characters`() {
-        val clean = FinalAnswerSanitizer.clean("Result with 汉字 and normal English.")
+        val clean = FinalAnswerSanitizer.clean("Result with \u6c49\u5b57 and normal English.")
         assertFalse(clean.any {
             it.code in 0x3400..0x4DBF ||
                 it.code in 0x4E00..0x9FFF ||
@@ -22,8 +22,20 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("normal English"))
     }
 
+        @Test fun `preserves sourced script fragments and removes unrelated drift`() {
+        val raw = "Open \u6587\u4ef6.txt or \u05e9\u05dc\u05d5\u05dd.md. Result: \u0e44\u0e17\u0e22. Drift: \u6f22\u5b57."
+        val sources = sequenceOf("Please read \u6587\u4ef6.txt", "Output: \u05e9\u05dc\u05d5\u05dd.md, \u0e44\u0e17\u0e22")
+        assertEquals(raw.replace("\u6f22\u5b57", ""), FinalAnswerSanitizer.clean(raw, sources))
+    }
+
+        @Test fun `keeps script fragments in quotes and code`() {
+        val quoted = "“\u6587\u4ef6” and \"\u05e9\u05dc\u05d5\u05dd\" and `\u0e44\u0e17\u0e22`\n\n> \u6587\u4ef6\n\n```\n\u0e44\u0e17\u0e22\n```"
+        assertEquals(quoted, FinalAnswerSanitizer.clean(quoted))
+        assertEquals(quoted, FinalAnswerSanitizer.clean("\u6f22\u5b57 " + quoted))
+    }
+
     @Test fun `closes unbalanced fences and strips hebrew and thai letters`() {
-        val clean = FinalAnswerSanitizer.clean("النتيجה \u05D1\u05E6\u05D5\u05E8\u05D4 تمام\nكود:\n```kotlin\nval x = 1")
+        val clean = FinalAnswerSanitizer.clean("النتيج\u05d4 \u05D1\u05E6\u05D5\u05E8\u05D4 تمام\nكود:\n```kotlin\nval x = 1")
         assertFalse(clean.any { it in '\u0590'..'\u05FF' })
         assertTrue(clean.trimEnd().endsWith("```"))
         assertTrue(clean.contains("\n\n```kotlin"))
