@@ -1192,6 +1192,16 @@ ACTIONS:
             emitSessionsUpdate()
         }
 
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (view == null || view !== session.webView || session.isPageLoading || url.isNullOrBlank()) return
+            if (url != view.url) return
+            val currentUrl = normalizeLeadingSlashHttpUrl(url)
+            if (currentUrl == session.currentUrl) return
+            session.currentUrl = currentUrl
+            emitSessionsUpdate()
+        }
+
         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
             // The prior WebView load can finish after a new client has been installed.
             // Such a callback must not satisfy the current navigation's deferred.
