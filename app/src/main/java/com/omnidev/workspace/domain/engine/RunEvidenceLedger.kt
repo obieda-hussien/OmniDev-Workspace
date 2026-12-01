@@ -100,10 +100,6 @@ class RunEvidenceLedger(
         // outputs remain in the ledger but cannot validate a claimed read or listing.
         if (outcome == Outcome.OK) {
             corpus.append('\n').append(output.take(MAX_OUTPUT_IN_CORPUS))
-            val entry = entries.last()
-            if (entry.kind == EvidenceKinds.Kind.READ) {
-                EvidenceKinds.pathOf(entry.target)?.let { path -> corpus.append('\n').append(path) }
-            }
         }
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)
     }
@@ -182,7 +178,14 @@ class RunEvidenceLedger(
             }
             .joinToString("\n") { it.output }
             .take(300_000)
-        val haystack = (corpus.toString() + "\n" + supplementalEvidence).lowercase()
+        val haystack = corpus.toString() + "\n" + supplementalEvidence
+        // Read targets live in the ledger even after their output leaves the rolling corpus.
+        val readPaths = entries.asSequence()
+            .filter { it.outcome == Outcome.OK && it.kind == EvidenceKinds.Kind.READ }
+            .mapNotNull { EvidenceKinds.pathOf(it.target) }
+            .toSet()
+        val readNames = readPaths.mapTo(HashSet()) { it.substringAfterLast('/').lowercase() }
+        val foldedHaystack = haystack.lowercase()
         val text = answer.replace(FENCED_CODE, " ")
         val found = LinkedHashSet<String>()
         ABSOLUTE_PATH.findAll(text).forEach { found += it.value.trimEnd('.', ',', ')', ':') }
@@ -192,14 +195,13 @@ class RunEvidenceLedger(
         return found.filterNot { ref ->
             val normalized = ref.lowercase()
             if (ref.startsWith("/")) {
-                // Require token boundaries too: Foo.kt.backup must not verify Foo.kt.
-                Regex("(?<![\\w.-])${Regex.escape(normalized)}(?![\\w.-])")
+                // A suffix of a different absolute path is not evidence for this path.
+                ref in readPaths || Regex("(?<![\\w./@+-])${Regex.escape(ref)}(?![\\w./@+-])")
                     .containsMatchIn(haystack)
             } else {
-                val base = normalized.substringAfterLast('/')
-                base.length >= 3 && Regex(
-                    "(?<![\\w.-])${Regex.escape(base)}(?![\\w.-])"
-                ).containsMatchIn(haystack)
+                normalized in readNames || Regex(
+                    "(?<![\\w.-])${Regex.escape(normalized)}(?![\\w.-])"
+                ).containsMatchIn(foldedHaystack)
             }
         }.take(8)
     }
