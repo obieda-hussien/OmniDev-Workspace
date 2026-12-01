@@ -696,10 +696,10 @@ class FileToolManager(
             existingContent.lines().forEach { line -> appendLine("-$line") }
         }.trimEnd()
         val gate = confirmationGate
-        if (!godModeEnabled && gate != null) {
-            val approved = gate.invoke("Delete file: $filePath", diffPreview)
+        if (!godModeEnabled) {
+            val approved = gate?.invoke("Delete file: $filePath", diffPreview) == true
             if (!approved) return ToolExecutionResult("User cancelled the file deletion for $filePath.", isError = true)
-        } else if (godModeEnabled) {
+        } else {
             requestPrivilegedMutationApproval(
                 com.omnidev.workspace.core.policy.ConfirmationKind.GOD_MODE_FILE_DELETE,
                 "God Mode delete file: $filePath",
