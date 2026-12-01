@@ -4,6 +4,23 @@ Use a full-feature debug build on the X689 (Android 11 / API 30) and record the
 commit, flavor, app PID, Termux and Shizuku/rish versions. Track results in
 [#387](https://github.com/obieda-hussien/OmniDev-Workspace/issues/387).
 
+## Preflight
+
+- Use a full-feature flavor and open Termux once to finish its bootstrap.
+  Grant OmniDev the Termux Run Command permission. Set
+  `allow-external-apps=true` in `~/.termux/termux.properties` and run
+  `termux-reload-settings` in Termux.
+- In Omni, select Termux explicitly and run
+  `printf 'stdout\\n'; printf 'stderr\\n' >&2; exit 7`.
+  Record the reported backend, stdout, stderr and exit code. Expect Termux,
+  both streams and exit code 7. A fallback does not count as a Termux pass.
+- Start Shizuku and grant Omni access. Test the Shizuku route and the
+  Termux/rish route separately using `id`. Record the reported backend
+  and identity. If rish is unavailable, record the configured route and
+  diagnostic category without including personal paths.
+- If a backend is unavailable, record the preflight as Blocked in #387
+  before running the scheduled-write fixture.
+
 ## Scheduled write fixture
 
 Run this command using the Termux backend in an isolated test workspace. Replace
