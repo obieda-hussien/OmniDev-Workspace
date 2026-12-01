@@ -14,9 +14,21 @@ class OAuthCallbackValidatorTest {
         assertNotNull(verified)
         val accepted = checkNotNull(verified)
         assertEquals("abc123", accepted.exchangeOnce { code, _ -> code })
-        assertNull(accepted.exchangeOnce { _, _ -> error("Second exchange must not run") })
+        assertNull(accepted.exchangeOnce<String> { _, _ -> error("Second exchange must not run") })
         assertEquals("VerifiedCode(redacted)", accepted.toString())
         assertNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1002L))
+    }
+
+    @Test fun failedExchangeStillConsumesCredentials() = runTest {
+        val tx = OAuthPkceTransaction.create(1000L)
+        val callback = "$redirect?code=abc123&state=${tx.state}"
+        val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L))
+        val failed = runCatching {
+            accepted.exchangeOnce<String> { _, _ -> throw java.io.IOException("fixture failure") }
+        }
+
+        assertTrue(failed.exceptionOrNull() is java.io.IOException)
+        assertNull(accepted.exchangeOnce { _, _ -> "unexpected retry" })
     }
 
     @Test fun wrongStateDoesNotConsumeValidAuthorization() {
