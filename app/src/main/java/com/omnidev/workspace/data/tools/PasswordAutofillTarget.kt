@@ -11,8 +11,11 @@ internal object PasswordAutofillTarget {
         incognito: Boolean,
         loading: Boolean
     ): Boolean {
-        if (incognito || loading || visibleSessionId != activeSessionId || visibleUrl != committedUrl) return false
+        if (incognito || loading || visibleSessionId.isBlank() ||
+            visibleSessionId != activeSessionId || visibleUrl != committedUrl
+        ) return false
         val page = runCatching { URI(visibleUrl) }.getOrNull() ?: return false
-        return page.scheme.equals("https", ignoreCase = true) && page.host != null && page.rawUserInfo == null
+        return page.scheme.equals("https", ignoreCase = true) && page.host != null && page.rawUserInfo == null &&
+            (page.port == -1 || page.port in 1..65535)
     }
 }
