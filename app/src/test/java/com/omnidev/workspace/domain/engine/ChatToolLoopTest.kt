@@ -11,7 +11,7 @@ class ChatToolLoopTest {
     @org.junit.Before fun installFlavor() = com.omnidev.workspace.core.policy.TierPolicyBootstrap.install()
     private class FakeTools : ToolManager {
         val executed = mutableListOf<String>()
-        override fun getToolDefinitions() = (ChatToolLoop.WEB_TOOLS + "semantic_ui").map { ToolDefinition(it, it, listOf(ToolParameter("query", "string", "Query", false))) }
+        override fun getToolDefinitions() = (ChatToolLoop.WEB_TOOLS + setOf("semantic_ui", "create_file", "patch_file_content", "delete_file", "delete_memory")).map { ToolDefinition(it, it, listOf(ToolParameter("query", "string", "Query", false))) }
         override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
             executed += name
             return ToolExecutionResult("verified result")
@@ -35,7 +35,7 @@ class ChatToolLoopTest {
         assertNull(result.request)
     }
 
-    @Test fun `provider without usage metadata is still accounted without an execution ceiling`() = runTest {
+    @Test fun `provider without usage metadata is still accounted against the execution budget`() = runTest {
         val usageEvents = mutableListOf<AgentEvent.TokenUsageUpdate>()
         val result = ChatToolLoop(FakeTools()).run(request, emptySet(), "user", complete = {
             CompletionResponse("A useful answer without native usage metadata")
@@ -47,7 +47,7 @@ class ChatToolLoopTest {
         assertEquals(1, usageEvents.size)
         assertTrue(usageEvents.single().iterationTokens > 0)
         assertTrue(usageEvents.single().totalTokens > 0)
-        assertNull(usageEvents.single().budget)
+        assertEquals(ChatToolLoop.TOKEN_BUDGET, usageEvents.single().budget)
     }
 
     @Test fun `long saved conversation is compacted before completion without changing stored input`() = runTest {
@@ -68,19 +68,52 @@ class ChatToolLoopTest {
         assertEquals(saved.size, original.messages.size)
     }
 
-    @Test fun `useful research continues beyond the former token round and call ceilings`() = runTest {
+    @Test fun `useful research can continue for twelve rounds within budget`() = runTest {
         val tools = FakeTools()
         var completions = 0
         val result = ChatToolLoop(tools).run(request, emptySet(), "user", complete = {
             assertEquals(request.maxTokens, it.maxTokens)
             if (++completions <= 12) CompletionResponse("", listOf(
                 ToolCall("call-$completions", "web_search", mapOf("query" to "page-$completions"))),
-                tokensUsed = TokenUsage(64_000, 0, 64_000))
+                tokensUsed = TokenUsage(2_000, 0, 2_000))
             else CompletionResponse("Verified final research answer")
         }, event = {})
         assertEquals(13, completions)
         assertEquals(12, tools.executed.size)
         assertEquals("Verified final research answer", result.content)
+    }
+
+    @Test fun `file and memory mutations never dispatch from chat`() = runTest {
+        val tools = FakeTools()
+        val writes = setOf("create_file", "patch_file_content", "delete_file", "delete_memory")
+        ChatToolLoop(tools).run(request, emptySet(), "user", complete = {
+            assertTrue(it.tools.orEmpty().none { tool -> tool.name in writes })
+            CompletionResponse("", writes.map { name -> ToolCall(name, name, emptyMap()) })
+        }, event = {})
+        assertTrue(tools.executed.isEmpty())
+    }
+
+    @Test fun `token limit prevents dispatch of a tool from an over budget response`() = runTest {
+        val tools = FakeTools()
+        var rounds = 0
+        val result = ChatToolLoop(tools).run(request, emptySet(), "user", complete = {
+            rounds++
+            CompletionResponse("", listOf(ToolCall("search", "web_search", emptyMap())),
+                tokensUsed = TokenUsage(ChatToolLoop.TOKEN_BUDGET, 0, ChatToolLoop.TOKEN_BUDGET))
+        }, event = {})
+        assertEquals(1, rounds)
+        assertTrue(tools.executed.isEmpty())
+        assertTrue(result.content.contains("execution limit"))
+    }
+
+    @Test fun `distinct truncated chunks stop at the round ceiling`() = runTest {
+        var rounds = 0
+        val result = ChatToolLoop(null).run(request, emptySet(), "user", complete = {
+            CompletionResponse("Part ${++rounds}. ", finishReason = "length")
+        }, event = {})
+        assertEquals(ChatToolLoop.MAX_ROUNDS, rounds)
+        assertTrue(result.content.startsWith("Part 1. "))
+        assertTrue(result.content.contains("execution limit"))
     }
 
     @Test fun `provider truncation continues in the same response with preserved prefix`() = runTest {

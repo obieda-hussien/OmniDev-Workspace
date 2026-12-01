@@ -102,6 +102,7 @@ object ModeOutcomeLearner {
         verified: Boolean = false
     ) {
         if (mode == OmniMode.AUTO || userRequest.isBlank()) return
+        val verifiedEvidence = verified && mode != OmniMode.CHAT
         val normalizedRequest = normalizeRequest(userRequest)
         val bucket = IntentClassifier.analyze(normalizedRequest).bucketKey()
         val prefs = prefs() ?: return
@@ -109,7 +110,7 @@ object ModeOutcomeLearner {
         synchronized(lock) {
             val old = readStats(prefs, bucket, mode)
             val successDelta = when (outcome) {
-                Outcome.SUCCESS -> if (verified) 1.15f else 1.0f
+                Outcome.SUCCESS -> if (verifiedEvidence) 1.15f else 1.0f
                 Outcome.FAILURE -> 0f
                 Outcome.ABANDONED -> 0.10f
             }
@@ -124,7 +125,7 @@ object ModeOutcomeLearner {
                 successEvidence = (old.successEvidence + successDelta).coerceAtMost(100_000f),
                 failureEvidence = (old.failureEvidence + failureDelta).coerceAtMost(100_000f),
                 abandoned = old.abandoned + if (outcome == Outcome.ABANDONED) 1 else 0,
-                verifiedSuccesses = old.verifiedSuccesses + if (outcome == Outcome.SUCCESS && verified) 1 else 0,
+                verifiedSuccesses = old.verifiedSuccesses + if (outcome == Outcome.SUCCESS && verifiedEvidence) 1 else 0,
                 totalIterations = old.totalIterations + iterations.coerceIn(0, 10_000),
                 totalDurationMs = old.totalDurationMs + durationMs.coerceIn(0L, 24L * 60L * 60L * 1000L),
                 tokenSamples = old.tokenSamples + if (boundedTokens != null) 1 else 0,
@@ -135,16 +136,16 @@ object ModeOutcomeLearner {
             if (outcome != Outcome.ABANDONED) {
                 // Unverified success is weak evidence; an infrastructure failure may not reflect
                 // mode quality either. Neither can dominate one verified result.
-                val key = "model_${mode.name.lowercase()}"
+                val key = modelKey(mode)
                 val features = ModeDecisionModel.features(IntentClassifier.analyze(normalizedRequest))
                 val weights = ModeDecisionModel.decode(prefs.getString(key, null))
                 val updated = ModeDecisionModel.updated(
                     weights, features, outcome == Outcome.SUCCESS,
-                    if (verified) 1f else if (outcome == Outcome.FAILURE) 0.35f else 0.20f
+                    if (verifiedEvidence) 1f else if (outcome == Outcome.FAILURE) 0.35f else 0.20f
                 )
                 prefs.edit().putString(key, ModeDecisionModel.encode(updated)).apply()
             }
-            appendDecision(prefs, "$bucket|${mode.name}|${outcome.name}|${if (verified) 1 else 0}|${boundedTokens ?: 0}|${durationMs.coerceAtLeast(0)}|${iterations.coerceAtLeast(0)}")
+            appendDecision(prefs, "$bucket|${mode.name}|${outcome.name}|${if (verifiedEvidence) 1 else 0}|${boundedTokens ?: 0}|${durationMs.coerceAtLeast(0)}|${iterations.coerceAtLeast(0)}")
         }
     }
 
@@ -167,7 +168,7 @@ object ModeOutcomeLearner {
         val prefs = prefs() ?: return
         synchronized(lock) {
             prefs.edit().remove(DECISION_LOG_KEY).remove("model_agent").remove("model_swarm")
-                .remove("model_chat").apply()
+                .remove("model_chat").remove(modelKey(OmniMode.CHAT)).apply()
         }
     }
 
@@ -379,8 +380,11 @@ object ModeOutcomeLearner {
         prefs.edit().putString(INDEX_KEY, current.joinToString(FIELD_SEPARATOR.toString())).apply()
     }
 
+    private fun modelKey(mode: OmniMode): String =
+        if (mode == OmniMode.CHAT) "model_chat_v2" else "model_${mode.name.lowercase()}"
+
     private fun keyPrefix(bucket: String, mode: OmniMode): String =
-        "${bucket}_${mode.name.lowercase()}_"
+        if (mode == OmniMode.CHAT) "${bucket}_chat_v2_" else "${bucket}_${mode.name.lowercase()}_"
 
     private fun emptyStats() = Stats(
         observations = 0,

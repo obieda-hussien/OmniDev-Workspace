@@ -17,7 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
- * Native-tool loop for Chat with no application-imposed run budget.
+ * Bounded native-tool loop for Chat.
  *
  * Chat uses the permitted flavor/scoped tool set. Before spending a model call, a deterministic
  * local preflight detects obvious execution-capability gaps and proposes Agent/Team directly.
@@ -33,7 +33,9 @@ class ChatToolLoop(
         val WEB_TOOLS = setOf(
             "web_search", "web_search_deep", "web_scraper", "fetch_page", "scrape_multiple"
         )
-        val CHAT_TOOLS = WEB_TOOLS + setOf("compress_context", "eval_expression", "brain_reflexion_search", "brain_episode_search", "brain_recent_episodes", "brain_stats", "get_trust_profile", "list_earned_capabilities", "media_generation", "headless_browser", "read_file", "read_file_lines", "create_file", "patch_file_content", "append_to_file", "delete_file", "remember_fact", "search_knowledge", "update_memory", "delete_memory", "vector_store", "vector_search", "vector_similar", "omni_link", "planner_tool", "list_chat_sessions", "search_messages", "read_chat_session", "read_chat_message")
+        val CHAT_TOOLS = WEB_TOOLS + setOf("compress_context", "eval_expression", "brain_reflexion_search", "brain_episode_search", "brain_recent_episodes", "brain_stats", "get_trust_profile", "list_earned_capabilities", "media_generation", "headless_browser", "read_file", "read_file_lines", "search_knowledge", "vector_search", "vector_similar", "list_chat_sessions", "search_messages", "read_chat_session", "read_chat_message")
+        internal const val MAX_ROUNDS = 16
+        internal const val TOKEN_BUDGET = 128_000
         const val REQUEST_MODE = "request_execution_mode"
 
         val MODE_TOOL = ToolDefinition(
@@ -70,15 +72,12 @@ class ChatToolLoop(
         val userRequest = base.messages.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty()
         val startedAt = System.currentTimeMillis()
         var roundsObserved = 0
-        var calls = 0
         var tokens = 0
-        var hadToolError = false
 
         fun learnedResult(
             content: String,
             outcome: ModeOutcomeLearner.Outcome,
-            request: ExecutionModeRequest? = null,
-            verified: Boolean = false
+            request: ExecutionModeRequest? = null
         ): Result {
             try {
                 ModeOutcomeLearner.recordOutcome(
@@ -88,7 +87,7 @@ class ChatToolLoop(
                     iterations = roundsObserved,
                     durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
                     tokens = tokens.takeIf { it > 0 },
-                    verified = verified
+                    verified = false
                 )
             } catch (_: Throwable) {
                 // Learning is advisory and must never affect the primary response path.
@@ -153,9 +152,15 @@ class ChatToolLoop(
                 .joinToString("") { "%02x".format(it.toInt() and 255) }
         }
 
-        while (true) {
+        fun budgetReached() = learnedResult(
+            answer.toString() + (if (answer.isEmpty()) "" else "\n\n") +
+                "Chat reached its execution limit. Any remaining work is unfinished.",
+            ModeOutcomeLearner.Outcome.ABANDONED
+        )
+
+        while (round < MAX_ROUNDS && tokens < TOKEN_BUDGET) {
             currentCoroutineContext().ensureActive()
-            round = (round.toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            round++
             roundsObserved = round
             val compactions = mutableListOf<AgentEvent.ContextCompaction>()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -170,25 +175,28 @@ class ChatToolLoop(
             compactions.forEach { event(it) }
             val request = base.copy(
                 messages = history.toList(),
-                tools = if (!finalize) orderedDefinitions + if (OmniMode.permitted(OmniMode.AGENT)) listOf(MODE_TOOL) else emptyList() else null,
+                tools = if (!finalize && round < MAX_ROUNDS) orderedDefinitions + if (OmniMode.permitted(OmniMode.AGENT)) listOf(MODE_TOOL) else emptyList() else null,
                 responsePrefix = answer.toString(),
                 systemPrompt = base.systemPrompt.orEmpty() + "\n" + mentionFocus.prompt() + if (!finalize) specialistContext else if (continuingAnswer)
                     "\nContinue the interrupted final answer without tools or repetition." else
                     "\nThe last tool batch made no executable progress. Give the best answer from verified evidence, explain blocked actions, and do not request more tools or claim unfinished work is complete."
             )
+            val outputAllowance = TOKEN_BUDGET - tokens - TokenAccounting.estimateInputTokens(request)
+            if (outputAllowance <= 0) return budgetReached()
+            val boundedRequest = request.copy(maxTokens = minOf(request.maxTokens, outputAllowance))
             val canUseTools = !finalize && request.tools?.isNotEmpty() == true
 
             event(AgentEvent.Thinking(round))
             val response = CompletionRetry.run(onRetry = { attempt ->
                 event(AgentEvent.PhaseChanged(AgentExecutionPhase.ANALYZE, "Provider temporarily unavailable. Retrying the response ($attempt/2); completed tools will not run again."))
-            }) { complete(request.copy(retryManagedByCaller = true)) }
-            val usage = TokenAccounting.usage(request, response)
+            }) { complete(boundedRequest.copy(retryManagedByCaller = true)) }
+            val usage = TokenAccounting.usage(boundedRequest, response)
             tokens = (tokens.toLong() + usage.totalTokens).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             event(
                 AgentEvent.TokenUsageUpdate(
                     iterationTokens = usage.totalTokens,
                     totalTokens = tokens,
-                    budget = null
+                    budget = TOKEN_BUDGET
                 )
             )
 
@@ -216,10 +224,10 @@ class ChatToolLoop(
                 }
                 return learnedResult(
                     content = answer.toString(),
-                    outcome = ModeOutcomeLearner.Outcome.SUCCESS,
-                    verified = calls > 0 && !hadToolError
+                    outcome = ModeOutcomeLearner.Outcome.SUCCESS
                 )
             }
+            if (tokens >= TOKEN_BUDGET || round == MAX_ROUNDS) return budgetReached()
             if (!canUseTools) {
                 return learnedResult(
                     content = answer.toString() + response.content.ifBlank {
@@ -277,7 +285,6 @@ class ChatToolLoop(
                     else -> {
                         seen.add(fingerprint)
                         if (readOnly) readAttempts[fingerprint] = (readAttempts[fingerprint] ?: 0) + 1
-                        calls++
                         try {
                             withTimeoutOrNull(60_000) {
                                 if (call.name in remoteNames) {
@@ -305,7 +312,6 @@ class ChatToolLoop(
                     output = SensitiveObservationRedactor.redact(normalized.output)
                 )
                 if (modelSafe.isError) {
-                    hadToolError = true
                     // Only actual read failures can reopen the exact fingerprint; successful
                     // reads and all mutation attempts remain protected against duplicate dispatch.
                     if (validationError == null && readOnly && readAttempts[fingerprint] == 1 &&
@@ -335,6 +341,6 @@ class ChatToolLoop(
                 toolResults = results
             )
         }
-
+        return budgetReached()
     }
 }
