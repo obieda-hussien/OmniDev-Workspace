@@ -80,7 +80,7 @@ class AssistantFlavorPolicyTest {
         assertEquals(BuildConfig.ALLOW_BUBBLE, flavor.allowBubble)
         assertEquals(BuildConfig.ALLOW_ACCESSIBILITY, "semantic_ui" in flavor.preferredToolNames)
     }
-    @Test fun actualFlavorControlsConsentAndAutomaticApproval() = runBlocking {
+    @Test fun actualFlavorRequiresConsentForAssistantActions() = runBlocking {
         val policy = buildPolicy()
         var uiCalls = 0
         val gate = AssistantFlavorPolicy(policy).confirmationGate(ConfirmationGate { kind, _, _ ->
@@ -88,13 +88,7 @@ class AssistantFlavorPolicyTest {
             uiCalls++; false
         })
         val approved = gate.request(ConfirmationKind.ASSISTANT_ACTION, "Fill N3 with Hello", null)
-        when (BuildConfig.TIER) {
-            "LITE" -> { assertFalse(approved); assertEquals(1, uiCalls) }
-            "NORM", "PRO", "OEM" -> { assertFalse(approved); assertEquals(1, uiCalls) }
-            "ADMIN" -> {
-                assertTrue(approved); assertEquals(0, uiCalls)
-                assertTrue(OmniAuditLog.snapshot().any { it.tier == policy.tier && it.autoApproved && it.kind == ConfirmationKind.ASSISTANT_ACTION })
-            }
-        }
+        assertFalse(approved)
+        assertEquals(1, uiCalls)
     }
 }

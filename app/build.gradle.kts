@@ -225,7 +225,7 @@ android {
             buildConfigField("boolean", "ALLOW_SHIZUKU",            "true")
             buildConfigField("boolean", "ALLOW_ACCESSIBILITY",      "true")
             buildConfigField("boolean", "ALLOW_DEEP_SECURITY",      "true")
-            buildConfigField("boolean", "AUTO_APPROVE_CONFIRMATIONS","true")  // ← ZERO-CLICK (rapid QA)
+            buildConfigField("boolean", "AUTO_APPROVE_CONFIRMATIONS","false")  // Explicit Admin approvals
             buildConfigField("boolean", "ALLOW_DEVICE_ADMIN_WIPE",  "true")
             buildConfigField("boolean", "ENABLE_LOCAL_SLM",         "true")  // Offline llama.cpp
             buildConfigField("boolean", "ALLOW_SYSTEM_INTEGRATION", "true")  // Enable all system hooks

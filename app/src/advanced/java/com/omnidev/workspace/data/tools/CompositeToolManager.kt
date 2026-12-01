@@ -482,6 +482,7 @@ class CompositeToolManager(
         }
         context?.let { com.omnidev.workspace.data.admin.DeviceAccessGuard.toolDenial(it, name, arguments) }?.let { return it }
         assistantActionGuard?.invoke(name, arguments)?.let { return it }
+        ToolDispatchApproval.denial(name, arguments, confirmationGate)?.let { return it }
 
         if (name == "learned_routine") return learnedRoutineTool?.execute(arguments, scopePath)
             ?: ToolExecutionResult("Local routines unavailable", true)

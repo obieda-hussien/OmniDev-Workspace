@@ -50,6 +50,26 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var exportSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
     val hostResumed = rememberHostResumed()
+    val actionApproval by viewModel.actionConfirmation.request.collectAsStateWithLifecycle()
+    DisposableEffect(viewModel, hostResumed, state.currentSessionId) {
+        viewModel.actionConfirmation.setHostActive(hostResumed)
+        onDispose { viewModel.actionConfirmation.setHostActive(false) }
+    }
+    if (hostResumed) actionApproval?.let { request ->
+        AlertDialog(
+            onDismissRequest = { viewModel.actionConfirmation.resolve(request, false) },
+            title = { Text("Approve ${request.kind.name.lowercase().replace('_', ' ')}?") },
+            text = {
+                Text(request.preview, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.actionConfirmation.resolve(request, true) }) { Text("Approve once") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.actionConfirmation.resolve(request, false) }) { Text("Deny") }
+            }
+        )
+    }
     val context = LocalContext.current
     val drawer = rememberDrawerState(if (state.isDrawerOpen) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()

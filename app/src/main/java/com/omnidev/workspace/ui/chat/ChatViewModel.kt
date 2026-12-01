@@ -37,6 +37,7 @@ import com.omnidev.workspace.domain.engine.SwarmOrchestrator
 import com.omnidev.workspace.registry.ModelRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import com.omnidev.workspace.core.policy.ConfirmationKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -158,6 +159,8 @@ class ChatViewModel(
     private var stoppedRunSaveJob: Job? = null
     private var currentSteering: RunSteering? = null
     private var steeringSaveJob: Job? = null
+    private var assistantConfirmationGate: com.omnidev.workspace.core.policy.ConfirmationGate? = null
+    internal val actionConfirmation = com.omnidev.workspace.core.policy.InteractiveConfirmation()
     private var runSessionReady = CompletableDeferred<Long>()
     private var runHistory: List<ChatMessage> = emptyList()
     private var runOriginMessageId: String? = null
@@ -269,7 +272,6 @@ class ChatViewModel(
         viewModelScope.launch { settingsRepository.saveChatSettings(settings) }
     }
 
-    private var assistantConfirmationGate: com.omnidev.workspace.core.policy.ConfirmationGate? = null
 
     private val taskRecovery = taskStateStore?.let(::TaskContinuationCoordinator)
     private var recoveryLoadJob: Job? = null
@@ -579,53 +581,56 @@ class ChatViewModel(
 
     private fun wireFileConfirmationGate() {
         val ftm = fileToolManager
-        // The blocking approval dialog is gone. Every privileged action proceeds and is recorded
-        // in the session ledger (Activity tab) so the user can audit it afterwards.
         val uiGate = com.omnidev.workspace.core.policy.ConfirmationGate { kind, preview, diff ->
-            val learned = kind == com.omnidev.workspace.core.policy.ConfirmationKind.LEARNED_TASK
-            val shown = if (learned) "Reused a learned task; runtime values omitted" else preview
-            changeLedger.recordAction(_uiState.value.currentSessionId ?: -1L, kind, shown, diff)
-            com.omnidev.workspace.core.policy.OmniAuditLog.record(
-                tier = com.omnidev.workspace.core.policy.TierPolicyHolder.current.tier,
-                autoApproved = true, kind = kind, preview = shown, diffContent = diff)
-            true
+            val shown = ConsoleRedactor.text(if (diff.isNullOrBlank()) preview else "$preview\n\n$diff")
+            val approved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                actionConfirmation.await(kind, shown)
+            }
+            if (approved) {
+                val audit = "User approved " + kind.name
+                changeLedger.recordAction(_uiState.value.currentSessionId ?: -1L, kind, audit, null)
+                com.omnidev.workspace.core.policy.OmniAuditLog.record(
+                    tier = com.omnidev.workspace.core.policy.TierPolicyHolder.current.tier,
+                    autoApproved = false, kind = kind, preview = audit, diffContent = null)
+            }
+            approved
         }
         val effectiveGate = com.omnidev.workspace.data.assistant.AssistantFlavorPolicy(
             com.omnidev.workspace.core.policy.TierPolicyHolder.current).confirmationGate(uiGate)
         assistantConfirmationGate = effectiveGate
-        // File edits no longer block on a dialog: the agent keeps working, every touched file is
-        // recorded in the session ledger (baseline captured BEFORE the write) and the user reviews
-        // the net diff later via the "files changed" bar — keep / revert per file or all at once.
-        ftm?.confirmationGate = { preview, diffContent ->
-            val change = parseFileChange(preview, diffContent)
-            if (change != null) {
-                changeLedger.recordBeforeWrite(_uiState.value.currentSessionId ?: -1L, change.first, change.second)
-                com.omnidev.workspace.core.policy.OmniAuditLog.record(
-                    tier = com.omnidev.workspace.core.policy.TierPolicyHolder.current.tier,
-                    autoApproved = true,
-                    kind = if (change.second == ChangeKind.DELETED) com.omnidev.workspace.core.policy.ConfirmationKind.GOD_MODE_FILE_DELETE
-                           else com.omnidev.workspace.core.policy.ConfirmationKind.GOD_MODE_FILE_PATCH,
-                    preview = "[STAGED FOR REVIEW] $preview",
-                    diffContent = diffContent
-                )
-                true
+        ftm?.confirmationGate = { preview, diff ->
+            val session = _uiState.value.currentSessionId ?: -1L
+            val change = parseFileChange(preview, diff)
+            val confirmed = if (change?.second == ChangeKind.MODIFIED && diff != null) {
+                changeLedger.recordBeforeWrite(session, change.first, change.second)
+                changeLedger.changes.value.any {
+                    it.sessionKey == session && it.path == change.first && it.baselineKnown &&
+                        it.status == com.omnidev.workspace.data.review.ChangeStatus.PENDING
+                } || effectiveGate.request(ConfirmationKind.GOD_MODE_FILE_PATCH, preview, diff)
             } else {
-                // Preview shape not recognised: still proceed, but keep it visible in the Activity tab.
-                val kind = if (diffContent != null) com.omnidev.workspace.core.policy.ConfirmationKind.GOD_MODE_FILE_PATCH
-                else com.omnidev.workspace.core.policy.ConfirmationKind.GOD_MODE_FILE_DELETE
-                effectiveGate.request(kind, preview, diffContent)
+                val action = when {
+                    change?.second == ChangeKind.DELETED || preview.startsWith("delete_file:") ->
+                        ConfirmationKind.GOD_MODE_FILE_DELETE
+                    change?.second == ChangeKind.CREATED || preview.startsWith("create_file:") ->
+                        ConfirmationKind.GOD_MODE_FILE_WRITE
+                    else -> ConfirmationKind.GOD_MODE_FILE_PATCH
+                }
+                effectiveGate.request(action, preview, diff).also { approved ->
+                    if (approved && change != null) changeLedger.recordBeforeWrite(session, change.first, change.second)
+                }
             }
+            confirmed
         }
-        // Privileged (God Mode) file edits go through the same ledger so they show up in Review.
-        ftm?.privilegedFileConfirmationGate = { kind, preview, diffContent ->
-            val change = parseFileChange(preview, diffContent)
-            if (change != null) {
-                changeLedger.recordBeforeWrite(_uiState.value.currentSessionId ?: -1L, change.first, change.second)
+        ftm?.privilegedFileConfirmationGate = { kind, preview, diff ->
+            effectiveGate.request(kind, preview, diff).also { approved ->
+                val change = parseFileChange(preview, diff)
+                if (approved && change != null) {
+                    changeLedger.recordBeforeWrite(_uiState.value.currentSessionId ?: -1L, change.first, change.second)
+                }
             }
-            uiGate.request(kind, preview, diffContent)
         }
         compositeToolManager?.confirmationGate = effectiveGate
-        compositeToolManager?.learnedRoutineConfirmationGate = uiGate
+        compositeToolManager?.learnedRoutineConfirmationGate = effectiveGate
     }
 
     fun setDrawerOpen(open: Boolean) {

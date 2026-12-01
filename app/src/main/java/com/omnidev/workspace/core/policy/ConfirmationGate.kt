@@ -1,27 +1,6 @@
 package com.omnidev.workspace.core.policy
 
-/**
- * Tier-agnostic gate that decides whether a privileged action may proceed.
- *
- * This is the *policy* layer of the Confirmation system. There is no blocking approval
- * dialog any more: `ChatViewModel` supplies a gate that lets the action proceed and records
- * it in the session ledger (file changes -> Review tab, everything else -> Activity tab),
- * so the user audits and reverts afterwards. Tier policies can still replace or wrap it.
- *
- * Every privileged callsite (Shizuku execution, God-mode file write/patch/delete,
- * Android Intent fire) calls [request] and proceeds only when it returns `true`.
- *
- * ## Flavor-specific behaviour
- *
- * | Tier  | Default gate behaviour                                                       |
- * |-------|------------------------------------------------------------------------------|
- * | LITE  | Always denies. Privileged tools are not even registered on Lite.             |
- * | NORM  | Delegates to the UI gate (user sees the Compose dialog).                     |
- * | PRO   | Delegates to the UI gate (user sees the Compose dialog).                     |
- * | OEM   | ALWAYS AUTO-APPROVES. Every call is written to the audit log and returns `true`. |
- *
- * @see TierPolicy.confirmationGate for how the per-tier policy swaps gates.
- */
+/** Approval boundary for privileged actions. A missing UI decision denies dispatch. */
 fun interface ConfirmationGate {
 
     /**
@@ -68,6 +47,9 @@ enum class ConfirmationKind {
 
     /** God-mode create-file outside the user's Target Context scope. */
     GOD_MODE_FILE_WRITE,
+
+    /** Permanent deletion of a saved memory entry. */
+    MEMORY_DELETE,
 
     /** God-mode delete-file outside the user's Target Context scope. */
     GOD_MODE_FILE_DELETE,

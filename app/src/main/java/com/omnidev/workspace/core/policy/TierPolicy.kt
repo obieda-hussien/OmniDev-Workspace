@@ -85,35 +85,9 @@ interface TierPolicy {
      */
     val allowSystemIntegration: Boolean
 
-    /**
-     * Whether the agent may execute planned privileged actions WITHOUT prompting
-     * the user for confirmation (zero-click execution).
-     *
-     * OEM returns `true` — partner policy allows fully autonomous execution
-     * because the OEM build is a pre-installed system app on managed devices.
-     * Admin returns `true` — the master-key developer build executes unattended
-     * to keep automated test suites from stalling on a dialog.
-     * Every auto-approved action is still written to the audit log.
-     */
+    /** Whether the flavor allows automatic confirmation. Runtime authorization still applies. */
     val autoApproveConfirmations: Boolean
 
-    /**
-     * Returns the effective [ConfirmationGate] to use for privileged actions.
-     *
-     * Implementations may wrap / replace the UI-backed gate. For example:
-     *  - [com.omnidev.workspace.core.policy.OemTierPolicy] returns a gate that
-     *    auto-approves everything and writes to the audit log.
-     *  - [com.omnidev.workspace.core.policy.AdminTierPolicy] returns a
-     *    zero-click master-key gate (same semantics as OEM) so automated
-     *    tests never stall on a confirmation dialog.
-     *  - [com.omnidev.workspace.core.policy.ProTierPolicy] returns the UI gate
-     *    unchanged so the user always sees the Compose dialog.
-     *  - [com.omnidev.workspace.core.policy.LiteTierPolicy] returns a gate that
-     *    denies everything (the tools that would call it aren't registered
-     *    anyway, but this is defense-in-depth).
-     *
-     * @param uiGate The UI-backed gate wired by `ChatViewModel.wireFileConfirmationGate`.
-     *               It records the action in the session ledger and lets it proceed.
-     */
+    /** Returns the effective gate. Privileged actions delegate to the supplied approval UI. */
     fun confirmationGate(uiGate: ConfirmationGate): ConfirmationGate
 }
