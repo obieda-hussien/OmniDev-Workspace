@@ -1,0 +1,35 @@
+package com.omnidev.workspace.data.auth
+
+import java.net.URI
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class OAuthCallbackSessionTest {
+    private val session = OAuthCallbackSession()
+
+    @Test
+    fun onlyLatestAuthorizationIsAcceptedAndOnlyOnce() {
+        val first = callbackFor(session.begin("client", 1000L))
+        val second = callbackFor(session.begin("client", 1001L))
+
+        assertNull(session.accept(first, 1002L))
+        assertEquals("example-code", session.accept(second, 1002L)?.code)
+        assertNull(session.accept(second, 1003L))
+    }
+
+    @Test
+    fun cancellationAndExpiryRejectCallbacks() {
+        val cancelled = callbackFor(session.begin("client", 1000L))
+        session.cancel()
+        assertNull(session.accept(cancelled, 1001L))
+
+        val expired = callbackFor(session.begin("client", 2000L))
+        assertNull(session.accept(expired, 302000L))
+    }
+
+    private fun callbackFor(url: String): String {
+        val state = URI(url).rawQuery.split('&').single { it.startsWith("state=") }
+        return OAuthManager.CALLBACK_URI + "?code=example-code&" + state
+    }
+}
