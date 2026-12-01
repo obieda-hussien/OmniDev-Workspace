@@ -7,6 +7,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RunToolCatalogTest {
+    @Test fun arabicLexicalRescueWorksWithoutLocalWeights() {
+        val definitions = listOf(
+            ToolDefinition("web_search", "Search the public web"),
+            ToolDefinition("read_file", "Read a file"),
+            ToolDefinition("read_notifications", "Read Android notifications"),
+            ToolDefinition("search_knowledge", "Search saved knowledge"),
+            ToolDefinition("list_chat_sessions", "List chat sessions")
+        )
+        val catalog = RunToolCatalog(definitions, "")
+        val cases = mapOf(
+            "دور في جوجل على مواعيد المعرض" to "web_search",
+            "هات محتوى المستند بتاع الاجتماع" to "read_file",
+            "وريني آخر التنبيهات اللي وصلت" to "read_notifications",
+            "فتش في الذكريات عن اسم المطعم" to "search_knowledge",
+            "اعرض الدردشات اللي فاتت" to "list_chat_sessions"
+        )
+        val misses = cases.count { (query, tool) ->
+            catalog.search(query, limit = 1, lexicalOnly = true).firstOrNull()?.name != tool
+        }
+        assertEquals("Arabic lexical top-1 miss rate: $misses/${cases.size}", 0, misses)
+        assertTrue(RunToolCatalog(definitions.filterNot { it.name == "read_notifications" }, "")
+            .search("وريني آخر التنبيهات اللي وصلت", limit = 6, lexicalOnly = true).isEmpty())
+    }
+
     @Test fun `escaped schema entries count against the text tool budget`() {
         val escaped = ToolDefinition("escaped_tool", "A tool with escaped values", listOf(
             ToolParameter("argument", "string", "Required value", allowedValues = listOf("\\".repeat(750)))
