@@ -45,6 +45,15 @@ class OmniVaultTest {
             issuedAtMillis = 1000L
         )
 
+    @Test fun oversizedCredentialIsClearedWithoutWritingARecord() {
+        val input = CharArray(OmniVault.MAX_CREDENTIAL_CHARS + 1) { 'a' }
+        assertThrows(IllegalArgumentException::class.java) {
+            vault.storeFromUserInput("Example", "https://login.example.com", input)
+        }
+        assertTrue(input.all { it == '\u0000' })
+        assertTrue(vault.listReferences().isEmpty())
+    }
+
     @Test fun malformedCredentialIsClearedWithoutWritingARecord() {
         val input = charArrayOf('a', '\uD800')
         assertThrows(IllegalStateException::class.java) {

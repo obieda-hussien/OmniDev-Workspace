@@ -104,7 +104,15 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth())
             }
             item {
-                OutlinedTextField(password, { password = it.take(2048) },
+                OutlinedTextField(password, { input ->
+                    if (input.length > OmniVault.MAX_CREDENTIAL_CHARS) {
+                        password = ""
+                        message = "Password is too long. Enter up to ${OmniVault.MAX_CREDENTIAL_CHARS} characters."
+                    } else {
+                        password = input
+                        message = ""
+                    }
+                },
                     label = { Text("Password or secret") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
