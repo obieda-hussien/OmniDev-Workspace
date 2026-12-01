@@ -64,6 +64,20 @@ class RunEvidenceLedgerTest {
         assertTrue(verified.unverifiedReferences(answer).isEmpty())
     }
 
+    @Test fun `successful read paths survive corpus eviction`() {
+        val ledger = RunEvidenceLedger()
+        record(ledger, "first", "read_file", mapOf("path" to "/workspace/early/Foo.kt"), "early file contents")
+        repeat(8) { index ->
+            record(ledger, "large-$index", "list_files", emptyMap(), "x".repeat(65_000))
+        }
+
+        assertEquals("", ledger.groundingNote("Read /workspace/early/Foo.kt and Foo.kt"))
+        assertEquals(
+            listOf("/different/dir/Foo.kt", "/early/Foo.kt"),
+            ledger.unverifiedReferences("Read /different/dir/Foo.kt and /early/Foo.kt")
+        )
+    }
+
     @Test fun `absolute path evidence does not validate a different directory with the same filename`() {
         val ledger = RunEvidenceLedger()
         record(
