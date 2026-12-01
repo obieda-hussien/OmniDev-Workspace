@@ -1,9 +1,11 @@
 package com.omnidev.workspace.data.auth
 
+import java.lang.ref.WeakReference
+
 /** Owns the single pending browser authorization until callback, cancellation or expiry. */
 internal class OAuthCallbackSession {
     private var pending: OAuthPkceTransaction? = null
-    private var accepted: OAuthCallbackValidator.VerifiedCode? = null
+    private var accepted: WeakReference<OAuthCallbackValidator.VerifiedCode>? = null
 
     @Synchronized
     fun begin(clientId: String, nowMillis: Long, scopes: List<String> = emptyList()): String {
@@ -20,7 +22,7 @@ internal class OAuthCallbackSession {
         val verified = OAuthCallbackValidator.verify(callback, OAuthManager.CALLBACK_URI, transaction, nowMillis)
             ?: return null
         pending = null
-        accepted = verified
+        accepted = WeakReference(verified)
         return verified
     }
 
@@ -28,7 +30,7 @@ internal class OAuthCallbackSession {
     fun cancel() {
         pending?.revoke()
         pending = null
-        accepted?.revoke()
+        accepted?.get()?.revoke()
         accepted = null
     }
 }
