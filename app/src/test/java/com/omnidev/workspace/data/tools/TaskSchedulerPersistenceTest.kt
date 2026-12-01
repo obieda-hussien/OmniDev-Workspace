@@ -1,5 +1,6 @@
 package com.omnidev.workspace.data.tools
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,6 +61,26 @@ class TaskSchedulerPersistenceTest {
             TaskSchedulerTool.cancelTaskById(taskId)
             TaskSchedulerTool.markInterrupted(taskId, startedAt, "Execution interrupted.")
             assertEquals(TaskSchedulerTool.TaskStatus.CANCELLED, TaskSchedulerTool.getTaskById(taskId)?.status)
+        } finally {
+            TaskSchedulerTool.deleteTask(taskId)
+        }
+    }
+
+    @Test fun agentCannotRequeueAnInterruptedOccurrence() = runTest {
+        val taskId = scheduleRetryingTask()
+        try {
+            val startedAt = checkNotNull(TaskSchedulerTool.markRunning(taskId))
+            TaskSchedulerTool.markInterrupted(taskId, startedAt, "Execution interrupted.")
+            val paused = TaskSchedulerTool.getTaskById(taskId)
+            for (action in listOf("resume", "run_now")) {
+                assertTrue(TaskSchedulerTool.execute(action = action, taskId = taskId).isError)
+                assertEquals(paused, TaskSchedulerTool.getTaskById(taskId))
+            }
+
+            TaskSchedulerTool.cancelTaskById(taskId)
+            val cancelled = TaskSchedulerTool.getTaskById(taskId)
+            assertTrue(TaskSchedulerTool.execute(action = "retry", taskId = taskId).isError)
+            assertEquals(cancelled, TaskSchedulerTool.getTaskById(taskId))
         } finally {
             TaskSchedulerTool.deleteTask(taskId)
         }
