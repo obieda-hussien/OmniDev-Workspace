@@ -65,3 +65,33 @@ Repeat the fixture with these boundaries:
   device permits it. Log occurrence ID, dispatch count, effect count, receipt
   status, timestamps and Pass/Fail/Blocked in the issue. Remove personal paths
   and sensitive data from shared logs.
+
+
+## Physical Doze and Team lease
+
+- Start a disposable Team run with a uniquely identified write to the isolated
+  test workspace. Keep the original app process alive. Before forcing idle, record
+  the run ID, PID, coordinator ID and last heartbeat if available.
+- On the X689, enter Doze with `adb shell dumpsys deviceidle force-idle`. Capture
+  `adb shell dumpsys deviceidle get deep` and wait longer than the 45-second lease.
+  Restore normal idle handling with `adb shell dumpsys deviceidle unforce`, wake the
+  device and attempt to resume the same Team run.
+- Record whether a heartbeat was actually missed, whether the original coordinator
+  remained alive and how many coordinators and writes were observed. If no
+  heartbeat was missed, record the attempt as inconclusive for lease expiry.
+  Keep physical Doze and cross-process evidence separate from the simulated test.
+
+## Bilingual model measurements
+
+Run the held-out instrumentation test with the physical X689 as the only connected
+Android target:
+
+```sh
+./gradlew :app:connectedLiteDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.omnidev.workspace.domain.engine.BilingualRoutingEvaluationTest
+```
+
+Record the APK commit, device and Android API with the emitted Arabic and English
+accuracy counts, first inference time, repeated-inference p50 and p95 and process
+PSS before and after. Process PSS includes other application allocations. Record
+the emulator and JVM baselines separately from the physical results in #387.
