@@ -104,6 +104,23 @@ class TaskSchedulerPersistenceTest {
         }
     }
 
+    @Test fun chainKeepsRunningOccurrenceEligibleForInterruptionHandling() = runTest {
+        val dependency = scheduleRetryingTask()
+        val active = scheduleRetryingTask()
+        try {
+            val startedAt = checkNotNull(TaskSchedulerTool.markRunning(active))
+            val running = TaskSchedulerTool.getTaskById(active)
+
+            assertTrue(TaskSchedulerTool.execute(action = "chain", taskIds = listOf(dependency, active)).isError)
+            assertEquals(running, TaskSchedulerTool.getTaskById(active))
+
+            TaskSchedulerTool.markInterrupted(active, startedAt, "Execution interrupted.")
+            assertEquals(TaskSchedulerTool.TaskStatus.PAUSED, TaskSchedulerTool.getTaskById(active)?.status)
+        } finally {
+            listOf(dependency, active).forEach(TaskSchedulerTool::deleteTask)
+        }
+    }
+
     private fun scheduleRetryingTask(): String {
         val name = "Scheduled replay ${java.util.UUID.randomUUID()}"
         TaskSchedulerTool.scheduleTaskDirectly(name, "Save report", 0, 60, maxRetries = 2)
