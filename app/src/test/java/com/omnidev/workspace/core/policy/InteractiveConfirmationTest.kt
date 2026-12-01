@@ -38,6 +38,17 @@ class InteractiveConfirmationTest {
         assertFalse(pending.await())
     }
 
+    @Test fun uninitializedTierDeniesWithoutRecordingApprovalContent() = runTest {
+        val kind = ConfirmationKind.GOD_MODE_FILE_PATCH
+        val gate = DefaultFallbackTierPolicy.confirmationGate(ConfirmationGate { _, _, _ ->
+            error("An uninitialized tier must deny without invoking the UI")
+        })
+        assertFalse(gate.request(kind, "private fixture target", "+ private fixture content"))
+        val event = OmniAuditLog.snapshot().last { it.tier == "UNINITIALIZED" && it.kind == kind }
+        assertEquals("[UNINITIALIZED TIER — DENIED]", event.preview)
+        assertNull(event.diffContent)
+    }
+
     @Test fun absentHostBackgroundingAndTimeoutDeny() = runTest {
         val gate = InteractiveConfirmation()
         val kind = ConfirmationKind.GOD_MODE_FILE_DELETE
