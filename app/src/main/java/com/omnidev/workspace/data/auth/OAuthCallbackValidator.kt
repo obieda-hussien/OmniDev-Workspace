@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.auth
 
 import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -11,7 +12,16 @@ import java.nio.charset.StandardCharsets
  * No browser launch, token exchange, storage or legacy OAuth re-enablement occurs here.
  */
 internal object OAuthCallbackValidator {
-    internal data class VerifiedCode(val code: String, val verifier: String) {
+    internal class VerifiedCode(code: String, verifier: String) {
+        private class Credentials(val code: String, val verifier: String)
+        private val pending = AtomicReference<Credentials?>(Credentials(code, verifier))
+
+        /** Claims the credentials once, even if exchange fails or is cancelled. */
+        suspend fun <T : Any> exchangeOnce(exchange: suspend (String, String) -> T): T? {
+            val credentials = pending.getAndSet(null) ?: return null
+            return exchange(credentials.code, credentials.verifier)
+        }
+
         override fun toString(): String = "VerifiedCode(redacted)"
     }
 

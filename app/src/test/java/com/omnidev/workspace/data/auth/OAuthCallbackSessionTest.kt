@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.auth
 
 import java.net.URI
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -9,12 +10,12 @@ class OAuthCallbackSessionTest {
     private val session = OAuthCallbackSession()
 
     @Test
-    fun onlyLatestAuthorizationIsAcceptedAndOnlyOnce() {
+    fun onlyLatestAuthorizationIsAcceptedAndOnlyOnce() = runTest {
         val first = callbackFor(session.begin("client", 1000L))
         val second = callbackFor(session.begin("client", 1001L))
 
         assertNull(session.accept(first, 1002L))
-        assertEquals("example-code", session.accept(second, 1002L)?.code)
+        assertEquals("example-code", session.accept(second, 1002L)?.exchangeOnce { code, _ -> code })
         assertNull(session.accept(second, 1003L))
     }
 
