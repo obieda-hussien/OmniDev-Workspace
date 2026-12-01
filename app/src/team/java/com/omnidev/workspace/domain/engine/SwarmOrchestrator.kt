@@ -683,7 +683,10 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
 
         if (completion.verified && runtimeTasks.size > 1) durable?.reserve(SYNTHESIS_TOKEN_RESERVE)
         val finalSummary = if (completion.verified) FinalAnswerSanitizer.clean(
-            if (steering == null) summarize() else steering.reasoning(steeringRevision) { summarize() })
+            if (steering == null) summarize() else steering.reasoning(steeringRevision) { summarize() },
+            sequenceOf(userMessage, steering?.objective(userMessage, steeringRevision) ?: userMessage) +
+                completedToolEvidence.values.asSequence() + completed.values.asSequence()
+        )
         else "${completion.status.label} " + deterministicFailureSummary(failed, skipped) +
             "\n\n" + completion.render() + "\n\n" + deterministicEvidenceSummary(completed, failed, skipped)
         if (steering != null && !steering.finish(steeringRevision)) throw RunRedirected()

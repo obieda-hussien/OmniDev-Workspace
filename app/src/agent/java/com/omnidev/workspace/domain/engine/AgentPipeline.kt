@@ -238,11 +238,14 @@ When improving: keep every other sentence, the structure, the language and the l
             else -> steering.reasoning(revision) { critique() }
         }
         // Only observed tool outcomes can support a claim of files or completion.
-        val cleaned = FinalAnswerSanitizer.clean(critiquedContent)
+        val toolResults = messages.filter { it.role == MessageRole.TOOL }.flatMap { it.toolResults }
+        val cleaned = FinalAnswerSanitizer.clean(
+            critiquedContent,
+            sequenceOf(userMessage, steering?.objective(userMessage, revision) ?: userMessage) +
+                toolResults.asSequence().map { it.output }
+        )
         val groundingNote = if (runtimeBackends.hasBlocks()) "" else evidenceLedger.groundingNote(
-            cleaned,
-            messages.filter { it.role == MessageRole.TOOL }
-                .flatMap { it.toolResults }.takeLast(256)
+            cleaned, toolResults.takeLast(256)
         )
         return if (groundingNote.isBlank()) cleaned else cleaned + "\n\n" + groundingNote
     }

@@ -2,22 +2,41 @@ package com.omnidev.workspace.domain.engine
 
 /**
  * Last-line hygiene for text shown to the user: removes tool-call envelopes, run-log lines and
- * stray foreign-script characters, and repairs Markdown that would otherwise render badly.
+ * unattributed script fragments, and repairs Markdown that would otherwise render badly.
  */
 object FinalAnswerSanitizer {
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
     private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"omni_tool_call\".*?```\\s*")
-    private val foreignScripts = Regex("[\\u0590-\\u05FF\\u0E00-\\u0E7F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]")
+    private val foreignScripts = Regex("[\\u0590-\\u05FF\\u0E00-\\u0E7F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]+")
     private val manyBlankLines = Regex("\\n{3,}")
     private val fenceOpenGlued = Regex("(?m)([^\\n])\\n(```[a-zA-Z]*\\n)")
 
-    fun clean(text: String): String {
+    private val protectedText = Regex(
+        """(?ms)```.*?(?:```|\z)|^[ \t]*>[^\r\n]*|(`+)[^\r\n]*?\1|\x22[^\x22\r\n]*\x22|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb|(?<![\p{L}\p{N}])'[^'\r\n]*'(?![\p{L}\p{N}])"""
+    )
+
+    fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
         if (text.isBlank()) return text
         var out = text.replace(fencedEnvelope, "")
         out = stripBareEnvelopes(out)
         out = out.replace(logLine, "")
-        out = out.replace(foreignScripts, "")
+        val protectedRanges = protectedText.findAll(out).iterator()
+        var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
+        val unsupported = foreignScripts.findAll(out).map { it.value }.toMutableSet()
+        for (source in sources.takeWhile { unsupported.isNotEmpty() }) {
+            unsupported.removeAll { it in source }
+        }
+        out = foreignScripts.replace(out) { fragment ->
+            while (protectedRange?.let { it.last < fragment.range.first } == true) {
+                protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
+            }
+            if (fragment.value !in unsupported || protectedRange?.contains(fragment.range.first) == true) {
+                fragment.value
+            } else {
+                ""
+            }
+        }
         out = out.replace(fenceOpenGlued) { "${it.groupValues[1]}\n\n${it.groupValues[2]}" }
         if (Regex("```").findAll(out).count() % 2 == 1) out = out.trimEnd() + "\n```"
         return out.replace(manyBlankLines, "\n\n").trim()
