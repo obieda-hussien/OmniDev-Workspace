@@ -46,7 +46,7 @@ object TierPolicyHolder {
  * Returning this from any code path in production indicates a bootstrap bug:
  * the tier never got wired up.
  */
-private object DefaultFallbackTierPolicy : TierPolicy {
+internal object DefaultFallbackTierPolicy : TierPolicy {
     override val tier: String = "UNINITIALIZED"
     override val allowRoot: Boolean = false
     override val allowShizuku: Boolean = false
@@ -58,13 +58,12 @@ private object DefaultFallbackTierPolicy : TierPolicy {
     override val autoApproveConfirmations: Boolean = false
 
     override fun confirmationGate(uiGate: ConfirmationGate): ConfirmationGate =
-        ConfirmationGate { kind, preview, diff ->
+        ConfirmationGate { kind, _, _ ->
             OmniAuditLog.record(
                 tier = tier,
                 autoApproved = false,
                 kind = kind,
-                preview = "[UNINITIALIZED TIER — DENIED] $preview",
-                diffContent = diff
+                preview = "[UNINITIALIZED TIER — DENIED]"
             )
             false
         }
