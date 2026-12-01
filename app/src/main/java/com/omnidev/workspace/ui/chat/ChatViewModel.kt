@@ -581,8 +581,8 @@ class ChatViewModel(
 
     private fun wireFileConfirmationGate() {
         val ftm = fileToolManager
-        val uiGate = com.omnidev.workspace.core.policy.ConfirmationGate { kind, preview, _ ->
-            val shown = ConsoleRedactor.text(preview)
+        val uiGate = com.omnidev.workspace.core.policy.ConfirmationGate { kind, preview, diff ->
+            val shown = ConsoleRedactor.text(if (diff.isNullOrBlank()) preview else "$preview\n\n$diff")
             val approved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 actionConfirmation.await(kind, shown)
             }
@@ -606,7 +606,7 @@ class ChatViewModel(
                 changeLedger.changes.value.any {
                     it.sessionKey == session && it.path == change.first && it.baselineKnown &&
                         it.status == com.omnidev.workspace.data.review.ChangeStatus.PENDING
-                } || effectiveGate.request(ConfirmationKind.GOD_MODE_FILE_PATCH, preview, null)
+                } || effectiveGate.request(ConfirmationKind.GOD_MODE_FILE_PATCH, preview, diff)
             } else {
                 val action = when {
                     change?.second == ChangeKind.DELETED || preview.startsWith("delete_file:") ->
@@ -615,14 +615,14 @@ class ChatViewModel(
                         ConfirmationKind.GOD_MODE_FILE_WRITE
                     else -> ConfirmationKind.GOD_MODE_FILE_PATCH
                 }
-                effectiveGate.request(action, preview, null).also { approved ->
+                effectiveGate.request(action, preview, diff).also { approved ->
                     if (approved && change != null) changeLedger.recordBeforeWrite(session, change.first, change.second)
                 }
             }
             confirmed
         }
         ftm?.privilegedFileConfirmationGate = { kind, preview, diff ->
-            effectiveGate.request(kind, preview, null).also { approved ->
+            effectiveGate.request(kind, preview, diff).also { approved ->
                 val change = parseFileChange(preview, diff)
                 if (approved && change != null) {
                     changeLedger.recordBeforeWrite(_uiState.value.currentSessionId ?: -1L, change.first, change.second)
