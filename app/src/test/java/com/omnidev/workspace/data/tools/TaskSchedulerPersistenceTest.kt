@@ -86,6 +86,24 @@ class TaskSchedulerPersistenceTest {
         }
     }
 
+    @Test fun chainCannotRequeueInterruptedOccurrenceOrPartiallyUpdateDependencies() = runTest {
+        val first = scheduleRetryingTask()
+        val middle = scheduleRetryingTask()
+        val interrupted = scheduleRetryingTask()
+        try {
+            val startedAt = checkNotNull(TaskSchedulerTool.markRunning(interrupted))
+            TaskSchedulerTool.markInterrupted(interrupted, startedAt, "Execution interrupted.")
+            val before = listOf(first, middle, interrupted).map(TaskSchedulerTool::getTaskById)
+
+            val result = TaskSchedulerTool.execute(action = "chain", taskIds = listOf(first, middle, interrupted))
+
+            assertTrue(result.isError)
+            assertEquals(before, listOf(first, middle, interrupted).map(TaskSchedulerTool::getTaskById))
+        } finally {
+            listOf(first, middle, interrupted).forEach(TaskSchedulerTool::deleteTask)
+        }
+    }
+
     private fun scheduleRetryingTask(): String {
         val name = "Scheduled replay ${java.util.UUID.randomUUID()}"
         TaskSchedulerTool.scheduleTaskDirectly(name, "Save report", 0, 60, maxRetries = 2)

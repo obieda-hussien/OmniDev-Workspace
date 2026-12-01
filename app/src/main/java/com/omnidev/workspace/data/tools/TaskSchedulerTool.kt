@@ -853,6 +853,11 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         if (taskIds.size < 2) return ToolExecutionResult("chain requires ≥2 task IDs.", isError = true)
         val notFound = taskIds.filter { id -> tasks.none { it.id == id } }
         if (notFound.isNotEmpty()) return ToolExecutionResult("Unknown task IDs: ${notFound.joinToString()}", isError = true)
+        val wouldRequeueInterruptedTask = taskIds.zipWithNext().any { (previousId, taskId) ->
+            val task = tasks.first { it.id == taskId }
+            previousId !in task.dependsOn && requiresInterruptedRunReview(task)
+        }
+        if (wouldRequeueInterruptedTask) return interruptedRunReviewRequired()
         for (i in 1 until taskIds.size) {
             val idx = tasks.indexOfFirst { it.id == taskIds[i] }
             val prevId = taskIds[i - 1]
