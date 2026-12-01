@@ -308,7 +308,12 @@ class FileToolManagerTest {
     }
 
     @Test
-    fun `delete_file removes file`() = runTest {
+    fun `delete_file removes file after approval`() = runTest {
+        var approvalRequests = 0
+        toolManager.confirmationGate = { _, _ ->
+            approvalRequests++
+            true
+        }
         val file = tempDir.newFile("to_delete.txt")
         assertTrue(file.exists())
 
@@ -320,6 +325,7 @@ class FileToolManagerTest {
 
         assertFalse(result.isError)
         assertFalse(file.exists())
+        assertEquals(1, approvalRequests)
     }
 
     @Test
