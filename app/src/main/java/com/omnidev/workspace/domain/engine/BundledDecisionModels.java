@@ -24,18 +24,27 @@ final class BundledDecisionModels {
     private static final TinyDecisionModel DOMAIN = new TinyDecisionModel(
             TrainedPublicDecision.model(), RichTextDecisionModel.labels(), TrainedPublicDecision.TEMPERATURE);
 
-    static {
-        if (!ENCODER.fingerprint().equals(TrainedPublicDecision.VOCABULARY_SHA256)
-                || !ENCODER.fingerprint().equals(TrainedPublicRefusal.VOCABULARY_SHA256)) {
-            throw new IllegalStateException("Bundled decision vocabulary mismatch");
-        }
+    private static final boolean COMPATIBLE = vocabularyMatches(
+            ENCODER.fingerprint(), TrainedPublicDecision.VOCABULARY_SHA256,
+            TrainedPublicRefusal.VOCABULARY_SHA256);
+
+    static boolean vocabularyMatches(String fingerprint, String decision, String refusal) {
+        return fingerprint.equals(decision) && fingerprint.equals(refusal);
+    }
+
+    static boolean isAvailable() {
+        return COMPATIBLE;
     }
 
     static final int MAX_CONTEXT_CHARS = 32768;
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
 
     static boolean supportsInspection(String input) {
-        if (input == null || input.isEmpty() || input.length() > MAX_CONTEXT_CHARS) return false;
+        return supportsInspection(input, COMPATIBLE);
+    }
+
+    static boolean supportsInspection(String input, boolean compatible) {
+        if (!compatible || input == null || input.isEmpty() || input.length() > MAX_CONTEXT_CHARS) return false;
         String text = input.trim();
         if (text.isEmpty()) return false;
         if (text.length() <= BilingualTextEncoder.MAX_CHARS) return supportsShortInspection(text);
