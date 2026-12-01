@@ -72,7 +72,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         try {
             val cleanLabel = label.trim()
             require(cleanLabel.length in 1..96)
-            require(secret.size in 1..2048)
+            require(secret.size in 1..MAX_CREDENTIAL_CHARS)
             check(folder.isDirectory || folder.mkdirs()) { "Vault directory unavailable" }
 
             val id = UUID.randomUUID().toString()
@@ -300,6 +300,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
     }
 
     companion object {
+        internal const val MAX_CREDENTIAL_CHARS = 2048
         internal fun finance(context: Context): OmniVault = OmniVault(context, true)
 
         private const val KEY_ALIAS = "omnidev.omnivault.credential.v1"
