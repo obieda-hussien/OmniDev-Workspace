@@ -713,12 +713,21 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         return ToolExecutionResult("⏸️ Task '${t.name}' paused.")
     }
 
+    private fun requiresInterruptedRunReview(task: ScheduledTask): Boolean =
+        task.executionHistory.firstOrNull()?.startsWith("INTERRUPTED: ") == true
+
+    private fun interruptedRunReviewRequired() = ToolExecutionResult(
+        "The previous run was interrupted. Review its effects in Scheduled Tasks before running it again.",
+        isError = true
+    )
+
     @Synchronized
     private fun resumeTask(taskId: String?): ToolExecutionResult {
         if (taskId.isNullOrBlank()) return ToolExecutionResult("'taskId' required.", isError = true)
         val idx = tasks.indexOfFirst { it.id == taskId }
         if (idx == -1) return ToolExecutionResult("Task not found: $taskId", isError = true)
         val t = tasks[idx]
+        if (requiresInterruptedRunReview(t)) return interruptedRunReviewRequired()
         if (t.status != TaskStatus.PAUSED) return ToolExecutionResult("Task not paused.", isError = true)
         val completedIds = tasks.filter { (it.status == TaskStatus.COMPLETED || it.runCount > 0) }.map { it.id }.toSet()
         val newStatus = if (t.dependsOn.isNotEmpty() && t.dependsOn.any { it !in completedIds })
@@ -733,6 +742,7 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         if (taskId.isNullOrBlank()) return ToolExecutionResult("'taskId' required.", isError = true)
         val idx = tasks.indexOfFirst { it.id == taskId }
         if (idx == -1) return ToolExecutionResult("Task not found: $taskId", isError = true)
+        if (requiresInterruptedRunReview(tasks[idx])) return interruptedRunReviewRequired()
         if (tasks[idx].status == TaskStatus.RUNNING)
             return ToolExecutionResult("Task already running.", isError = true)
         tasks[idx] = tasks[idx].copy(scheduledTimeMillis = System.currentTimeMillis(), status = TaskStatus.PENDING)
@@ -745,6 +755,7 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         if (taskId.isNullOrBlank()) return ToolExecutionResult("'taskId' required.", isError = true)
         val t = tasks.find { it.id == taskId }
             ?: return ToolExecutionResult("Task not found: $taskId", isError = true)
+        if (requiresInterruptedRunReview(t)) return interruptedRunReviewRequired()
         if (t.status !in setOf(TaskStatus.FAILED, TaskStatus.CANCELLED))
             return ToolExecutionResult("Can only retry FAILED or CANCELLED tasks.", isError = true)
         retryTaskById(taskId)
