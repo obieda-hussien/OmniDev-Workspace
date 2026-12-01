@@ -386,5 +386,6 @@ private fun actionStyle(kind: com.omnidev.workspace.core.policy.ConfirmationKind
     com.omnidev.workspace.core.policy.ConfirmationKind.CONNECTED_APP_ACTION -> "Connected app" to OmniSecondary
     com.omnidev.workspace.core.policy.ConfirmationKind.ASSISTANT_ACTION -> "Assistant action" to OmniPrimary
     com.omnidev.workspace.core.policy.ConfirmationKind.LEARNED_TASK -> "Learned task" to OmniSecondary
+    com.omnidev.workspace.core.policy.ConfirmationKind.MEMORY_DELETE -> "Memory deletion" to OmniWarning
     else -> "File action" to OmniWarning
 }

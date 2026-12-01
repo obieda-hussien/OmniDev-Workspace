@@ -48,6 +48,9 @@ enum class ConfirmationKind {
     /** God-mode create-file outside the user's Target Context scope. */
     GOD_MODE_FILE_WRITE,
 
+    /** Permanent deletion of a saved memory entry. */
+    MEMORY_DELETE,
+
     /** God-mode delete-file outside the user's Target Context scope. */
     GOD_MODE_FILE_DELETE,
 

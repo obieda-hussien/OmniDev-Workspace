@@ -14,10 +14,14 @@ internal class InteractiveConfirmation {
     private val pending = MutableStateFlow<Request?>(null)
     val request = pending.asStateFlow()
     private var active = false
+    private var hostGeneration = 0L
 
     fun setHostActive(value: Boolean) {
         active = value
-        if (!value) pending.value?.let { resolve(it, false) }
+        if (!value) {
+            hostGeneration++
+            pending.value?.let { resolve(it, false) }
+        }
     }
 
     fun resolve(request: Request, approved: Boolean) {
@@ -26,10 +30,11 @@ internal class InteractiveConfirmation {
 
     suspend fun await(kind: ConfirmationKind, preview: String): Boolean {
         if (!active || pending.value != null || preview.isBlank() || preview.length > 12_000) return false
+        val generation = hostGeneration
         val request = Request(kind, preview)
         pending.value = request
         return try {
-            withTimeoutOrNull(45_000) { request.decision.await() } == true && active
+            withTimeoutOrNull(45_000) { request.decision.await() } == true && active && generation == hostGeneration
         } finally {
             pending.value = null
         }

@@ -62,6 +62,7 @@ class CompositeToolManager(
         com.omnidev.workspace.domain.engine.ToolCallPreflight(getToolDefinitions()).check(
             com.omnidev.workspace.data.model.ToolCall("lite", name, arguments))?.let { return it }
         assistantActionGuard?.invoke(name, arguments)?.let { return it }
+        ToolDispatchApproval.denial(name, arguments, confirmationGate)?.let { return it }
         if (name == "headless_browser") {
             headlessBrowserManager?.checkAgentAction(arguments["action"].orEmpty(), arguments)?.let { return it }
         }

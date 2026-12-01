@@ -26,6 +26,18 @@ class InteractiveConfirmationTest {
         }
     }
 
+    @Test fun closingTheHostInvalidatesAnApprovalBeforeDispatch() = runTest {
+        val gate = InteractiveConfirmation()
+        gate.setHostActive(true)
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            gate.await(ConfirmationKind.ANDROID_INTENT, "test target")
+        }
+        gate.resolve(checkNotNull(gate.request.value), true)
+        gate.setHostActive(false)
+        gate.setHostActive(true)
+        assertFalse(pending.await())
+    }
+
     @Test fun absentHostBackgroundingAndTimeoutDeny() = runTest {
         val gate = InteractiveConfirmation()
         val kind = ConfirmationKind.GOD_MODE_FILE_DELETE
