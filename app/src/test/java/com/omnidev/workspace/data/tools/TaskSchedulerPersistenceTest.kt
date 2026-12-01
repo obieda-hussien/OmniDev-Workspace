@@ -121,6 +121,29 @@ class TaskSchedulerPersistenceTest {
         }
     }
 
+    @Test fun cancellingRunningTaskPersistsReviewBeforeAgentRetry() = runTest {
+        for (viaTool in listOf(false, true)) {
+            val taskId = scheduleRetryingTask()
+            try {
+                checkNotNull(TaskSchedulerTool.markRunning(taskId))
+                if (viaTool) {
+                    assertFalse(TaskSchedulerTool.execute(action = "cancel", taskId = taskId).isError)
+                } else {
+                    TaskSchedulerTool.cancelTaskById(taskId)
+                }
+
+                val cancelled = checkNotNull(TaskSchedulerTool.getTaskById(taskId))
+                assertEquals(TaskSchedulerTool.TaskStatus.CANCELLED, cancelled.status)
+                assertEquals(listOf("INTERRUPTED: Cancelled while running."), cancelled.executionHistory)
+                assertEquals(cancelled, TaskSchedulerTool.fromEntity(TaskSchedulerTool.toEntity(cancelled)))
+                assertTrue(TaskSchedulerTool.execute(action = "retry", taskId = taskId).isError)
+                assertEquals(cancelled, TaskSchedulerTool.getTaskById(taskId))
+            } finally {
+                TaskSchedulerTool.deleteTask(taskId)
+            }
+        }
+    }
+
     private fun scheduleRetryingTask(): String {
         val name = "Scheduled replay ${java.util.UUID.randomUUID()}"
         TaskSchedulerTool.scheduleTaskDirectly(name, "Save report", 0, 60, maxRetries = 2)
