@@ -45,12 +45,21 @@ class OmniVaultTest {
             issuedAtMillis = 1000L
         )
 
+    @Test fun malformedCredentialIsClearedWithoutWritingARecord() {
+        val input = charArrayOf('a', '\uD800')
+        assertThrows(IllegalStateException::class.java) {
+            vault.storeFromUserInput("Example", "https://login.example.com", input)
+        }
+        assertTrue(input.all { it == '\u0000' })
+        assertTrue(vault.listReferences().isEmpty())
+    }
+
     @Test fun encryptedRecordContainsNeitherPasswordNorAccountLabel() {
-        val input = "correct-horse-test".toCharArray()
+        val input = "test-عربي-🔒".toCharArray()
         val ref = vault.storeFromUserInput("My Secret Account", "https://login.example.com/path", input)
         assertTrue(input.all { it == '\u0000' })
         val onDisk = File(folder, ref.id).readBytes().toString(Charsets.UTF_8)
-        assertFalse(onDisk.contains("correct-horse-test"))
+        assertFalse(onDisk.contains("test-عربي-🔒"))
         assertFalse(onDisk.contains("My Secret Account"))
         assertFalse(onDisk.contains("login.example.com"))
         assertEquals(listOf(ref), OmniVault(context).listReferences())
@@ -61,7 +70,7 @@ class OmniVaultTest {
             VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), 1001L
         ) {
             borrowed = it
-            assertEquals("correct-horse-test", String(it))
+            assertEquals("test-عربي-🔒", String(it))
         }
         assertTrue(borrowed!!.all { it == '\u0000' })
     }
