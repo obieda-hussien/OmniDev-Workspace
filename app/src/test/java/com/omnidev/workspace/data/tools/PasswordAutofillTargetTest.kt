@@ -16,4 +16,18 @@ class PasswordAutofillTargetTest {
         val http = "http://example.com/login"
         assertFalse(PasswordAutofillTarget.matches("a", http, "a", http, false, false))
     }
+
+    @Test
+    fun rejectsMissingSessionAndInvalidHttpsPorts() {
+        val login = "https://example.com/login"
+        assertFalse(PasswordAutofillTarget.matches("", login, "", login, false, false))
+
+        for (port in listOf(0, 65536)) {
+            val url = "https://example.com:$port/login"
+            assertFalse(PasswordAutofillTarget.matches("a", url, "a", url, false, false))
+        }
+
+        val customPort = "https://example.com:8443/login"
+        assertTrue(PasswordAutofillTarget.matches("a", customPort, "a", customPort, false, false))
+    }
 }
