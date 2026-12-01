@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,6 +60,27 @@ fun AssistantOverlay(
     }
     if (screen.selecting && screen.screenshot != null) {
         ScreenRegionPicker(screen.screenshot!!, controller::select, controller::cancelSelection)
+        return
+    }
+    val approval = controller.chat.actionConfirmation
+    val request by approval.request.collectAsStateWithLifecycle()
+    val approvalHostActive = rememberHostResumed() && screen.visible && !leaving && !screen.minimizing
+    DisposableEffect(approval, approvalHostActive, chat.currentSessionId) {
+        approval.setHostActive(approvalHostActive)
+        onDispose { approval.setHostActive(false) }
+    }
+    val pending = request
+    if (approvalHostActive && pending != null) {
+        Surface {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Approve ${pending.kind.name.lowercase().replace('_', ' ')}?")
+                Text(pending.preview, Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+                Row {
+                    TextButton(onClick = { approval.resolve(pending, false) }) { Text("Deny") }
+                    TextButton(onClick = { approval.resolve(pending, true) }) { Text("Approve once") }
+                }
+            }
+        }
         return
     }
     AssistantConversation(screen, chat, controller.flavor,
