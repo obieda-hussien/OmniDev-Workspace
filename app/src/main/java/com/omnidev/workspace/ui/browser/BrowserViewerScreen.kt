@@ -235,7 +235,11 @@ fun BrowserViewerScreen(
             )
 
             if (activeSession != null && !activeSession.isIncognito) {
-                TextButton(onClick = { if (!viewModel.requestPasswordAutofill()) autofillHelp = true }) {
+                TextButton(enabled = browserHostResumed, onClick = {
+                    if (!viewModel.requestPasswordAutofill(activeSession.id, activeSession.currentUrl)) {
+                        autofillHelp = true
+                    }
+                }) {
                     Text("Passwords & Autofill")
                 }
             }
