@@ -28,6 +28,10 @@ internal object OAuthCallbackValidator {
             return exchange(credentials.code, credentials.verifier)
         }
 
+        internal fun revoke() {
+            pending.set(null)
+        }
+
         override fun toString(): String = "VerifiedCode(redacted)"
     }
 
