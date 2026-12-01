@@ -19,7 +19,7 @@ class RunToolCatalog(
 ) {
     private val catalog = definitions.filter { it.name != DISCOVER.name }.distinctBy { it.name }
     private val terms = catalog.associate { tool -> tool.name to words(
-        tool.name + " " + tool.description + " " + tool.parameters.joinToString(" ") {
+        tool.name + " " + tool.description + " " + ARABIC_TOOL_TERMS[tool.name].orEmpty() + " " + tool.parameters.joinToString(" ") {
             it.name + " " + it.description + " " + it.allowedValues.joinToString(" ") + " " + it.requiredForActions.joinToString(" ")
         }
     ) }
@@ -308,6 +308,13 @@ class RunToolCatalog(
         private const val DIGEST_SIZE = 40
         private const val INVENTORY_PAGE_SIZE = 40
         private val INVENTORY_SOURCES = setOf("local", "mcp")
+        private val ARABIC_TOOL_TERMS = mapOf(
+            "web_search" to "الويب جوجل الإنترنت",
+            "read_file" to "اقرأ الملف محتوى المستند",
+            "read_notifications" to "الإشعارات التنبيهات النوتيفيكيشن",
+            "search_knowledge" to "الذاكرة الذكريات المحفوظة",
+            "list_chat_sessions" to "المحادثات الدردشات الجلسات"
+        )
         private val INVENTORY_DOMAINS = IntentClassifier.ToolDomain.entries.map { it.name.lowercase() }.toSet()
         private val INVENTORY_QUERIES = setOf("all tools", "list all tools", "all available tools",
             "all available tools and capabilities", "list tools", "كل الادوات", "كل الأدوات",
