@@ -29,6 +29,27 @@ class OAuthCallbackSessionTest {
         assertNull(session.accept(expired, 302000L))
     }
 
+    @Test
+    fun cancellationRevokesAcceptedCodeBeforeExchange() = runTest {
+        val callback = callbackFor(session.begin("client", 1000L))
+        val accepted = requireNotNull(session.accept(callback, 1001L))
+
+        session.cancel()
+
+        assertNull(accepted.exchangeOnce(1002L) { _, _ -> error("Exchange must not start") })
+    }
+
+    @Test
+    fun newAuthorizationRevokesAcceptedCodeBeforeExchange() = runTest {
+        val callback = callbackFor(session.begin("client", 1000L))
+        val accepted = requireNotNull(session.accept(callback, 1001L))
+
+        val replacement = callbackFor(session.begin("client", 1002L))
+
+        assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Exchange must not start") })
+        assertEquals("example-code", session.accept(replacement, 1003L)?.exchangeOnce(1003L) { code, _ -> code })
+    }
+
     private fun callbackFor(url: String): String {
         val state = URI(url).rawQuery.split('&').single { it.startsWith("state=") }
         return OAuthManager.CALLBACK_URI + "?code=example-code&" + state
