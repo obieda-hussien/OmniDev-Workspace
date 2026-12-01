@@ -63,9 +63,7 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
                 ToolParameter("full_name", "string", "save_profile full name", false),
                 ToolParameter("email", "string", "save_profile email", false),
                 ToolParameter("phone", "string", "save_profile phone", false),
-                ToolParameter("address", "string", "save_profile address", false),
-                ToolParameter("reason", "string", "request_user_handoff: safe reason, e.g. password/OTP/CAPTCHA; do not include the secret", false),
-                ToolParameter("url", "string", "request_user_handoff: current page URL for context; do not include tokens/query secrets", false)
+                ToolParameter("address", "string", "save_profile address", false)
             )
         )
     )
@@ -82,7 +80,7 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
             "fill_focused" -> fillFocused(context, settingsRepository, args)
             "status" -> status(context)
             "open_autofill_settings" -> openAutofillSettings(context)
-            "request_user_handoff" -> requestUserHandoff(context, args)
+            "request_user_handoff" -> requestUserHandoff(context)
             else -> ToolExecutionResult(
                 "Unknown autofill_assist action '$action'. Valid actions: save_profile, get_profile, " +
                     "fill_focused, status, open_autofill_settings, request_user_handoff",
@@ -91,15 +89,10 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
         }
     }
 
-    private suspend fun requestUserHandoff(context: Context, args: Map<String, String>): ToolExecutionResult {
+    private suspend fun requestUserHandoff(context: Context): ToolExecutionResult {
         NotificationCaptureTool.initialize(context)
-        val reason = args["reason"]?.trim().orEmpty().ifBlank { "sensitive sign-in step" }
-        val sanitizedUrl = sanitizeUrlForDisplay(args["url"])
-        val body = buildString {
-            append("Omni reached a human-only step ($reason). Open OmniDev and complete it directly in Browser Viewer.")
-            if (sanitizedUrl != null) append("\n$sanitizedUrl")
-            append("\nDo not send the password, OTP, recovery code, or other secret to the agent.")
-        }
+        val body = "Open OmniDev and complete the sensitive step directly in Browser Viewer. " +
+            "Keep passwords, codes and other secrets out of chat."
 
         // If the app is already alive, route straight to Browser Viewer. If it is
         // backgrounded, this state is consumed when navigation becomes active;
@@ -116,21 +109,11 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
             )
         )
 
-        val suffix = if (posted.isError) {
-            " Notification could not be posted: ${posted.output}"
-        } else {
-            " ${posted.output}"
-        }
+        val suffix = if (posted.isError) " Notification could not be posted." else ""
         return ToolExecutionResult(
-            "USER_ACTION_REQUIRED: $reason. Browser Viewer takeover requested. STOP browser automation until the user confirms the sensitive step is complete.$suffix"
+            "USER_ACTION_REQUIRED: Browser Viewer takeover requested. " +
+                "STOP browser automation until the user confirms the sensitive step is complete.$suffix"
         )
-    }
-
-    private fun sanitizeUrlForDisplay(raw: String?): String? {
-        val uri = raw?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-            ?: return null
-        return uri.buildUpon().clearQuery().fragment(null).build().toString()
     }
 
     private suspend fun saveProfile(
