@@ -33,8 +33,9 @@ class BilingualRoutingEvaluationTest {
         )
         val beforeKb = Debug.getPss()
         val coldStart = SystemClock.elapsedRealtimeNanos()
-        assertTrue(BundledDecisionModels.isAvailable())
+        val firstPrediction = BundledDecisionModels.supportsInspection(cases.getValue("en").first().first)
         val coldLoadMs = (SystemClock.elapsedRealtimeNanos() - coldStart) / 1_000_000.0
+        assertTrue(firstPrediction)
         val accuracy = cases.mapValues { (_, prompts) ->
             prompts.count { (prompt, expected) -> BundledDecisionModels.supportsInspection(prompt) == expected }
         }
