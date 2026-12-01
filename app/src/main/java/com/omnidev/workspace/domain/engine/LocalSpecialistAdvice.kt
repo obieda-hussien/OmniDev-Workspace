@@ -16,6 +16,12 @@ internal object LocalSpecialistAdvice {
         }
     }
 
+    fun diagnostics(): String {
+        val decision = if (BundledDecisionModels.isAvailable()) "available" else "unsupported (vocabulary mismatch)"
+        val specialists = if (models != null) "available" else "unavailable (weights could not be loaded)"
+        return "Local decision model: $decision\nLocal specialist models: $specialists"
+    }
+
     fun rank(query: String, definitions: List<ToolDefinition>): List<String> =
         if (definitions.isEmpty() || query.isBlank()) emptyList()
         else models?.rankTools(query, definitions.mapTo(HashSet()) { it.name }).orEmpty()

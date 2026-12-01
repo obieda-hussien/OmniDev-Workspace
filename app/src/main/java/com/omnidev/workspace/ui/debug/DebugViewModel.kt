@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 data class DebugUiState(
     val entries: List<DebugEntry> = emptyList(),
     val deviceInfo: String = "",
+    val localModels: String = "",
     val isLoading: Boolean = false,
     val exportText: String? = null
 )
@@ -38,8 +39,11 @@ class DebugViewModel : ViewModel() {
         _uiState.update { it.copy(isLoading = true) }
         val entries = withContext(Dispatchers.IO) { DebugLogManager.readAll() }
         val deviceInfo = withContext(Dispatchers.IO) { DebugLogManager.deviceInfo() }
+        val localModels = withContext(Dispatchers.IO) {
+            com.omnidev.workspace.domain.engine.LocalSpecialistAdvice.diagnostics()
+        }
         _uiState.update {
-            it.copy(entries = entries, deviceInfo = deviceInfo, isLoading = false)
+            it.copy(entries = entries, deviceInfo = deviceInfo, localModels = localModels, isLoading = false)
         }
     }
 

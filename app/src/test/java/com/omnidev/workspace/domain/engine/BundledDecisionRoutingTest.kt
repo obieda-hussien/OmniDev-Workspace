@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BundledDecisionRoutingTest {
+    @Test fun incompatibleVocabularyDisablesInspection() {
+        val prompt = "Inspect the GitHub repository branch and git status"
+        assertTrue(BundledDecisionModels.vocabularyMatches("same", "same", "same"))
+        for ((decision, refusal) in listOf("other" to "same", "same" to "other")) {
+            val compatible = BundledDecisionModels.vocabularyMatches("same", decision, refusal)
+            assertFalse(BundledDecisionModels.supportsInspection(prompt, compatible))
+        }
+        assertTrue(BundledDecisionModels.supportsInspection(prompt))
+    }
+
     @Test fun inspectionUsesPackagedWeightsOnTheAutoPath() {
         for (prompt in listOf("Inspect the GitHub repository branch and git status", "افحص git status والـ branch")) {
             val baseline = IntentClassifier.scoreModes(prompt)

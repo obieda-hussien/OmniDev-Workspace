@@ -153,6 +153,9 @@ fun DebugScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item(key = "local_models") {
+                    Text(state.localModels, style = MaterialTheme.typography.bodyMedium)
+                }
                 item(key = "filters") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsSearchField(query, { query = it }, "Search logs")
