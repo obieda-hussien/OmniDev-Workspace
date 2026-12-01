@@ -40,7 +40,7 @@ class TeamStateEngineTest {
         fun recreate() { clock += TeamStateEngine.LEASE_MS + 1; store = TeamStateEngine(backend) { clock } }
         suspend fun begin(t: SwarmTask = a, attempt: Int = 1, owner: String = "owner"): WorkerAssignment =
             WorkerAssignment("team", 0, t, attempt).also { store.begin("team", owner, it, 12_000) }
-        suspend fun complete(a: WorkerAssignment, owner: String = "owner", tool: String = "read_file", args: Map<String, String> = mapOf("path" to "/tmp/Source.kt"), summary: String = "Read verified source") {
+        suspend fun complete(a: WorkerAssignment, owner: String = "owner", tool: String = "read_file", args: Map<String, String> = mapOf("path" to "/tmp/Source.kt"), summary: String = "Read verified source", tokens: Int? = null) {
             val observer = WorkerCompletionObserver(a)
             val ledger = RunEvidenceLedger(a.identity.runId, a.task.id)
             val call = ToolCall("read", tool, args)
@@ -54,8 +54,35 @@ class TeamStateEngineTest {
             val report = (gate.implicit(summary) as GateResult.Publish).report
             val receipt = observer.review(report, "Read verified source")
             assertTrue(receipt.reason, receipt.accepted)
-            store.finishWorker("team", owner, a, observer, report, "Read verified source", receipt, null)
+            store.finishWorker("team", owner, a, observer, report, "Read verified source", receipt, null, tokens)
         }
+    }
+
+    @Test fun verifiedWorkerReleasesUnusedReservationAndRetainsUnknownUsage() = runTest {
+        val measured = Rig()
+        measured.start()
+        measured.complete(measured.begin(), tokens = 2_000)
+        assertEquals(2_000, measured.store.load("team")!!.reservedTokens)
+        val unknown = Rig()
+        unknown.start()
+        unknown.complete(unknown.begin())
+        assertEquals(12_000, unknown.store.load("team")!!.reservedTokens)
+    }
+
+    @Test fun liveCoordinatorBlocksTakeoverAfterMissedHeartbeat() = runTest {
+        val rig = Rig()
+        val run = DurableTeamRun.open(rig.store, "missed", 7, "Read", "/tmp", resumed = false)
+        try {
+            rig.recreate()
+            assertTrue(runCatching {
+                DurableTeamRun.open(rig.store, "missed", 7, "Read", "/tmp", resumed = true)
+            }.isFailure)
+            assertTrue(runCatching { run.heartbeat() }.isFailure)
+        } finally {
+            run.release()
+        }
+        val next = DurableTeamRun.open(rig.store, "missed", 7, "Read", "/tmp", resumed = true)
+        next.release()
     }
 
     @Test fun `plan assignments receipts and original objective survive serialization and recreation`() = runTest {

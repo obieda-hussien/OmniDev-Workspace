@@ -97,15 +97,18 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             check(!accepted(r, task.id) && assignment.attempt == (old.maxOfOrNull { it.assignment.attempt } ?: 0) + 1 && assignment.attempt <= MAX_ATTEMPTS)
             check(old.none { unsafe(it) }) { "Prior worker requires intervention or exact reconciliation" }
             check(tokens > 0 && r.reservedTokens <= TOKEN_LIMIT - tokens) { "Durable Team token ceiling reached" }
-            r.copy(attempts = r.attempts + TeamWorkerAttempt(assignment), reservedTokens = r.reservedTokens + tokens)
+            r.copy(attempts = r.attempts + TeamWorkerAttempt(assignment, tokenReservation = tokens), reservedTokens = r.reservedTokens + tokens)
         }
     }
-    private suspend fun attempt(id: String, owner: String, a: WorkerAssignment, change: (TeamWorkerAttempt) -> TeamWorkerAttempt) {
+    private suspend fun attempt(id: String, owner: String, a: WorkerAssignment, observedTokens: Int? = null, change: (TeamWorkerAttempt) -> TeamWorkerAttempt) {
         owned(id, owner) { r ->
             check(a.revision == r.revision)
             val latest = r.currentAttempts.lastOrNull { it.assignment.task.id == a.task.id } ?: error("Missing worker")
             check(latest.assignment == a && latest.checkpoint == null) { "Stale or completed worker attempt" }
-            r.copy(attempts = r.attempts.map { if (it.assignment == a) change(it) else it })
+            val measured = if (latest.tokenReservation > 0) observedTokens?.takeIf { it > 0 } else null
+            val nextTokens = if (measured == null) r.reservedTokens else
+                (r.reservedTokens.toLong() - latest.tokenReservation + measured).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            r.copy(attempts = r.attempts.map { if (it.assignment == a) change(it) else it }, reservedTokens = nextTokens)
         }
     }
     internal suspend fun beforeTool(id: String, owner: String, a: WorkerAssignment, call: ToolCall) {
@@ -135,7 +138,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
         }
     }
     internal suspend fun finishWorker(id: String, owner: String, a: WorkerAssignment, observer: WorkerCompletionObserver,
-        report: CompletionReport?, output: String, receipt: WorkerReceipt, error: String?) {
+        report: CompletionReport?, output: String, receipt: WorkerReceipt, error: String?, observedTokens: Int? = null) {
         require(output.length <= 48_000) { "Worker output exceeds durable checkpoint bound" }
         require(receipt.assignment === a)
         require(TeamPrivacy.redact(output) == output) { "Worker output must be redacted before checkpointing" }
@@ -146,7 +149,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             problems = report.problems.map { TeamPrivacy.redact(it).take(300) })
         val reviewed = observer.review(safeReport, output)
         require(receipt.accepted == reviewed.accepted && receipt.ledgerDigest == reviewed.ledgerDigest && receipt.outputDigest == reviewed.outputDigest)
-        attempt(id, owner, a) { w ->
+        attempt(id, owner, a, observedTokens.takeIf { error == null && receipt.accepted }) { w ->
             val checkpoint = if (error == null && receipt.accepted) WorkerCheckpoint(a, observer.snapshot(), safeReport, output,
                 receipt.ledgerDigest, receipt.outputDigest) else null
             w.copy(status = if (checkpoint != null) TaskStatus.COMPLETED
