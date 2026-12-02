@@ -126,7 +126,8 @@ private val IncognitoAccent: Color
 fun BrowserViewerScreen(
     viewModel: BrowserViewerViewModel,
     onNavigateBack: () -> Unit,
-    onOpenVault: (String?) -> Unit = {}
+    onOpenVault: (String?) -> Unit = {},
+    onOpenPersonalRecords: () -> Unit = {}
 ) {
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val browserError by viewModel.browserError.collectAsStateWithLifecycle()
@@ -240,6 +241,10 @@ fun BrowserViewerScreen(
                         DropdownMenuItem(text = { Text("OmniVault") }, onClick = {
                             showMenu = false
                             onOpenVault(activeSession?.takeUnless { it.isIncognito }?.currentUrl?.let(VaultAccessPolicy::canonicalOrigin))
+                        })
+                        DropdownMenuItem(text = { Text("Cards & personal records") }, onClick = {
+                            showMenu = false
+                            onOpenPersonalRecords()
                         })
                         if (activeSession != null && !activeSession.isIncognito) {
                             DropdownMenuItem(text = { Text("Passwords & Autofill") }, onClick = {
