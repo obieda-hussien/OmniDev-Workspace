@@ -483,6 +483,13 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         }
     }
 
+    private fun cancelledTask(task: ScheduledTask): ScheduledTask {
+        val reviewed = if (task.status == TaskStatus.RUNNING) {
+            pauseInterrupted(task, "Cancelled while running.")
+        } else task
+        return reviewed.copy(status = TaskStatus.CANCELLED)
+    }
+
     private fun pauseInterrupted(task: ScheduledTask, reason: String, summary: ExecutionSummary? = null) =
         task.copy(
             status = TaskStatus.PAUSED,
@@ -667,7 +674,7 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         if (taskId.isNullOrBlank()) return ToolExecutionResult("'taskId' required.", isError = true)
         val idx = tasks.indexOfFirst { it.id == taskId }
         if (idx == -1) return ToolExecutionResult("Task not found: $taskId", isError = true)
-        tasks[idx] = tasks[idx].copy(status = TaskStatus.CANCELLED)
+        tasks[idx] = cancelledTask(tasks[idx])
         notifyChanged()
         return ToolExecutionResult("🚫 Task '${tasks[idx].name}' cancelled.")
     }
@@ -885,7 +892,7 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
     @Synchronized
     fun getAllTasks(): List<ScheduledTask> = tasks.toList()
     @Synchronized
-    fun cancelTaskById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1){tasks[i] = tasks[i].copy(status = TaskStatus.CANCELLED); notifyChanged()} }
+    fun cancelTaskById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1){tasks[i] = cancelledTask(tasks[i]); notifyChanged()} }
     @Synchronized
     fun deleteTask(taskId: String) { tasks.removeAll { it.id == taskId }; notifyChanged() }
     @Synchronized
