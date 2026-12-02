@@ -69,6 +69,26 @@ class OmniVaultTest {
             issuedAtMillis = 1000L
         )
 
+    @Test fun localPersonalFieldsRoundTripWithoutExposingTheirValuesInTheList() {
+        val finance = OmniVault.finance(context)
+        val original = finance.listFinanceRecords().map { it.id }.toSet()
+        val fields = listOf(FinanceVaultField("Account holder", "Test Person"), FinanceVaultField("Account number", "12349876"),
+            FinanceVaultField("IBAN", "GB29NWBK60161331926819"))
+        finance.storeFinanceFields("Test bank", FinanceVaultRecord.Kind.BANK_ACCOUNT, fields)
+        val record = OmniVault.finance(context).listFinanceRecords().single { it.id !in original }
+        try {
+            assertEquals("9876", record.lastFour)
+            assertTrue(record.hasFields)
+            assertFalse(record.toString().contains(fields[2].value))
+            assertEquals(fields.map { it.name to it.value },
+                OmniVault.finance(context).readFinanceFields(record.id).map { it.name to it.value })
+            val bytes = File(context.noBackupFilesDir, "omni-finance-vault-v1/${record.id}").readBytes()
+            assertFalse(String(bytes, Charsets.ISO_8859_1).contains(fields[2].value))
+        } finally {
+            finance.delete(record.id)
+        }
+    }
+
     @Test fun oversizedCredentialIsClearedWithoutWritingARecord() {
         val input = CharArray(OmniVault.MAX_CREDENTIAL_CHARS + 1) { 'a' }
         assertThrows(IllegalArgumentException::class.java) {

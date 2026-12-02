@@ -91,7 +91,7 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
                 TextButton(onClick = {
                     password = ""
                     showFinance = true
-                }) { Text("Bank accounts and cards") }
+                }) { Text("Bank accounts, cards, addresses, and custom records") }
             }
             item {
                 OutlinedTextField(site, { site = it.take(240) },

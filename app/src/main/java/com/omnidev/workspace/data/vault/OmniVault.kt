@@ -15,6 +15,7 @@ import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -62,6 +63,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
     @Synchronized
     internal fun storeFinanceRecord(issuer: String, kind: FinanceVaultRecord.Kind, lastFour: String) {
         check(finance)
+        require(kind in setOf(FinanceVaultRecord.Kind.BANK_ACCOUNT, FinanceVaultRecord.Kind.PAYMENT_CARD))
         require(FinanceVaultRecord.isValid(issuer, lastFour))
         store(issuer, kind.name, lastFour.toCharArray())
     }
@@ -93,6 +95,42 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         } finally {
             entry.clear()
         }
+    }
+
+    @Synchronized
+    internal fun storeFinanceFields(label: String, kind: FinanceVaultRecord.Kind, fields: List<FinanceVaultField>) {
+        check(finance)
+        require(FinanceVaultFields.validLabel(label) && FinanceVaultFields.valid(kind, fields))
+        val entries = JSONArray()
+        fields.forEach { entries.put(JSONObject().put("name", it.name).put("value", it.value)) }
+        val secret = entries.toString().toCharArray()
+        try {
+            store(label, FIELDS_PREFIX + kind.name, secret)
+        } finally {
+            secret.fill('\u0000')
+        }
+    }
+
+    @Synchronized
+    internal fun readFinanceFields(referenceId: String): List<FinanceVaultField> {
+        check(finance)
+        val entry = readEntry(referenceId)
+        return try {
+            decodeFinanceFields(entry)
+        } finally {
+            entry.clear()
+        }
+    }
+
+    private fun decodeFinanceFields(entry: Entry): List<FinanceVaultField> {
+        require(entry.reference.origin.startsWith(FIELDS_PREFIX))
+        val kind = FinanceVaultRecord.Kind.valueOf(entry.reference.origin.removePrefix(FIELDS_PREFIX))
+        val entries = JSONArray(entry.secret.concatToString())
+        require(entries.length() in 1..FinanceVaultFields.MAX_FIELDS)
+        return List(entries.length()) { index ->
+            val field = entries.getJSONObject(index)
+            FinanceVaultField(field.getString("name"), field.getString("value"))
+        }.also { require(FinanceVaultFields.valid(kind, it)) }
     }
 
     private fun decodeFinanceCard(secret: CharArray): FinanceCardDetails {
@@ -173,6 +211,14 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         check(finance)
         return listRecords { entry ->
             val reference = entry.reference
+            if (reference.origin.startsWith(FIELDS_PREFIX)) {
+                val kind = FinanceVaultRecord.Kind.valueOf(reference.origin.removePrefix(FIELDS_PREFIX))
+                val fields = decodeFinanceFields(entry)
+                val suffix = if (kind == FinanceVaultRecord.Kind.BANK_ACCOUNT)
+                    fields.firstOrNull { it.name == "Account number" }?.value?.takeLast(4).orEmpty()
+                else ""
+                return@listRecords FinanceVaultRecord(reference.id, reference.label, kind, suffix, hasFields = true)
+            }
             val fullCard = reference.origin == FULL_CARD_ORIGIN
             val lastFour = if (fullCard) decodeFinanceCard(entry.secret).number.takeLast(4) else entry.secret.concatToString()
             require(FinanceVaultRecord.isValid(reference.label, lastFour))
@@ -342,6 +388,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         internal fun finance(context: Context): OmniVault = OmniVault(context, true)
 
         private const val KEY_ALIAS = "omnidev.omnivault.credential.v1"
+        private const val FIELDS_PREFIX = "FIELDS_V1_"
         private const val FULL_CARD_ORIGIN = "PAYMENT_CARD_V2"
         private const val FINANCE_KEY_ALIAS = "omnidev.omnivault.finance.v1"
         private const val CIPHER = "AES/GCM/NoPadding"
