@@ -120,8 +120,14 @@ class VaultAccessPolicyTest {
         }
         val grant = VaultAccessPolicy.issueAfterUserConfirmation(scope, 1000L, 1L)
         assertFalse(grant.consume(scope, 999L))
-        assertFalse(grant.consume(scope, 1001L))
         assertTrue(grant.consume(scope, 1000L))
+    }
+
+    @Test fun observedExpiryCannotBeUndoneByClockRollback() {
+        val grant = VaultAccessPolicy.issueAfterUserConfirmation(scope, 1000L, 25L)
+        assertTrue(grant.matches(scope, 1024L))
+        assertFalse(grant.matches(scope, 1025L))
+        assertFalse(grant.consume(scope, 1024L))
     }
 
     @Test fun credentialConsentRejectsLocalAndAmbiguousHosts() {
