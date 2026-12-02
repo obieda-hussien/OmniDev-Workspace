@@ -35,6 +35,9 @@ class BrowserViewerViewModel(
     fun clearBrowserError() = manager.clearBrowserError()
     fun requestPasswordAutofill(sessionId: String, url: String) = manager.requestPasswordAutofill(sessionId, url)
 
+    fun setSiteAdBlocking(sessionId: String, url: String, enabled: Boolean): Boolean =
+        manager.setSiteAdBlocking(sessionId, url, enabled)
+
     // ─── WebView access ───────────────────────────────────────────────────────
 
     /**
