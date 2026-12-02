@@ -22,10 +22,12 @@ internal class ModelActionProgressBudget(private val ceilingTokens: Int = 32_000
         if (strategies == 0) selectedModelId = modelId
     }
 
-    fun pinRecoveryRequest(request: CompletionRequest): CompletionRequest =
-        if (!focusedRecovery) request else request.copy(
-            modelId = selectedModelId ?: request.modelId, autoRouteRole = null
-        )
+    fun pinRecoveryRequest(request: CompletionRequest): CompletionRequest {
+        // Auto routing must resolve credentials for the observed provider itself.
+        // Never pair a different model with the original manual request's API key.
+        if (!focusedRecovery || request.autoRouteRole == null) return request
+        return request.copy(modelId = selectedModelId ?: request.modelId)
+    }
 
     fun remainingAttemptTokens(): Int? =
         if (!focusedRecovery) null else (attemptTokens - spentThisAttempt).coerceAtLeast(1).toInt()
