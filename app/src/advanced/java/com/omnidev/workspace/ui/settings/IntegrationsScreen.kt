@@ -64,7 +64,9 @@ fun IntegrationsScreen(
     apiKeyRepository: ApiKeyRepository? = null,
     onNavigateBack: () -> Unit,
     onOpenGitHubAgentAccess: (() -> Unit)? = null,
-    onOpenGmailAccess: (() -> Unit)? = null
+    onOpenGmailAccess: (() -> Unit)? = null,
+    onOpenDriveAccess: (() -> Unit)? = null,
+    onOpenCalendarAccess: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -291,6 +293,17 @@ fun IntegrationsScreen(
                 if (onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) {
                     OutlinedButton(onClick = onOpenGmailAccess, modifier = Modifier.fillMaxWidth()) {
                         Text("Google and Gmail")
+                    }
+                }
+                if (onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events")) {
+                    OutlinedButton(onClick = onOpenCalendarAccess, modifier = Modifier.fillMaxWidth()) {
+                        Text("Google Calendar")
+                    }
+                }
+
+                if (onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) {
+                    OutlinedButton(onClick = onOpenDriveAccess, modifier = Modifier.fillMaxWidth()) {
+                        Text("Google Drive")
                     }
                 }
                 if (onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) {
@@ -1113,7 +1126,7 @@ fun IntegrationsScreen(
                         )
                     }
                 }
-                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions"))) {
+                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events"))) {
                     SettingsEmptyState("No connections found", "Try GitHub, Telegram, WhatsApp or another service name.")
                 }
             }

@@ -77,20 +77,23 @@ object ExecutionEnvironmentContext {
         return "not a git repository" in text || "git_worktree_required" in text
     }
 
-    fun priorityNames(objective: String, observation: String?): List<String> = when {
-        SpotifyPlayback.requested(objective) != null -> listOf("semantic_ui", "app_manager_tool", "media_control", "screenshot_tool")
-        DeviceWorkflow.captureRequested(objective) && DeviceWorkflow.youtubeLaunch(objective) ->
-            listOf("app_manager_tool", "screenshot_tool", "semantic_ui")
-        DeviceWorkflow.captureRequested(objective) -> listOf("screenshot_tool", "visual_inspector", "semantic_ui")
-        DeviceWorkflow.youtubeSearch(objective) -> listOfNotNull("read_notifications".takeIf { DeviceWorkflow.notificationsFirst(objective) }, "social_media_video", "app_manager_tool", "semantic_ui")
-        DeviceWorkflow.needsAlarm(objective) || DeviceWorkflow.needsWeb(objective) -> listOfNotNull(
-            "read_notifications".takeIf { DeviceWorkflow.notificationsFirst(objective) },
-            "web_search".takeIf { DeviceWorkflow.needsWeb(objective) },
-            "planner_tool".takeIf { DeviceWorkflow.needsAlarm(objective) })
-        readmeRepository(objective) != null || remoteRepository(objective) != null -> listOf("github_manager")
-        missingGit(observation) -> listOf("git_manager", "agent_runtime")
-        else -> emptyList()
-    }
+    fun priorityNames(objective: String, observation: String?): List<String> =
+        GoogleServiceIntent.preferredTools(objective).ifEmpty {
+            when {
+                SpotifyPlayback.requested(objective) != null -> listOf("semantic_ui", "app_manager_tool", "media_control", "screenshot_tool")
+                DeviceWorkflow.captureRequested(objective) && DeviceWorkflow.youtubeLaunch(objective) ->
+                    listOf("app_manager_tool", "screenshot_tool", "semantic_ui")
+                DeviceWorkflow.captureRequested(objective) -> listOf("screenshot_tool", "visual_inspector", "semantic_ui")
+                DeviceWorkflow.youtubeSearch(objective) -> listOfNotNull("read_notifications".takeIf { DeviceWorkflow.notificationsFirst(objective) }, "social_media_video", "app_manager_tool", "semantic_ui")
+                DeviceWorkflow.needsAlarm(objective) || DeviceWorkflow.needsWeb(objective) -> listOfNotNull(
+                    "read_notifications".takeIf { DeviceWorkflow.notificationsFirst(objective) },
+                    "web_search".takeIf { DeviceWorkflow.needsWeb(objective) },
+                    "planner_tool".takeIf { DeviceWorkflow.needsAlarm(objective) })
+                readmeRepository(objective) != null || remoteRepository(objective) != null -> listOf("github_manager")
+                missingGit(observation) -> listOf("git_manager", "agent_runtime")
+                else -> emptyList()
+            }
+        }
 
     fun guidance(objective: String, observation: String? = null): String = buildString {
         if (SpotifyPlayback.requested(objective) != null) append("For a named Spotify track, open Spotify if needed, inspect semantic_ui dump_tree, select Search using its visible label or description, enter the requested title and artist, then select the matching track. Use screenshot only to resolve unclear UI. Check media_control info for the Spotify session's title, artist and Playing state. A generic Play resumes the current track. If app permissions, availability, or playback prevent this, report the verified blocker. ")

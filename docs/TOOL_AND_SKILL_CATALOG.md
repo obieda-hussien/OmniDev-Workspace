@@ -2,8 +2,8 @@
 
 | Metric | Count |
 | --- | ---: |
-| Unique declared local tool names | 154 |
-| Catalog names excluding hidden legacy aliases | 152 |
+| Unique declared local tool names | 156 |
+| Catalog names excluding hidden legacy aliases | 154 |
 | Bundled skills | 7 |
 
 ## Count scope
@@ -103,6 +103,8 @@ The inventory is the union of shipped flavor asset packages; each APK includes o
 | `god_read_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `god_stat_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `god_write_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
+| `google_calendar` | `app/src/advanced/java/com/omnidev/workspace/data/tools/CalendarTool.kt` |
+| `google_drive` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleDriveTool.kt` |
 | `grep_search` | `app/src/main/java/com/omnidev/workspace/data/tools/AdvancedFileTools.kt` |
 | `hardware_toggle_tool` | `app/src/main/java/com/omnidev/workspace/data/tools/SystemAssistantTools.kt` |
 | `headless_browser` | `app/src/main/java/com/omnidev/workspace/data/tools/HeadlessBrowserManager.kt` |

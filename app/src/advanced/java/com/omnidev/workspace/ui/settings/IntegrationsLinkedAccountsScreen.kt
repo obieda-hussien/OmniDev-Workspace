@@ -69,16 +69,28 @@ fun IntegrationsLinkedAccountsScreen(
     val accessStore = remember(context) { GitHubAgentAccessStore(context) }
     var showGitHubAgentSheet by remember { mutableStateOf(false) }
     var showGmailSheet by rememberSaveable { mutableStateOf(false) }
+    var showDriveSheet by rememberSaveable { mutableStateOf(false) }
+    var showCalendarSheet by rememberSaveable { mutableStateOf(false) }
 
     IntegrationsScreen(
         settingsRepository = settingsRepository,
         onNavigateBack = onNavigateBack,
         onOpenGitHubAgentAccess = { showGitHubAgentSheet = true },
-        onOpenGmailAccess = { showGmailSheet = true }
+        onOpenGmailAccess = { showGmailSheet = true },
+        onOpenDriveAccess = { showDriveSheet = true },
+        onOpenCalendarAccess = { showCalendarSheet = true }
     )
 
     if (showGmailSheet) {
         ModalBottomSheet(onDismissRequest = { showGmailSheet = false }) { GmailAccessPanel() }
+    }
+
+    if (showCalendarSheet) {
+        ModalBottomSheet(onDismissRequest = { showCalendarSheet = false }) { CalendarAccessPanel() }
+    }
+
+    if (showDriveSheet) {
+        ModalBottomSheet(onDismissRequest = { showDriveSheet = false }) { DriveAccessPanel() }
     }
 
     if (showGitHubAgentSheet) {

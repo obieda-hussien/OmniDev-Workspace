@@ -48,6 +48,10 @@ object ToolBatchPolicy {
                 }
             }
 
+            "google_calendar" -> return call.arguments["action"] == "list_upcoming"
+
+            "google_drive" -> return call.arguments["action"] in setOf("list_accounts", "search_files", "read_text")
+
             "github_manager" -> return call.arguments["action"] in setOf("policy_status", "whoami", "get_repo", "list_repos", "list_contents", "read_file")
 
             "git_manager" -> return call.arguments["action"] in setOf("status", "diff", "log", "remote_status")
