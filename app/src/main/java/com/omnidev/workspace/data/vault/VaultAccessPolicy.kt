@@ -65,9 +65,13 @@ internal object VaultAccessPolicy {
     ) {
         private val spent = AtomicBoolean(false)
 
-        fun matches(candidate: Scope, nowMillis: Long): Boolean =
-            !spent.get() && scope == candidate &&
-                nowMillis >= issuedAtMillis && nowMillis < expiresAtMillis
+        fun matches(candidate: Scope, nowMillis: Long): Boolean {
+            if (nowMillis >= expiresAtMillis) {
+                revoke()
+                return false
+            }
+            return !spent.get() && scope == candidate && nowMillis >= issuedAtMillis
+        }
 
         /** A confirmed action cannot be replayed, even concurrently. */
         fun consume(candidate: Scope, nowMillis: Long): Boolean =
