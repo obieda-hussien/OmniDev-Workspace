@@ -533,25 +533,24 @@ class OmniSyncService : Service() {
                     TaskSchedulerTool.getTaskById(task.id)?.status != TaskSchedulerTool.TaskStatus.CANCELLED &&
                     TaskSchedulerTool.getTaskById(task.id) != null
                 ) throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Error executing task ${task.id}: ${e.message}")
-                DebugLogManager.appendError(TAG, e)
-                val errorSummary = TaskSchedulerTool.ExecutionSummary(
-                    taskId = task.id,
-                    taskName = task.name,
-                    startTimeMs = task.startedAtMillis ?: System.currentTimeMillis(),
-                    endTimeMs = System.currentTimeMillis(),
-                    toolsUsed = 0,
-                    toolNames = emptyList(),
-                    result = "",
-                    isSuccess = false,
-                    errorMessage = e.message ?: "Unknown error"
-                )
-                TaskSchedulerTool.markFailed(
-                    task.id,
-                    e.message ?: "Unknown error",
-                    errorSummary
-                )
+            } catch (_: Exception) {
+                Log.e(TAG, "Could not complete scheduled task ${task.id}")
+                claimedStart?.let { startedAt ->
+                    val reason = "Scheduled execution stopped before its outcome could be recorded."
+                    val errorSummary = TaskSchedulerTool.ExecutionSummary(
+                        taskId = task.id,
+                        taskName = task.name,
+                        startTimeMs = startedAt,
+                        endTimeMs = System.currentTimeMillis(),
+                        toolsUsed = 0,
+                        toolNames = emptyList(),
+                        result = "",
+                        isSuccess = false,
+                        errorMessage = reason,
+                        requiresReviewBeforeRetry = true
+                    )
+                    TaskSchedulerTool.markInterrupted(task.id, startedAt, reason, errorSummary)
+                }
                 tasksFailed.incrementAndGet()
             } finally {
                 _currentlyRunningTask.value = null

@@ -3,7 +3,6 @@ package com.omnidev.workspace.domain.engine
 import android.content.Context
 import com.omnidev.workspace.data.model.ModelRole
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
-import com.omnidev.workspace.domain.engine.completion.FinishStatus
 import com.omnidev.workspace.domain.engine.completion.RunIdentity
 import com.omnidev.workspace.data.tools.ScheduledTaskChatLogger
 import com.omnidev.workspace.data.tools.TaskSchedulerTool
@@ -66,10 +65,11 @@ class ScheduledTaskExecutor(private val context: Context) {
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { logger.progress(row, "Run interrupted.\n$result", entries) }
             throw cancelled
-        } catch (failure: Exception) {
-            error = failure.message ?: "Task execution failed"
+        } catch (_: Exception) {
+            error = "Scheduled execution stopped before its outcome could be recorded."
+            reviewBeforeRetry = true
         }
-        val verdict = ScheduledRunVerification.evaluate(result, error, completionReport)
+        val verdict = ScheduledRunVerification.evaluate(result, error, completionReport, reviewBeforeRetry)
         val success = verdict.succeeded
         if (!success && error == null) error = verdict.reason
         val output = if (success) result else "${error ?: "Execution was not verified"}\n$result"
@@ -77,7 +77,6 @@ class ScheduledTaskExecutor(private val context: Context) {
         runtime.chatRepository.touchSession(session, task.name)
         return TaskSchedulerTool.ExecutionSummary(task.id, task.name, started, System.currentTimeMillis(),
             tools.size, tools.toList(), output, success, iterations, error,
-            requiresReviewBeforeRetry = !success &&
-                (reviewBeforeRetry || completionReport?.status == FinishStatus.AWAITING_APPROVAL))
+            requiresReviewBeforeRetry = verdict.requiresReviewBeforeRetry)
     }
 }
