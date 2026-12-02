@@ -115,8 +115,12 @@ fun BrowserViewerScreen(
     val browserError by viewModel.browserError.collectAsStateWithLifecycle()
     val browserHostResumed = rememberHostResumed()
     var autofillHelp by remember { mutableStateOf(false) }
+    var adBlockHelp by remember { mutableStateOf(false) }
     LaunchedEffect(browserHostResumed) {
-        if (!browserHostResumed) autofillHelp = false
+        if (!browserHostResumed) {
+            autofillHelp = false
+            adBlockHelp = false
+        }
     }
     if (browserHostResumed && browserError != null) {
         AlertDialog(onDismissRequest = { viewModel.clearBrowserError() },
@@ -136,6 +140,14 @@ fun BrowserViewerScreen(
             confirmButton = {
                 TextButton(onClick = { autofillHelp = false }) { Text("OK") }
             }
+        )
+    }
+    if (browserHostResumed && adBlockHelp) {
+        AlertDialog(
+            onDismissRequest = { adBlockHelp = false },
+            title = { Text("Ad blocker") },
+            text = { Text("Reload manually to apply the setting. The exception only lasts for this tab and hostname. TLS, Safe Browsing and permission checks remain enabled.") },
+            confirmButton = { TextButton(onClick = { adBlockHelp = false }) { Text("OK") } }
         )
     }
     val activeSession = sessions.firstOrNull { it.isActive } ?: sessions.firstOrNull()
@@ -243,6 +255,24 @@ fun BrowserViewerScreen(
                     Text("Passwords & Autofill")
                 }
             }
+            if (activeSession != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (activeSession.adBlockingEnabled) "Ad blocking on" else "Ad blocking off for this site",
+                        modifier = Modifier.weight(1f), color = BrowserGray,
+                        style = MaterialTheme.typography.labelSmall)
+                    TextButton(
+                        enabled = browserHostResumed && !activeSession.isLoading && activeSession.rendererAvailable,
+                        onClick = {
+                            if (viewModel.setSiteAdBlocking(activeSession.id, activeSession.currentUrl, !activeSession.adBlockingEnabled)) {
+                                adBlockHelp = true
+                            } else {
+                                android.widget.Toast.makeText(ctx, "Site changed or is not ready. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) { Text(if (activeSession.adBlockingEnabled) "Disable for site" else "Enable for site") }
+                }
+            }
             HorizontalDivider(color = BrowserBgLight)
 
             // ── WebView embed OR empty state ──────────────────────────────────
@@ -258,7 +288,7 @@ fun BrowserViewerScreen(
                         if (webView != null) {
                             EmbeddedWebView(webView = webView)
                         } else {
-                            NoWebViewPlaceholder(onNewSession = { viewModel.newSession() })
+                            NoWebViewPlaceholder(onNewSession = { viewModel.refreshWebViewsForDisplay() })
                         }
                     }
                 } else {
