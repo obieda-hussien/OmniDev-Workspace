@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -38,12 +39,14 @@ internal fun GmailAccessPanel() {
     val access = remember(context) { GmailAccess(context) }
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf(runCatching { access.accounts() }.getOrDefault(emptyMap())) }
-    var email by remember { mutableStateOf("") }
-    var read by remember { mutableStateOf(true) }
-    var send by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var read by rememberSaveable { mutableStateOf(true) }
+    var send by rememberSaveable { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var pending by remember { mutableStateOf<Pair<String, Set<String>>?>(null) }
+    // Only the chosen email and scope identifiers survive recreation, never OAuth tokens.
+    var pending by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    val busy = working || pending != null
 
     suspend fun finish(selection: Pair<String, Set<String>>, result: AuthorizationResult) {
         withContext(Dispatchers.IO) { access.connect(selection.first, selection.second, result) }
@@ -52,8 +55,14 @@ internal fun GmailAccessPanel() {
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
-        val selection = pending ?: return@rememberLauncherForActivityResult
+        val saved = pending ?: return@rememberLauncherForActivityResult
         pending = null
+        val selection = restoreGmailConsentSelection(saved)
+        if (selection == null) {
+            status = "The authorization selection could not be restored. Please authorize again."
+            return@rememberLauncherForActivityResult
+        }
+        working = true
         scope.launch {
             try {
                 if (response.resultCode != android.app.Activity.RESULT_OK || response.data == null) {
@@ -66,7 +75,7 @@ internal fun GmailAccessPanel() {
             } catch (_: Exception) {
                 status = "Google did not confirm the selected account and permissions."
             } finally {
-                busy = false
+                working = false
             }
         }
     }
@@ -83,24 +92,24 @@ internal fun GmailAccessPanel() {
             val address = email.trim().lowercase(Locale.ROOT)
             val selected = buildSet { if (read) add(GmailAccess.READ); if (send) add(GmailAccess.SEND) }
             val selection = address to selected
-            busy = true
+            working = true
             status = ""
             scope.launch {
                 try {
                     val result = access.authorize(address, selected)
                     if (result.hasResolution()) {
                         val resolution = checkNotNull(result.pendingIntent)
-                        pending = selection
+                        pending = arrayListOf(selection.first).apply { addAll(selection.second.sorted()) }
                         consent.launch(IntentSenderRequest.Builder(resolution).build())
                     } else {
                         finish(selection, result)
-                        busy = false
+                        working = false
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     pending = null
-                    busy = false
+                    working = false
                     status = "Google authorization failed. Check Play services and this build's OAuth registration."
                 }
             }
@@ -116,4 +125,13 @@ internal fun GmailAccessPanel() {
             }) { Text("Disconnect from Omni") }
         }
     }
+}
+
+/** Validate restored non-token metadata before passing it to account verification. */
+internal fun restoreGmailConsentSelection(saved: List<String>): Pair<String, Set<String>>? {
+    val address = saved.firstOrNull()?.takeIf { GmailAccess.validAddress(it) } ?: return null
+    val scopes = saved.drop(1)
+    if (scopes.isEmpty() || scopes.size > 2 || scopes.distinct().size != scopes.size ||
+        scopes.any { it != GmailAccess.READ && it != GmailAccess.SEND }) return null
+    return address to scopes.toSet()
 }
