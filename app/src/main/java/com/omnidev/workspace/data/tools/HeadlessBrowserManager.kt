@@ -678,7 +678,14 @@ ACTIONS:
     suspend fun executeForAgent(action: String, args: Map<String, String>): ToolExecutionResult {
         restoreSessions()
         checkAgentAction(action, args)?.let { return it }
-        return execute(action, args)
+        val sessionId = args["session_id"] ?: getActiveSessionId()
+        val result = execute(action, args)
+        if (action.trim().equals("navigate", ignoreCase = true)) {
+            // Treat an absent or closed target as private rather than emitting a receipt.
+            val privateTab = sessionId?.let { sessions[it]?.isIncognito } != false
+            BrowserAlerts.navigationResult(appContext, privateTab, result.isError)
+        }
+        return result
     }
 
     /** Preflight before any approval dialog so secrets never appear in a tool preview. */
