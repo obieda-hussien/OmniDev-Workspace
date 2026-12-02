@@ -213,9 +213,17 @@ fun AppNavigation(
             )
         }
 
-        composable(Routes.VAULT) {
+        composable(
+            Routes.VAULT + "?origin={origin}",
+            arguments = listOf(androidx.navigation.navArgument("origin") {
+                type = androidx.navigation.NavType.StringType
+                nullable = true
+                defaultValue = null
+            })
+        ) { entry ->
             com.omnidev.workspace.ui.settings.OmniVaultSettingsScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                initialSite = entry.arguments?.getString("origin")
             )
         }
 
@@ -312,7 +320,12 @@ fun AppNavigation(
             )
             BrowserViewerScreen(
                 viewModel = browserViewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenVault = { origin ->
+                    val route = if (origin == null) Routes.VAULT
+                        else Routes.VAULT + "?origin=" + android.net.Uri.encode(origin)
+                    navController.navigate(route) { launchSingleTop = true }
+                }
             )
         }
     }
