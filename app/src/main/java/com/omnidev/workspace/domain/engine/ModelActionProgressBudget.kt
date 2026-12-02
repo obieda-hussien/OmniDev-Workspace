@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 
@@ -9,19 +10,55 @@ import com.omnidev.workspace.data.tools.ToolExecutionResult
  */
 internal class ModelActionProgressBudget(private val ceilingTokens: Int = 32_000) {
     init { require(ceilingTokens in 1_000..500_000) }
+    enum class Strategy { FOCUS, DECOMPOSE, ALTERNATIVE, EXHAUSTED }
+
     private var spentSinceProgress = 0L
+    private var spentThisAttempt = 0L
+    private var strategies = 0
+    private var selectedModelId: String? = null
+    val attemptTokens = ceilingTokens / 3
+
+    fun observeModel(modelId: String) {
+        if (strategies == 0) selectedModelId = modelId
+    }
+
+    fun pinRecoveryRequest(request: CompletionRequest): CompletionRequest =
+        if (!focusedRecovery) request else request.copy(
+            modelId = selectedModelId ?: request.modelId, autoRouteRole = null
+        )
+
+    fun remainingAttemptTokens(): Int? =
+        if (!focusedRecovery) null else (attemptTokens - spentThisAttempt).coerceAtLeast(1).toInt()
+
+    fun nextStrategy(): Strategy? {
+        if (spentThisAttempt < attemptTokens) return null
+        if (strategies == 3) return Strategy.EXHAUSTED
+        spentThisAttempt = 0
+        focusedRecovery = true
+        return Strategy.entries[strategies++]
+    }
+
+    fun chargePlanning(usedTokens: Int) {
+        if (focusedRecovery) spentThisAttempt += usedTokens.coerceAtLeast(0)
+    }
+
+    fun failureMessage(step: String): String =
+        "NO_VERIFIED_PROGRESS: محاولات التركيز على الخطوة وتقسيمها والبحث عن مسار بديل وصلت للحد. " +
+            "النتائج المؤكدة محفوظة. محتاج منك تحدد طريقة تقدر أتحقق بيها من الخطوة دي أو تبعت ناتجها: $step"
+
+    fun resetStep() {
+        spentSinceProgress = 0
+        spentThisAttempt = 0
+        strategies = 0
+        focusedRecovery = false
+    }
 
     var focusedRecovery = false
         private set
 
-    fun needsStepPrompt(): Boolean {
-        if (focusedRecovery || spentSinceProgress < ceilingTokens / 3) return false
-        focusedRecovery = true
-        return true
-    }
-
     fun onModelResponse(usedTokens: Int, toolCalls: List<ToolCall>, content: String, toolsAvailable: Boolean): Boolean {
         spentSinceProgress = (spentSinceProgress + usedTokens.coerceAtLeast(0).toLong()).coerceAtMost(2_000_000L)
+        spentThisAttempt = (spentThisAttempt + usedTokens.coerceAtLeast(0)).coerceAtMost(2_000_000L)
         // Do not interrupt a tool proposal or a substantive answer; P0 will review them.
         return toolsAvailable && toolCalls.isEmpty() && spentSinceProgress >= ceilingTokens &&
             (content.isBlank() || UnfulfilledPromiseDetector.isUnfulfilled(content))
@@ -31,8 +68,7 @@ internal class ModelActionProgressBudget(private val ceilingTokens: Int = 32_000
         if (calls.zip(results).any { (call, result) ->
                 !result.isError && call.name != RunToolCatalog.DISCOVER.name
             }) {
-            spentSinceProgress = 0
-            focusedRecovery = false
+            resetStep()
         }
     }
 }
