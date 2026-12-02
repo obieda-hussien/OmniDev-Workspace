@@ -40,7 +40,18 @@ PID disappeared. If Android keeps the process alive, mark that attempt
 blocked. Run force-stop as a separate case and reopen Omni manually afterward.
 
 Open Omni and inspect the scheduled occurrence and its evidence. Reopen again
-and trigger any offered resume flow. Count matching lines with
+and check that the interrupted occurrence remains paused. In Scheduled Tasks,
+tap **Resume**, dismiss the confirmation, then repeat with **Now**. Check that
+each action shows the review prompt and that dismissing it leaves the task
+paused. Do not confirm a second run once the fixture line proves the first
+write happened.
+
+For a separate cancellation trial, wait for the effect, cancel the running
+task, reopen Omni, and tap **Retry**. Dismiss the review prompt and check that
+the task stays cancelled. Also verify that the task scheduler tool rejects
+replay actions for the interrupted occurrence. Record the visible state and
+whether a new dispatch was observed for each trial. Use a distinct marker for
+each trial and count matching lines with
 `grep -Fxc -- 'x689-run-001' "$HOME/omni-acceptance/effects.log"`.
 Compare the count with the recorded dispatches. Expected result is one dispatch
 and one effect, with the original outcome uncertain until reconciled.
