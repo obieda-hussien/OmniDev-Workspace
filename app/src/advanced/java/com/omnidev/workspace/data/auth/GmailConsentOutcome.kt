@@ -1,5 +1,8 @@
 package com.omnidev.workspace.data.auth
 
+import java.security.MessageDigest
+import java.util.Locale
+
 /** Maps platform outcomes to safe UI guidance without exposing the returned intent or token. */
 internal object GmailConsentOutcome {
     fun issue(
@@ -15,6 +18,20 @@ internal object GmailConsentOutcome {
         !hasData -> "Google returned without a result. Authorize again."
         else -> null
     }
+
+    // Google Play services ConnectionResult, not the OAuth CommonStatusCodes.
+    fun playServicesIssue(code: Int): String? = when (code) {
+        0 -> null
+        1 -> "Google Play services is missing (1). Install it before connecting."
+        2 -> "Update Google Play services (2), then try again."
+        3 -> "Google Play services is disabled (3). Enable it before connecting."
+        18 -> "Google Play services is updating (18). Try again after the update."
+        else -> "Google Play services is unavailable ($code). No authorization started."
+    }
+
+    fun certificateSha1(certificate: ByteArray): String =
+        MessageDigest.getInstance("SHA-1").digest(certificate)
+            .joinToString(":") { String.format(Locale.ROOT, "%02X", it.toInt() and 0xff) }
 
     // Google Play services CommonStatusCodes; a cancellation does not identify who initiated it.
     fun googleError(code: Int): String = when (code) {

@@ -29,4 +29,14 @@ class GmailConsentOutcomeTest {
             GmailConsentOutcome.googleError(7))
         assertTrue(GmailConsentOutcome.googleError(16).contains("interrupted"))
     }
+    @Test fun signingFingerprintUsesGoogleCloudCertificateFormat() {
+        assertEquals("A9:99:3E:36:47:06:81:6A:BA:3E:25:71:78:50:C2:6C:9C:D0:D8:9D",
+            GmailConsentOutcome.certificateSha1("abc".encodeToByteArray()))
+    }
+
+    @Test fun missingOrOutdatedPlayServicesIsASeparatePreflightError() {
+        assertNull(GmailConsentOutcome.playServicesIssue(0))
+        assertTrue(GmailConsentOutcome.playServicesIssue(1).orEmpty().contains("missing"))
+        assertTrue(GmailConsentOutcome.playServicesIssue(2).orEmpty().contains("Update"))
+    }
 }

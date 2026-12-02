@@ -34,7 +34,8 @@ A screen that closes without an authorization result cannot establish whether
 the user dismissed the flow, Google Play services interrupted it, or Google's
 OAuth setup rejected the build. Check the exact error or status code shown by
 OmniDev. Status 10 means the application configuration must be checked: compare
-the application ID and signer SHA-1 of the APK actually installed with the
+the application ID and signer SHA-1 of the APK actually installed (shown under
+**Show OAuth build details**) with the
 Android OAuth client. Also verify the account is an allowed test user if the
 consent screen is in Testing. Try Read mail alone to isolate the requested
 scopes; neither a dismissed result nor an error adds Gmail permissions.

@@ -1,5 +1,8 @@
 package com.omnidev.workspace.ui.settings
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -26,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.omnidev.workspace.data.auth.GmailAccess
 import com.omnidev.workspace.data.auth.GmailConsentOutcome
@@ -50,6 +55,7 @@ internal fun GmailAccessPanel() {
     var status by remember { mutableStateOf("") }
     // Only the chosen email and scope identifiers survive recreation, never OAuth tokens.
     var pending by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var showBuildDetails by rememberSaveable { mutableStateOf(false) }
     val busy = working || pending != null
 
     suspend fun finish(selection: Pair<String, Set<String>>, result: AuthorizationResult) {
@@ -102,6 +108,12 @@ internal fun GmailAccessPanel() {
         Row { Checkbox(read, { read = it }, enabled = !busy); Text("Read mail") }
         Row { Checkbox(send, { send = it }, enabled = !busy); Text("Send mail with approval") }
         Button(enabled = !busy && GmailAccess.validAddress(email.trim()) && (read || send), onClick = {
+            val serviceStatus = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+            val serviceIssue = GmailConsentOutcome.playServicesIssue(serviceStatus)
+            if (serviceIssue != null) {
+                status = serviceIssue
+                return@Button
+            }
             val address = email.trim().lowercase(Locale.ROOT)
             val selected = buildSet { if (read) add(GmailAccess.READ); if (send) add(GmailAccess.SEND) }
             val selection = address to selected
@@ -133,6 +145,18 @@ internal fun GmailAccessPanel() {
             }
         }) { Text("Authorize with Google") }
         if (status.isNotBlank()) Text(status)
+        TextButton(onClick = { showBuildDetails = !showBuildDetails }) {
+            Text(if (showBuildDetails) "Hide OAuth build details" else "Show OAuth build details")
+        }
+        if (showBuildDetails) {
+            val signatures = remember(context) { installedSignerSha1(context) }
+            SelectionContainer {
+                Column {
+                    Text("Android package: ${context.packageName}")
+                    Text("Signing SHA-1: ${signatures.joinToString(" / ").ifBlank { "Unavailable" }}")
+                }
+            }
+        }
         for ((address, permissions) in accounts) {
             Text(address)
             Text(listOfNotNull("Read".takeIf { GmailAccess.READ in permissions },
@@ -144,6 +168,16 @@ internal fun GmailAccessPanel() {
         }
     }
 }
+
+/** Installed APK signers only. No key or Google account data is exposed. */
+@Suppress("DEPRECATION")
+private fun installedSignerSha1(context: Context): List<String> = runCatching {
+    val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+        else PackageManager.GET_SIGNATURES
+    val info = context.packageManager.getPackageInfo(context.packageName, flags)
+    val signers = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+    signers.orEmpty().map { GmailConsentOutcome.certificateSha1(it.toByteArray()) }.distinct()
+}.getOrDefault(emptyList())
 
 /** Validate restored non-token metadata before passing it to account verification. */
 internal fun restoreGmailConsentSelection(saved: List<String>): Pair<String, Set<String>>? {
