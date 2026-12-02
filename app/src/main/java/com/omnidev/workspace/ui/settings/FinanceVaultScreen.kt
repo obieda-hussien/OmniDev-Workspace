@@ -49,6 +49,10 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.omnidev.workspace.data.admin.CredentialInputGate
+import com.omnidev.workspace.data.accessibility.AccessibilityStateManager
+import com.omnidev.workspace.data.accessibility.SemanticUITool
+import com.omnidev.workspace.data.assistant.AssistantRuntime
 import com.omnidev.workspace.data.vault.FinanceCardDetails
 import com.omnidev.workspace.data.vault.FinanceVaultRecord
 import com.omnidev.workspace.data.vault.OmniVault
@@ -67,28 +71,48 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var unlocked by remember(activity) { mutableStateOf(false) }
+    var protectedInput by remember(activity) { mutableStateOf(false) }
     var request by remember(activity) { mutableStateOf<CancellationSignal?>(null) }
     var feedback by remember(activity) { mutableStateOf("") }
 
     DisposableEffect(activity, lifecycle) {
+        val ownsGate = CredentialInputGate.acquire()
+        protectedInput = ownsGate
+        if (ownsGate) {
+            AccessibilityStateManager.updateRootNode(null)
+            SemanticUITool.clearSnapshot()
+            AssistantRuntime.get(context).clearScreen()
+        }
         val window = activity?.window
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
         window?.addFlags(flag)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) unlocked = false
+            if (event == Lifecycle.Event.ON_STOP) {
+                unlocked = false
+                val interrupted = request
+                request = null
+                interrupted?.cancel()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            request?.cancel()
+            val interrupted = request
             request = null
+            interrupted?.cancel()
             if (!alreadySecure) window?.clearFlags(flag)
+            if (ownsGate) {
+                AccessibilityStateManager.updateRootNode(null)
+                SemanticUITool.clearSnapshot()
+                AssistantRuntime.get(context).clearScreen()
+                CredentialInputGate.release()
+            }
         }
     }
 
     BackHandler(onBack = onBack)
-    if (unlocked) {
+    if (unlocked && protectedInput) {
         FinanceVaultRecords(onBack)
         return
     }
@@ -99,7 +123,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Build.VERSION.SDK_INT >= 30 && activity != null) {
                 Text("Unlock with a supported biometric or your device screen lock.")
-                Button(enabled = request == null, onClick = {
+                Button(enabled = request == null && protectedInput, onClick = {
                     val signal = CancellationSignal()
                     request = signal
                     feedback = ""
@@ -107,7 +131,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         authenticateFinanceVault(activity, signal) { authorized, message ->
                             if (request === signal) {
                                 request = null
-                                unlocked = authorized && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                unlocked = authorized && protectedInput && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                 feedback = if (authorized && !unlocked) "Unlock again while the app is open." else message
                             }
                         }
@@ -119,9 +143,10 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         feedback = "Device authentication is unavailable."
                     }
                 }) { Text("Unlock") }
+                if (!protectedInput) Text("Another protected input session is active. Close and reopen personal records.")
                 if (feedback.isNotBlank()) Text(feedback)
             } else {
-                Text("The financial vault requires Android 11 or later.")
+                Text("Personal records require Android 11 or later.")
             }
         }
     }
