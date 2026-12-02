@@ -41,10 +41,12 @@ internal object BrowserSiteNotifications {
         val consent = Consent(origin)
         return runCatching {
             WebViewCompat.addWebMessageListener(view, BRIDGE, setOf(origin)) { source, message, sourceOrigin, isMainFrame, _ ->
-                if (consents[source] !== consent || !isMainFrame || !source.isAttachedToWindow || !source.isShown ||
+                if (consents[source] !== consent || !isMainFrame || !source.isAttachedToWindow ||
+                    !source.isShown || !source.hasWindowFocus() ||
+                    com.omnidev.workspace.data.admin.CredentialInputGate.entering ||
                     VaultAccessPolicy.canonicalOrigin(source.url.orEmpty()) != origin ||
                     VaultAccessPolicy.canonicalOrigin(sourceOrigin.toString()) != origin ||
-                    message.data != "notify") return@addWebMessageListener
+                    runCatching { message.data }.getOrNull() != "notify") return@addWebMessageListener
                 val now = SystemClock.elapsedRealtime()
                 if (consent.lastPosted >= 0 && now - consent.lastPosted < 60_000) return@addWebMessageListener
                 if (post(source.context.applicationContext)) consent.lastPosted = now
