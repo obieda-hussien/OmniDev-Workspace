@@ -2,7 +2,7 @@ package com.omnidev.workspace.data.auth
 
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Ephemeral OAuth transaction primitive. Not wired into the disabled legacy flow.
@@ -12,15 +12,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class OAuthPkceTransaction private constructor(
     val state: String,
     val codeChallenge: String,
-    private val verifier: String,
+    verifier: String,
     private val issuedAtMillis: Long,
     internal val expiresAtMillis: Long
 ) {
-    private val consumed = AtomicBoolean(false)
+    private val pendingVerifier = AtomicReference<String?>(verifier)
 
     /** Returns the verifier only once, for an exact state match inside the validity window. */
     fun consumeVerifier(candidateState: String, nowMillis: Long): String? {
-        if (nowMillis < issuedAtMillis || nowMillis >= expiresAtMillis) return null
+        if (nowMillis >= expiresAtMillis) {
+            revoke()
+            return null
+        }
+        if (nowMillis < issuedAtMillis || pendingVerifier.get() == null) return null
         // Bound untrusted callback state before allocating/encoding; never allow lossy ASCII replacement.
         if (candidateState.length != state.length || candidateState.any {
                 it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9' && it != '-' && it != '_'
@@ -28,10 +32,10 @@ internal class OAuthPkceTransaction private constructor(
         val a = state.toByteArray(Charsets.US_ASCII)
         val b = candidateState.toByteArray(Charsets.US_ASCII)
         if (!MessageDigest.isEqual(a, b)) return null
-        return if (consumed.compareAndSet(false, true)) verifier else null
+        return pendingVerifier.getAndSet(null)
     }
 
-    fun revoke() { consumed.set(true) }
+    fun revoke() { pendingVerifier.set(null) }
 
     override fun toString(): String = "OAuthPkceTransaction(redacted)"
 

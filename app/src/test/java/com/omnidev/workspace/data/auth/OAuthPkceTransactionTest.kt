@@ -49,7 +49,6 @@ class OAuthPkceTransactionTest {
     @Test fun expiryRevocationAndOverflowFailClosed() {
         val expired = OAuthPkceTransaction.create(1000L, 1L)
         assertNull(expired.consumeVerifier(expired.state, 999L))
-        assertNull(expired.consumeVerifier(expired.state, 1001L))
         assertNotNull(expired.consumeVerifier(expired.state, 1000L))
         val revoked = OAuthPkceTransaction.create(1000L)
         revoked.revoke()
@@ -62,6 +61,12 @@ class OAuthPkceTransactionTest {
         assertThrows(IllegalArgumentException::class.java) {
             OAuthPkceTransaction.create(Long.MAX_VALUE)
         }
+    }
+
+    @Test fun observedExpiryRevokesTheVerifierEvenAfterClockRollback() {
+        val transaction = OAuthPkceTransaction.create(1000L, 10L)
+        assertNull(transaction.consumeVerifier("wrong", 1010L))
+        assertTrue(transaction.consumeVerifier(transaction.state, 1009L) == null)
     }
 
     @Test fun concurrentCallbacksCannotConsumeTwice() {

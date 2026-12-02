@@ -92,9 +92,9 @@ class OAuthCallbackValidatorTest {
     @Test fun expiredAndInvalidRedirectFailClosed() {
         val tx = OAuthPkceTransaction.create(1000L, 1L)
         val callback = "$redirect?code=a&state=${tx.state}"
-        assertNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L))
         assertNull(OAuthCallbackValidator.verify(callback, "$redirect?code=x", tx, 1000L))
         assertNull(OAuthCallbackValidator.verify(callback, "not a uri", tx, 1000L))
-        assertNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1000L))
+        assertNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L))
+        assertNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1000L))
     }
 }
