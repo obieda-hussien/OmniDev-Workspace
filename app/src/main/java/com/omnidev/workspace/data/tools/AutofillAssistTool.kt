@@ -270,7 +270,7 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
     private suspend fun getClipboardText(context: Context): String? = withContext(Dispatchers.Main) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip: ClipData = clipboard.primaryClip ?: return@withContext null
-        if (clip.itemCount <= 0) return@withContext null
+        if (!ClipboardReadPolicy.canRead(clip) || clip.itemCount <= 0) return@withContext null
         clip.getItemAt(0).coerceToText(context)?.toString()
     }
 }
