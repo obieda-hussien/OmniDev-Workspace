@@ -22,6 +22,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.omnidev.workspace.util.normalizeLeadingSlashHttpUrl
@@ -645,7 +646,7 @@ ACTIONS:
     // ────────────────────────────────────────────────────────────────────────
 
     @Volatile private var sessionMinReadinessScore = MIN_READINESS_SCORE
-    private var blockedDomains: Set<String> = DEFAULT_BLOCKED_DOMAINS
+    @Volatile private var blockedDomains: Set<String> = DEFAULT_BLOCKED_DOMAINS
 
     /** Agent-only boundary; manual Browser Viewer operations continue through execute(). */
     suspend fun executeForAgent(action: String, args: Map<String, String>): ToolExecutionResult {
@@ -780,7 +781,7 @@ ACTIONS:
             "set_user_agent"  -> setUserAgent(args["user_agent"] ?: return missingArg("user_agent"), sessionId)
             "inject_css"      -> injectCss(args["css"] ?: return missingArg("css"), sessionId)
             "inject_js_persistent" -> injectJsPersistent(args["js_code"] ?: return missingArg("js_code"), sessionId)
-            "get_network_log" -> getNetworkLog()
+            "get_network_log" -> getNetworkLog(sessionId)
             "set_block_domains" -> setBlockDomains(args["domains"] ?: return missingArg("domains"))
             "set_min_readiness_score" -> {
                 val score = args["min_score"]?.toFloatOrNull()?.coerceIn(0f, 1f)
@@ -978,6 +979,7 @@ ACTIONS:
     }
 
     private suspend fun closeSession(id: String): ToolExecutionResult {
+        if (!sessions.containsKey(id)) return ToolExecutionResult("Session not found.", true)
         destroySession(id)
         if (activeSessionId == id) activeSessionId = sessions.keys.firstOrNull()
         emitSessionsUpdate()
@@ -1000,9 +1002,12 @@ ACTIONS:
                 if (!d.isCompleted) d.completeExceptionally(IllegalStateException("Session '$id' was destroyed."))
             }
             session.pendingJs.clear()
-            (session.webView?.parent as? android.view.ViewGroup)?.removeView(session.webView)
-            session.webView?.destroy()
+            val view = session.webView
+            session.webView = null
+            (view?.parent as? android.view.ViewGroup)?.removeView(view)
+            view?.destroy()
         }
+        synchronized(networkLogLock) { networkLog.removeAll { it.sessionId == id } }
         if (wasIncognito) {
             withContext(Dispatchers.Main) {
                 session.privateStorage?.let { storage ->
@@ -1022,7 +1027,6 @@ ACTIONS:
                     }
                 }
             }
-            synchronized(networkLogLock) { networkLog.removeAll { it.sessionId == id } }
         }
     }
 
@@ -1184,6 +1188,7 @@ ACTIONS:
         private var mainFrameHttpError: Pair<String, Int>? = null
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            if (view == null || view !== session.webView) return
             navigationStarted = true
             super.onPageStarted(view, url, favicon)
             session.isPageLoading = true
@@ -1205,7 +1210,7 @@ ACTIONS:
         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
             // The prior WebView load can finish after a new client has been installed.
             // Such a callback must not satisfy the current navigation's deferred.
-            if (!navigationStarted || loadedUrl.isNullOrBlank()) return
+            if (view == null || view !== session.webView || !navigationStarted || loadedUrl.isNullOrBlank()) return
             session.currentUrl = normalizeLeadingSlashHttpUrl(loadedUrl)
             session.title = view?.title.orEmpty()
             session.isPageLoading = false
@@ -1232,15 +1237,33 @@ ACTIONS:
             }
         }
 
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            view ?: return false
+            if (view !== session.webView) return true
+            session.webView = null
+            session.memoryState = null
+            session.isPageLoading = false
+            session.lastReadiness = PageReadinessSignal()
+            val failure = IllegalStateException("Browser renderer stopped. Reopen the tab before retrying.")
+            deferred.completeExceptionally(failure)
+            session.pendingJs.values.forEach { it.completeExceptionally(failure) }
+            session.pendingJs.clear()
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.destroy()
+            _browserError.value = "A browser renderer stopped. The tab is retained for recovery."
+            emitSessionsUpdate()
+            return true
+        }
+
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val reqUrl = request?.url?.toString() ?: return null
-            val blocked = blockedDomains.any { domain -> reqUrl.contains(domain) }
+            val blocked = BrowserNetworkIsolation.isBlocked(request.url.host, blockedDomains)
             if (!session.isIncognito) synchronized(networkLogLock) {
                 if (networkLog.size >= MAX_NETWORK_LOG) networkLog.removeFirst()
                 networkLog.addLast(NetworkLogEntry(
                     timestamp = System.currentTimeMillis(),
                     sessionId = session.id,
-                    url = reqUrl.take(200),
+                    url = BrowserNetworkIsolation.diagnosticOrigin(reqUrl) ?: "(unknown origin)",
                     resourceType = request.method ?: "unknown",
                     blocked = blocked
                 ))
@@ -1389,30 +1412,28 @@ ACTIONS:
         if (session.currentUrl.isBlank()) return ToolExecutionResult("No page loaded in session.", isError = true)
         if (jsCode.isBlank()) return ToolExecutionResult("Empty JavaScript.", isError = true)
 
+        val token = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<String>()
+        val callbackDeferred = CompletableDeferred<String?>()
+        session.pendingJs[token] = deferred
         return try {
             withTimeout(JS_TIMEOUT_MS) {
-                val token = UUID.randomUUID().toString()
-                val deferred = CompletableDeferred<String>()
-                session.pendingJs[token] = deferred
                 val wrapped = buildJsWrapper(jsCode, token)
-                val callbackDeferred = CompletableDeferred<String?>()
                 withContext(Dispatchers.Main) {
-                    session.webView?.evaluateJavascript(wrapped) { callbackValue ->
+                    val view = session.webView ?: error("Browser renderer is unavailable.")
+                    view.evaluateJavascript(wrapped) { callbackValue ->
                         callbackDeferred.complete(callbackValue)
                     }
                 }
 
-                val callbackValue = callbackDeferred.await()
-                val decodedCallbackValue = callbackValue
-                    ?.takeUnless { it == "null" || it == "\"null\"" || it.isBlank() }
-                    ?.let { decodeJsString(it) }
-
-                val raw = if (decodedCallbackValue != null) {
-                    decodedCallbackValue
-                } else {
-                    deferred.await()
+                // A bridge result or renderer failure can arrive before the WebView callback.
+                val raw = select<String> {
+                    deferred.onAwait { it }
+                    callbackDeferred.onAwait { value ->
+                        value?.takeUnless { it == "null" || it == "\"null\"" || it.isBlank() }
+                            ?.let { decodeJsString(it) } ?: deferred.await()
+                    }
                 }
-                session.pendingJs.remove(token)
                 session.lastActivity = System.currentTimeMillis()
 
                 val parsed = runCatching { JSONObject(raw) }.getOrNull()
@@ -1429,9 +1450,16 @@ ACTIONS:
                 )
             }
         } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
             ToolExecutionResult("JS execution timed out after ${JS_TIMEOUT_MS/1000}s.", isError = true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             ToolExecutionResult("JS execution failed: ${e.message}", isError = true)
+        } finally {
+            session.pendingJs.remove(token, deferred)
+            deferred.cancel()
+            callbackDeferred.cancel()
         }
     }
 
@@ -1890,8 +1918,10 @@ ACTIONS:
         return ToolExecutionResult("✅ JS injected and registered for future page loads. Result: ${result.output.take(200)}")
     }
 
-    private fun getNetworkLog(): ToolExecutionResult {
-        val entries = synchronized(networkLogLock) { networkLog.toList() }
+    private fun getNetworkLog(sessionId: String?): ToolExecutionResult {
+        val session = sessionId?.let { sessions[it] } ?: return noSession()
+        if (session.isIncognito) return ToolExecutionResult("Network diagnostics are disabled for incognito tabs.")
+        val entries = synchronized(networkLogLock) { networkLog.filter { it.sessionId == session.id } }
         if (entries.isEmpty()) return ToolExecutionResult("Network log is empty.")
         val sb = StringBuilder("Network log (${entries.size} entries):\n")
         entries.takeLast(50).forEach { e ->
@@ -1905,7 +1935,12 @@ ACTIONS:
     private fun setBlockDomains(domainsJson: String): ToolExecutionResult {
         return try {
             val arr = JSONArray(domainsJson)
-            blockedDomains = (0 until arr.length()).map { arr.getString(it) }.toSet()
+            if (arr.length() > 256) return ToolExecutionResult("At most 256 blocked domains are supported.", true)
+            val domains = (0 until arr.length()).map { index ->
+                BrowserNetworkIsolation.normalizeDomain(arr.getString(index))
+                    ?: return ToolExecutionResult("Invalid domain at index $index; provide DNS hostnames only.", true)
+            }
+            blockedDomains = domains.toSet()
             ToolExecutionResult("✅ Blocking ${blockedDomains.size} domain(s): ${blockedDomains.joinToString()}")
         } catch (e: Exception) {
             ToolExecutionResult("Invalid JSON array: ${e.message}", isError = true)
