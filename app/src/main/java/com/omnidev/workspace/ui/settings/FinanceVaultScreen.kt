@@ -40,11 +40,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.omnidev.workspace.data.admin.CredentialInputGate
+import com.omnidev.workspace.data.accessibility.AccessibilityStateManager
+import com.omnidev.workspace.data.accessibility.SemanticUITool
+import com.omnidev.workspace.data.assistant.AssistantRuntime
+import com.omnidev.workspace.data.vault.FinanceCardDetails
 import com.omnidev.workspace.data.vault.FinanceVaultRecord
 import com.omnidev.workspace.data.vault.OmniVault
 import kotlinx.coroutines.CancellationException
@@ -62,28 +71,48 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var unlocked by remember(activity) { mutableStateOf(false) }
+    var protectedInput by remember(activity) { mutableStateOf(false) }
     var request by remember(activity) { mutableStateOf<CancellationSignal?>(null) }
     var feedback by remember(activity) { mutableStateOf("") }
 
     DisposableEffect(activity, lifecycle) {
+        val ownsGate = CredentialInputGate.acquire()
+        protectedInput = ownsGate
+        if (ownsGate) {
+            AccessibilityStateManager.updateRootNode(null)
+            SemanticUITool.clearSnapshot()
+            AssistantRuntime.get(context).clearScreen()
+        }
         val window = activity?.window
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
         window?.addFlags(flag)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) unlocked = false
+            if (event == Lifecycle.Event.ON_STOP) {
+                unlocked = false
+                val interrupted = request
+                request = null
+                interrupted?.cancel()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            request?.cancel()
+            val interrupted = request
             request = null
+            interrupted?.cancel()
             if (!alreadySecure) window?.clearFlags(flag)
+            if (ownsGate) {
+                AccessibilityStateManager.updateRootNode(null)
+                SemanticUITool.clearSnapshot()
+                AssistantRuntime.get(context).clearScreen()
+                CredentialInputGate.release()
+            }
         }
     }
 
     BackHandler(onBack = onBack)
-    if (unlocked) {
+    if (unlocked && protectedInput) {
         FinanceVaultRecords(onBack)
         return
     }
@@ -94,7 +123,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Build.VERSION.SDK_INT >= 30 && activity != null) {
                 Text("Unlock with a supported biometric or your device screen lock.")
-                Button(enabled = request == null, onClick = {
+                Button(enabled = request == null && protectedInput, onClick = {
                     val signal = CancellationSignal()
                     request = signal
                     feedback = ""
@@ -102,7 +131,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         authenticateFinanceVault(activity, signal) { authorized, message ->
                             if (request === signal) {
                                 request = null
-                                unlocked = authorized && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                unlocked = authorized && protectedInput && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                 feedback = if (authorized && !unlocked) "Unlock again while the app is open." else message
                             }
                         }
@@ -114,9 +143,10 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         feedback = "Device authentication is unavailable."
                     }
                 }) { Text("Unlock") }
+                if (!protectedInput) Text("Another protected input session is active. Close and reopen personal records.")
                 if (feedback.isNotBlank()) Text(feedback)
             } else {
-                Text("The financial vault requires Android 11 or later.")
+                Text("Personal records require Android 11 or later.")
             }
         }
     }
@@ -149,6 +179,15 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
     var kind by remember { mutableStateOf(FinanceVaultRecord.Kind.BANK_ACCOUNT) }
     var issuer by remember { mutableStateOf("") }
     var lastFour by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+    var holder by remember { mutableStateOf("") }
+    var expiry by remember { mutableStateOf("") }
+    var verificationCode by remember { mutableStateOf("") }
+    var revealedCard by remember { mutableStateOf<FinanceCardDetails?>(null) }
+    val savingCard = kind == FinanceVaultRecord.Kind.PAYMENT_CARD
+    val card = FinanceCardDetails(number, holder.trim(), expiry, verificationCode)
+    val valid = if (savingCard) card.isValid() && FinanceVaultRecord.isValid(issuer, number.takeLast(4))
+        else FinanceVaultRecord.isValid(issuer, lastFour)
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<FinanceVaultRecord?>(null) }
@@ -178,7 +217,7 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text("Encrypted on this device. Enter the issuer and only the last four digits.")
+                Text("Encrypted on this device. Card details are visible only in this unlocked vault.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FinanceVaultRecord.Kind.entries.forEach { option ->
                         FilterChip(selected = kind == option, onClick = { kind = option },
@@ -187,28 +226,81 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                 }
                 OutlinedTextField(issuer, { if (it.length <= 60) issuer = it }, label = { Text("Issuer name") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(lastFour, { value ->
-                    if (value.length <= 4 && value.all { it in '0'..'9' }) lastFour = value
-                }, label = { Text("Last four digits") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !busy && FinanceVaultRecord.isValid(issuer, lastFour), onClick = {
+                if (savingCard) {
+                    OutlinedTextField(number, { if (it.length <= 19 && it.all { ch -> ch in '0'..'9' }) number = it },
+                        label = { Text("Card number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(holder, { if (it.length <= 100) holder = it }, label = { Text("Cardholder name") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(expiry, { if (it.length <= 5) expiry = it }, label = { Text("Expiry (MM/YY)") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(verificationCode, { if (it.length <= 4 && it.all { ch -> ch in '0'..'9' }) verificationCode = it },
+                        label = { Text("Security code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth())
+                } else {
+                    OutlinedTextField(lastFour, { value ->
+                        if (value.length <= 4 && value.all { it in '0'..'9' }) lastFour = value
+                    }, label = { Text("Last four digits") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                }
+                Button(enabled = !busy && valid, onClick = {
                     val recordIssuer = issuer
                     val recordKind = kind
                     val recordSuffix = lastFour
                     issuer = ""
                     lastFour = ""
+                    number = ""
+                    holder = ""
+                    expiry = ""
+                    verificationCode = ""
                     busy = true
-                    scope.launch { refresh { vault.storeFinanceRecord(recordIssuer, recordKind, recordSuffix) } }
-                }) { Text("Save reference") }
+                    scope.launch {
+                        refresh {
+                            if (savingCard) vault.storeFinanceCard(recordIssuer, card)
+                            else vault.storeFinanceRecord(recordIssuer, recordKind, recordSuffix)
+                        }
+                    }
+                }) { Text(if (savingCard) "Save card" else "Save reference") }
                 if (message.isNotBlank()) Text(message)
             }
             items(records, key = { it.id }) { record ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${record.issuer} · ${record.kind.label} · •••• ${record.lastFour}", Modifier.weight(1f))
+                    if (record.hasCardDetails) {
+                        TextButton(enabled = !busy, onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    revealedCard = withContext(Dispatchers.IO) { vault.readFinanceCard(record.id) }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    message = "Could not open this card."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }) { Text("Show") }
+                    }
                     TextButton(onClick = { deleting = record }, enabled = !busy) { Text("Delete") }
                 }
             }
         }
+    }
+    revealedCard?.let { details ->
+        AlertDialog(onDismissRequest = { revealedCard = null }, title = { Text("Card details") },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            text = {
+                Column(modifier = Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(details.holder)
+                    Text(details.number)
+                    Text("Expiry ${details.expiry}")
+                    Text("Security code ${details.verificationCode}")
+                }
+            },
+            confirmButton = { TextButton(onClick = { revealedCard = null }) { Text("Close") } })
     }
     deleting?.let { record ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete financial reference?") },
