@@ -28,6 +28,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebStorageCompat
 import com.omnidev.workspace.data.admin.CredentialInputGate
 import com.omnidev.workspace.data.vault.*
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,10 @@ internal fun VaultSecureFillDialog(
 
     DisposableEffect(session) {
         var created: WebView? = null
-        if (CredentialInputGate.entering && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        var privateCookies: android.webkit.CookieManager? = null
+        var privateStorage: android.webkit.WebStorage? = null
+        if (CredentialInputGate.entering && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
             try {
                 // The vault gate allows only one protected surface at a time.
                 val store = ProfileStore.getInstance()
@@ -76,7 +80,12 @@ internal fun VaultSecureFillDialog(
                 val browser = WebView(context)
                 created = browser
                 WebViewCompat.setProfile(browser, session)
-                val cookies = WebViewCompat.getProfile(browser).cookieManager
+                val profile = WebViewCompat.getProfile(browser)
+                val cookies = profile.cookieManager
+                privateCookies = cookies
+                privateStorage = profile.webStorage
+                WebView.setWebContentsDebuggingEnabled(false)
+                if (Build.VERSION.SDK_INT >= 26) browser.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 cookies.setAcceptCookie(true)
                 cookies.setAcceptThirdPartyCookies(browser, false)
                 browser.settings.apply {
@@ -132,6 +141,16 @@ internal fun VaultSecureFillDialog(
                     (browser.parent as? android.view.ViewGroup)?.removeView(browser)
                     browser.stopLoading()
                     browser.destroy()
+                }
+            }
+            // Profile deletion may be deferred by the WebView provider until the
+            // next process. Clear its browsing data and cookies independently.
+            runCatching { privateCookies?.removeAllCookies(null) }
+            runCatching {
+                privateStorage?.let { storage ->
+                    WebStorageCompat.deleteBrowsingData(storage) {
+                        runCatching { ProfileStore.getInstance().deleteProfile(session) }
+                    }
                 }
             }
             runCatching { ProfileStore.getInstance().deleteProfile(session) }
