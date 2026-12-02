@@ -9,6 +9,10 @@ package com.omnidev.workspace.domain.engine
  */
 object SensitiveObservationRedactor {
 
+    private val jsonSecret = Regex(
+        """(?i)("(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|password|passwd|otp|pin|authorization)"\s*:\s*)"(?:\\.|[^"\\])*\x22"""
+    )
+
     private val keyedSecret = Regex(
         "(?i)\\b(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|" +
             "password|passwd|otp|one[- ]time(?: password)?|verification code|security code|pin)\\b" +
@@ -38,6 +42,7 @@ object SensitiveObservationRedactor {
     fun redact(value: String): String {
         if (value.isBlank()) return value
         return value
+            .replace(jsonSecret) { match -> match.groupValues[1] + "\"[REDACTED]\"" }
             .replace(bearerHeader, "Authorization: Bearer [REDACTED]")
             .replace(keyedSecret) { match ->
                 "${match.groupValues[1]}=[REDACTED]"
