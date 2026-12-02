@@ -29,6 +29,9 @@ internal object BrowserDialogSafety {
     ): Boolean = !isFinishing && !isDestroyed && lifecycleResumed &&
         decorAttached && hasWindowToken && anchorAttached
 
+    internal fun matchesHandoffPage(expectedUrl: String, currentUrl: String?, visible: Boolean): Boolean =
+        visible && expectedUrl.isNotBlank() && expectedUrl == currentUrl
+
     fun isUsable(activity: Activity, anchor: View? = null): Boolean {
         val decor = runCatching { activity.window?.decorView }.getOrNull() ?: return false
         val lifecycleResumed = (activity as? LifecycleOwner)?.lifecycle
