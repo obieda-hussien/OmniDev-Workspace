@@ -197,6 +197,8 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<FinanceVaultRecord?>(null) }
+    var secureFill by remember { mutableStateOf<Pair<FinanceVaultRecord, VaultCardSelector.Field>?>(null) }
+    var chooseFill by remember { mutableStateOf<FinanceVaultRecord?>(null) }
     val pendingRequest by VaultCardRequests.queue.pending.collectAsState()
 
     suspend fun refresh(change: () -> Unit = {}) {
@@ -259,6 +261,11 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                             }
                         }
                     }) { Text("Review selected field") }
+                    TextButton(enabled = !busy && matching != null, onClick = {
+                        val approved = VaultCardRequests.queue.consumeFromLocalUi(request, SystemClock.elapsedRealtime())
+                        if (approved == null || matching == null) message = "Request expired or no unique card."
+                        else secureFill = matching to approved.field
+                    }) { Text("Open secure checkout") }
                     if (!busy && matching == null) Text("No unique matching full card. Review your records manually.")
                     TextButton(onClick = { VaultCardRequests.queue.cancelFromLocalUi(request) }) { Text("Dismiss request") }
                 }
@@ -366,10 +373,29 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                             }
                         }) { Text("Show") }
                     }
+                    if (record.hasCardDetails) TextButton(onClick = { chooseFill = record }, enabled = !busy) { Text("Fill") }
                     TextButton(onClick = { deleting = record }, enabled = !busy) { Text("Delete") }
                 }
             }
         }
+    }
+    chooseFill?.let { record ->
+        AlertDialog(onDismissRequest = { chooseFill = null },
+            title = { Text("Choose a card field") },
+            text = {
+                Column {
+                    VaultCardSelector.Field.entries.forEach { field ->
+                        TextButton(onClick = {
+                            chooseFill = null
+                            secureFill = record to field
+                        }) { Text(field.label) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { chooseFill = null }) { Text("Cancel") } })
+    }
+    secureFill?.let { (record, field) ->
+        VaultSecureFillDialog(vault, record, field, onClose = { secureFill = null })
     }
     revealedFields?.let { details ->
         AlertDialog(onDismissRequest = { revealedFields = null }, title = { Text("Record details") },
