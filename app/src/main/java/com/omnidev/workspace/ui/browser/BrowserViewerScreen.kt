@@ -256,6 +256,13 @@ fun BrowserViewerScreen(
                 }
             }
             if (activeSession != null) {
+                if (!activeSession.isIncognito && activeSession.currentUrl.startsWith("https://")) {
+                    TextButton(enabled = browserHostResumed && !activeSession.isLoading, onClick = {
+                        if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, activeSession.currentUrl)) {
+                            android.widget.Toast.makeText(ctx, "Could not open your secure browser.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Open in secure browser for sign-in") }
+                }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(if (activeSession.adBlockingEnabled) "Ad blocking on" else "Ad blocking off for this site",
@@ -517,8 +524,11 @@ private fun NoSessionsPlaceholder(onNewSession: () -> Unit) {
 @Composable
 private fun NoWebViewPlaceholder(onNewSession: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("WebView not available for this session",
-            color = BrowserGray, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("WebView not available for this session",
+                color = BrowserGray, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            TextButton(onClick = onNewSession) { Text("Restore tab") }
+        }
     }
 }
 
