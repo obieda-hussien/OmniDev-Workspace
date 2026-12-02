@@ -90,7 +90,8 @@ class RunEvidenceLedger(
         entries += Entry(
             seq = seq,
             tool = call.name,
-            target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }),
+            target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }) +
+                call.correctionOrigin?.let { " [corrected from $it]" }.orEmpty(),
             outcome = outcome,
             evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
             callId = call.id,
