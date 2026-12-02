@@ -186,6 +186,10 @@ class CompositeToolManager(
         addAll(GmailTool.definitions())
         addAll(GoogleDriveTool.definitions())
         addAll(CalendarTool.definitions())
+        addAll(TasksTool.definitions())
+        addAll(ContactsTool.definitions())
+        addAll(GoogleEditorsTool.definitions())
+        addAll(GoogleInfoTool.definitions())
         addAll(DiscordBotTool.getToolDefinitions())
         addAll(SlackTool.getToolDefinitions())
         addAll(SendGridEmailTool.getToolDefinitions())
@@ -684,6 +688,15 @@ class CompositeToolManager(
             // ── Telegram publisher tool ──
 
             // ── Telegram bot tool ──
+            "google_tasks", "google_contacts", "google_editors", "google_forms", "google_youtube", "google_chat" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                when (name) {
+                    "google_tasks" -> TasksTool.execute(ctx, arguments)
+                    "google_contacts" -> ContactsTool.execute(ctx, arguments)
+                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments)
+                    else -> GoogleInfoTool.execute(ctx, name, arguments)
+                }
+            }
             "google_calendar" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
                 CalendarTool.execute(ctx, arguments)

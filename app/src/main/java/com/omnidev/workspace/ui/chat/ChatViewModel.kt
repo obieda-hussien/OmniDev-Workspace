@@ -834,7 +834,16 @@ class ChatViewModel(
         _uiState.update { it.copy(inputText = text) }
     }
 
-    fun addAttachments(uris: List<Uri>, displayNames: List<String>) {
+    fun addAttachments(uris: List<Uri>, displayNames: List<String>) = importAttachments(uris, displayNames)
+
+    /** The system picker already granted this single URI; copy promptly without a persistent grant. */
+    internal fun addPhotoAttachment(uri: Uri) {
+        if (uri.scheme == android.content.ContentResolver.SCHEME_CONTENT) {
+            importAttachments(listOf(uri), listOf("Photo"), imageOnly = true)
+        }
+    }
+
+    private fun importAttachments(uris: List<Uri>, displayNames: List<String>, imageOnly: Boolean = false) {
         require(uris.size == displayNames.size)
         if (uris.isEmpty() || _uiState.value.isImportingAttachments) return
         if (uris.size + _uiState.value.pendingAttachments.size > 10) {
@@ -849,7 +858,16 @@ class ChatViewModel(
             val context = com.omnidev.workspace.OmniDevApp.instance.applicationContext
             try {
                 val additions = uris.mapIndexed { index, uri ->
-                    val media = com.omnidev.workspace.data.chatmedia.ChatMediaStore.import(context, uri, displayNames[index])
+                    val displayName = if (imageOnly) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val resolver = context.contentResolver
+                        require(resolver.getType(uri)?.startsWith("image/") == true) { "Choose a supported image." }
+                        val column = android.provider.OpenableColumns.DISPLAY_NAME
+                        resolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+                            val index = cursor.getColumnIndex(column)
+                            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                        }?.takeIf { it.isNotBlank() } ?: displayNames[index]
+                    } else displayNames[index]
+                    val media = com.omnidev.workspace.data.chatmedia.ChatMediaStore.import(context, uri, displayName)
                     PendingAttachment(Uri.parse(media.uri), media.fileName)
                 }
                 _uiState.update { it.copy(pendingAttachments = it.pendingAttachments + additions) }

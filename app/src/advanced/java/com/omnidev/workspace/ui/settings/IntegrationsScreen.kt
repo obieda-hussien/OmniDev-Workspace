@@ -51,6 +51,15 @@ import kotlinx.coroutines.launch
  *
  * All credentials are stored in the app's private DataStore.
  */
+private val extraGoogleConnections = listOf(
+    Triple("google_tasks", "Google Tasks", "Read task lists and due dates"),
+    Triple("google_contacts", "Google Contacts", "Search saved contacts"),
+    Triple("google_editors", "Google Docs, Sheets & Slides", "Read a specific document, range or presentation"),
+    Triple("google_forms", "Google Forms", "Read a specific form without responses"),
+    Triple("google_youtube", "YouTube", "Read linked account channels"),
+    Triple("google_chat", "Google Chat", "List joined spaces"),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IntegrationsScreen(
@@ -66,7 +75,8 @@ fun IntegrationsScreen(
     onOpenGitHubAgentAccess: (() -> Unit)? = null,
     onOpenGmailAccess: (() -> Unit)? = null,
     onOpenDriveAccess: (() -> Unit)? = null,
-    onOpenCalendarAccess: (() -> Unit)? = null
+    onOpenCalendarAccess: (() -> Unit)? = null,
+    onOpenGoogleService: ((String) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -295,6 +305,16 @@ fun IntegrationsScreen(
                         Text("Google and Gmail")
                     }
                 }
+                if (onOpenGoogleService != null) {
+                    for ((id, label, description) in extraGoogleConnections) {
+                        if (matches(label, description)) {
+                            OutlinedButton(onClick = { onOpenGoogleService(id) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(label)
+                            }
+                        }
+                    }
+                }
+
                 if (onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events")) {
                     OutlinedButton(onClick = onOpenCalendarAccess, modifier = Modifier.fillMaxWidth()) {
                         Text("Google Calendar")
@@ -1126,7 +1146,7 @@ fun IntegrationsScreen(
                         )
                     }
                 }
-                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events"))) {
+                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events")) && !(onOpenGoogleService != null && extraGoogleConnections.any { (_, label, description) -> matches(label, description) })) {
                     SettingsEmptyState("No connections found", "Try GitHub, Telegram, WhatsApp or another service name.")
                 }
             }

@@ -16,4 +16,10 @@ class GoogleServiceIntentTest {
             assertEquals(emptyList<String>(), GoogleServiceIntent.preferredTools(request))
         }
     }
+    @Test fun distinguishesLinkedCreatorReadsFromPublicSearch() {
+        assertEquals(listOf("google_tasks"), GoogleServiceIntent.preferredTools("هات مهام جوجل"))
+        assertEquals(listOf("google_editors"), GoogleServiceIntent.preferredTools("Read the Google Sheets range"))
+        assertEquals(listOf("google_youtube"), GoogleServiceIntent.preferredTools("Show my YouTube channel"))
+        assertEquals(emptyList<String>(), GoogleServiceIntent.preferredTools("Search YouTube for music"))
+    }
 }
