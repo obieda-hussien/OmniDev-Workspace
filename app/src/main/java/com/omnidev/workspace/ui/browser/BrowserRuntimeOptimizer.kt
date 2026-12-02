@@ -52,6 +52,7 @@ internal object BrowserRuntimeOptimizer {
     )
 
     private val configuredViews = Collections.synchronizedMap(WeakHashMap<WebView, Boolean>())
+    private val viewerHosts = WeakHashMap<WebView, java.lang.ref.WeakReference<Activity>>()
     private val promptedIssues = Collections.synchronizedMap(WeakHashMap<WebView, MutableSet<String>>())
     private val sensitivePrompts = Collections.synchronizedMap(WeakHashMap<WebView, MutableSet<String>>())
 
@@ -168,9 +169,9 @@ internal object BrowserRuntimeOptimizer {
 })();
 """.trimIndent()
 
-    fun configureAndCheck(webView: WebView, isIncognito: Boolean) {
+    fun configureAndCheck(webView: WebView, isIncognito: Boolean, checkPage: Boolean = true) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            webView.post { configureAndCheck(webView, isIncognito) }
+            webView.post { configureAndCheck(webView, isIncognito, checkPage) }
             return
         }
 
@@ -178,6 +179,15 @@ internal object BrowserRuntimeOptimizer {
             configureCapabilities(webView, isIncognito)
         }
 
+        // Rebind the human permission client when an Activity is recreated.
+        webView.context.findActivity()?.let { activity ->
+            if (viewerHosts[webView]?.get() !== activity) {
+                webView.webChromeClient = BrowserChromeClient(activity, isIncognito)
+                installDownloadHandler(webView, activity, cookieManagerFor(webView, isIncognito), isIncognito)
+                viewerHosts[webView] = java.lang.ref.WeakReference(activity)
+            }
+        }
+        if (!checkPage) return
         webView.post {
             if (!isIncognito) maybeShowAuthCompatibilityDialog(webView)
             maybeShowSensitiveStepHandoff(webView)
@@ -247,11 +257,6 @@ internal object BrowserRuntimeOptimizer {
         cookieManager.setAcceptCookie(true)
         runCatching {
             cookieManager.setAcceptThirdPartyCookies(webView, !isIncognito)
-        }
-
-        webView.context.findActivity()?.let { activity ->
-            webView.webChromeClient = BrowserChromeClient(activity, isIncognito)
-            installDownloadHandler(webView, activity, cookieManager, isIncognito)
         }
 
         if (BuildConfig.DEBUG) {
