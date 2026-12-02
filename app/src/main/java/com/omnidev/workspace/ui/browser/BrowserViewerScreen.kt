@@ -336,8 +336,8 @@ fun BrowserViewerScreen(
                     // which is the only way to make AndroidView adopt a different view.
                     val webView = viewModel.getWebView(activeSession.id)
                     LaunchedEffect(webView, activeSession.currentUrl, activeSession.isLoading, browserHostResumed) {
-                        if (browserHostResumed && webView != null && !activeSession.isLoading) {
-                            BrowserRuntimeOptimizer.configureAndCheck(webView, activeSession.isIncognito)
+                        if (browserHostResumed && webView != null) {
+                            BrowserRuntimeOptimizer.configureAndCheck(webView, activeSession.isIncognito, checkPage = !activeSession.isLoading)
                         }
                     }
                     key(activeSession.id, webView) {
