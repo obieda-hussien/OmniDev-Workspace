@@ -465,7 +465,7 @@ When improving: keep every other sentence, the structure, the language and the l
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
         val runtimeBackends = RuntimeBackendLedger()
         val recoveryGovernor = AgentRecoveryGovernor()
-        val actionProgressBudget = ModelActionProgressBudget()
+        val actionProgressBudget = ModelActionProgressBudget().also { evidenceLedger.fin.recoveryBudget = it }
         var pendingRecoveryNote: String? = null
         var pendingRecoveryWaitMs = 0L
         var repetitionGuard = ToolRepetitionGuard(config.maxRepeatedToolCalls)
@@ -493,6 +493,7 @@ When improving: keep every other sentence, the structure, the language and the l
             automaticRouter = AutomaticToolRouter(runCatalog)
             launcherEvidence = launcherEvidence.redirected(routingContext)
             githubFailures = GitHubFailureLedger()
+            actionProgressBudget.resetStep()
             runtimeBackends.allowRecovery()
             repetitionGuard = ToolRepetitionGuard(config.maxRepeatedToolCalls)
             stagnationDetector = AgentStagnationDetector(windowSize = 8, minIterationsBeforeAbort = 3, abortThreshold = 0.76f)
@@ -506,7 +507,9 @@ When improving: keep every other sentence, the structure, the language and the l
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
-            totalTokensUsed += evidenceLedger.fin.beginTurn(config.tokenBudget?.minus(totalTokensUsed))
+            totalTokensUsed += evidenceLedger.fin.beginTurn(
+                listOfNotNull(config.tokenBudget?.minus(totalTokensUsed), actionProgressBudget.remainingAttemptTokens()).minOrNull()
+            )
             val recoveryNote = pendingRecoveryNote
             if (recoveryNote != null) {
                 pendingRecoveryNote = null
@@ -599,13 +602,13 @@ When improving: keep every other sentence, the structure, the language and the l
             )
             val observedOutputChars = java.util.concurrent.atomic.AtomicInteger(0)
             val requestBegan = java.util.concurrent.atomic.AtomicBoolean(false)
-            val request = requestPrototype.copy(
-                maxTokens = outputBudget,
+            val request = actionProgressBudget.pinRecoveryRequest(requestPrototype.copy(
+                maxTokens = minOf(outputBudget, actionProgressBudget.remainingAttemptTokens() ?: outputBudget),
                 onReasoning = {
                     observedOutputChars.addAndGet(it.length)
                     send(AgentEvent.ThinkingBlock(it))
                 }
-            )
+            ))
 
             val nativeResponse = try {
                 callIterationProvider(
@@ -649,26 +652,18 @@ When improving: keep every other sentence, the structure, the language and the l
             val responseUsage = TokenAccounting.usage(request, nativeResponse)
             totalTokensUsed += responseUsage.totalTokens
             emitUsage(responseUsage.totalTokens, totalTokensUsed)
-            if (actionProgressBudget.onModelResponse(responseUsage.totalTokens, response.toolCalls,
-                    response.content, permittedDefinitions.isNotEmpty())) {
-                brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "thinking-only token budget exhausted")
-                send(AgentEvent.Error("NO_VERIFIED_PROGRESS: Model consumed too many tokens without a tool action or substantive answer. " +
-                    "Verified observations remain in the checkpoint; resume with a different model, valid tool call or smaller task."))
-                return@channelFlow
-            }
-
-            if (response.toolCalls.isEmpty() && !runtimeBackends.reportOnly &&
-                (response.content.isBlank() || UnfulfilledPromiseDetector.isUnfulfilled(response.content)) &&
-                actionProgressBudget.needsStepPrompt()) {
-                val pending = DeviceWorkflow.missing(evidenceLedger.fin.currentGoal, evidenceLedger.snapshot())
-                val nextStep = pending.firstOrNull() ?: ExecutionEnvironmentContext.readmeRepository(evidenceLedger.fin.currentGoal)?.let {
-                    "Read the requested README.md from $it, or continue from the last verified page."
+            val stepRecovery = evidenceLedger.fin.recoverStalledStep(
+                response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
+                responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly
+            )
+            if (stepRecovery != null) {
+                if (stepRecovery.exhausted) {
+                    brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "step recovery strategies exhausted")
+                    send(AgentEvent.Error(stepRecovery.guidance))
+                    return@channelFlow
                 }
-                if (nextStep != null) {
-                    messages += ChatMessage(MessageRole.USER, "Next unfinished step: " + nextStep +
-                        " Use its loaded schema now, or finish with the specific blocker and available results.")
-                    continue
-                }
+                messages += ChatMessage(MessageRole.USER, stepRecovery.guidance)
+                continue
             }
 
             response.thinkingContent

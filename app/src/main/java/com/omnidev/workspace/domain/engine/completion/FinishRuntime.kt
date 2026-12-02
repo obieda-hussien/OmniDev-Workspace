@@ -7,6 +7,8 @@ import com.omnidev.workspace.data.model.CompletionResponse
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.domain.engine.IntentClassifier
+import com.omnidev.workspace.domain.engine.ModelActionProgressBudget
+import com.omnidev.workspace.domain.engine.UnfulfilledPromiseDetector
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import com.omnidev.workspace.domain.engine.SensitiveObservationRedactor
 import com.omnidev.workspace.domain.engine.ToolBatchPolicy
@@ -43,6 +45,31 @@ class FinishRuntime private constructor(
 
     private var planner: TaskPlanningCoordinator? = null
     val sequentialPlanning: Boolean get() = planner?.active == true
+    internal var recoveryBudget: ModelActionProgressBudget? = null
+    internal data class StepRecovery(val guidance: String, val exhausted: Boolean = false)
+
+    internal fun recoverStalledStep(response: CompletionResponse, modelId: String, usedTokens: Int,
+        toolsAvailable: Boolean): StepRecovery? {
+        val budget = recoveryBudget ?: return null
+        budget.observeModel(response.routedModelId ?: modelId)
+        budget.onModelResponse(usedTokens, response.toolCalls, response.content, toolsAvailable)
+        if (!toolsAvailable || response.toolCalls.isNotEmpty() ||
+            (response.content.isNotBlank() && !UnfulfilledPromiseDetector.isUnfulfilled(response.content))) return null
+        val strategy = budget.nextStrategy() ?: return null
+        val step = toolSurfaceFocus()?.query ?: DeviceWorkflow.missing(currentGoal, ledger.snapshot()).firstOrNull()
+            ?: currentGoal.take(220)
+        val guidance = when (strategy) {
+            ModelActionProgressBudget.Strategy.FOCUS -> "Use the loaded schema for the next unfinished operation now."
+            ModelActionProgressBudget.Strategy.DECOMPOSE ->
+                if (planner?.decomposeStalledStep() == true) "Use the revised structured plan when available. If it cannot be revised, perform the smallest independently verifiable operation."
+                else "Break only this step down and perform its smallest independently verifiable operation."
+            ModelActionProgressBudget.Strategy.ALTERNATIVE ->
+                "Choose a different available tool or environment for this step. If none is eligible, report the exact missing input or capability."
+            ModelActionProgressBudget.Strategy.EXHAUSTED -> return StepRecovery(budget.failureMessage(step), exhausted = true)
+        }
+        return StepRecovery("Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.")
+    }
+
     fun toolSurfaceFocus() = planner?.toolSurfaceFocus()
     /** Additional resource-specific failures must be considered before any success verdict. */
     fun additionalCompletionProblems(problems: () -> List<String>) {
@@ -55,7 +82,9 @@ class FinishRuntime private constructor(
         val capabilities = definitions.groupBy { IntentClassifier.getToolDomain(it.name) }.entries.sortedBy { it.key.name }.map {
             "${it.key.name}: ${it.value.take(4).joinToString { tool -> tool.name }} (${it.value.size} capabilities)"
         }
-        planner = TaskPlanningCoordinator(r.store, r.taskId, ModelStructuredPlanGenerator(prototype, provider, contextWindow, definitions.mapTo(hashSetOf()) { it.name }),
+        planner = TaskPlanningCoordinator(r.store, r.taskId, ModelStructuredPlanGenerator(prototype, { request ->
+            provider(recoveryBudget?.pinRecoveryRequest(request) ?: request)
+        }, contextWindow, definitions.mapTo(hashSetOf()) { it.name }),
             capabilities, history.filter { it.role == MessageRole.USER }.takeLast(2).map { PlanningPrivacy.safe(it.content).take(400) },
             identity.acceptance, approval)
         gate.planProblems = { planner?.pending().orEmpty() }
@@ -65,6 +94,7 @@ class FinishRuntime private constructor(
         verdict = null
         recorder?.synchronize()
         val used = planner?.prepare(budget) ?: 0
+        recoveryBudget?.chargePlanning(used)
         recorder?.planningActive = planner?.active == true
         recorder?.beginTurn(planner?.nextStep(), explicit = planner != null)
         recorder?.synchronize()
