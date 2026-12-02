@@ -54,4 +54,11 @@ class SensitiveObservationRedactorTest {
     }
 
 
+    @Test
+    fun redactsStructuredAuthenticationFieldsWithEscapedQuotes() {
+        val observation = """{"password":"sample \"quoted\" phrase","access_token":"sample-token","balance":"42.00","transactionId":"tx-123"}"""
+        val expected = """{"password":"[REDACTED]","access_token":"[REDACTED]","balance":"42.00","transactionId":"tx-123"}"""
+
+        org.junit.Assert.assertEquals(expected, SensitiveObservationRedactor.redact(observation))
+    }
 }
