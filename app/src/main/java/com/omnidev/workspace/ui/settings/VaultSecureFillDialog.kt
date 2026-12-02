@@ -40,7 +40,7 @@ import java.util.UUID
 internal fun VaultSecureFillDialog(
     vault: OmniVault,
     record: FinanceVaultRecord,
-    field: VaultCardSelector.Field,
+    initialField: VaultCardSelector.Field,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -53,6 +53,7 @@ internal fun VaultSecureFillDialog(
     var revision by remember { mutableStateOf(0L) }
     var loading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var field by remember(initialField) { mutableStateOf(initialField) }
     var status by remember { mutableStateOf("Enter the merchant HTTPS address.") }
 
     DisposableEffect(session) {
@@ -138,7 +139,17 @@ internal fun VaultSecureFillDialog(
                     Text("Secure checkout", style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onClose) { Text("Close") }
                 }
-                Text("${record.issuer} · •••• ${record.lastFour} · ${field.label}")
+                Text("${record.issuer} · •••• ${record.lastFour}")
+                VaultCardSelector.Field.entries.chunked(2).forEach { group ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        group.forEach { option ->
+                            FilterChip(selected = option == field, enabled = !busy, onClick = {
+                                field = option
+                                status = "Focus the matching payment input before approving."
+                            }, label = { Text(option.label) })
+                        }
+                    }
+                }
                 OutlinedTextField(address, { address = it.take(2048) }, singleLine = true,
                     label = { Text("Merchant HTTPS URL") }, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -159,7 +170,8 @@ internal fun VaultSecureFillDialog(
                 Button(modifier = Modifier.fillMaxWidth(), enabled = !busy && !loading && browser != null && loadedUrl.isNotBlank(),
                     onClick = {
                         val current = browser ?: return@Button
-                        val target = VaultFillPolicy.target(loadedUrl, "$session:$revision", field) ?: return@Button
+                        val approvedField = field
+                        val target = VaultFillPolicy.target(loadedUrl, "$session:$revision", approvedField) ?: return@Button
                         val grant = VaultFillPolicy.Grant(target, SystemClock.elapsedRealtime())
                         busy = true
                         scope.launch {
@@ -167,14 +179,14 @@ internal fun VaultSecureFillDialog(
                                 val secret = withContext(Dispatchers.IO) {
                                     val card = vault.readFinanceCard(record.id)
                                     check(card.number.takeLast(4) == record.lastFour)
-                                    when (field) {
+                                    when (approvedField) {
                                         VaultCardSelector.Field.NUMBER -> card.number
                                         VaultCardSelector.Field.HOLDER -> card.holder
                                         VaultCardSelector.Field.EXPIRY -> card.expiry
                                         VaultCardSelector.Field.CVV -> card.verificationCode
                                     }
                                 }
-                                val actual = VaultFillPolicy.target(current.url.orEmpty(), "$session:$revision", field)
+                                val actual = VaultFillPolicy.target(current.url.orEmpty(), "$session:$revision", approvedField)
                                 if (!CredentialInputGate.entering || view !== current || loading || actual == null ||
                                     !grant.consume(actual, SystemClock.elapsedRealtime())) {
                                     status = "Page or approval changed. Nothing was filled."
@@ -185,7 +197,7 @@ internal fun VaultSecureFillDialog(
                                       if(location.href!==${JSONObject.quote(target.documentUrl)} || location.origin!==${JSONObject.quote(target.origin)})return false;
                                       var e=document.activeElement;
                                       if(!e || e.tagName!=='INPUT' || e.disabled || e.readOnly || e.ownerDocument!==document)return false;
-                                      if((e.autocomplete||'').toLowerCase().split(/\\s+/).indexOf(${JSONObject.quote(VaultFillPolicy.autocomplete(field))})<0)return false;
+                                      if((e.autocomplete||'').toLowerCase().split(/\\s+/).indexOf(${JSONObject.quote(VaultFillPolicy.autocomplete(approvedField))})<0)return false;
                                       var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
                                       setter.call(e,${JSONObject.quote(secret)});
                                       e.dispatchEvent(new Event('input',{bubbles:true}));
