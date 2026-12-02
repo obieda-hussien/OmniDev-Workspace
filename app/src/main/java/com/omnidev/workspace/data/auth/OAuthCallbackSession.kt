@@ -19,6 +19,10 @@ internal class OAuthCallbackSession {
     @Synchronized
     fun accept(callback: String, nowMillis: Long): OAuthCallbackValidator.VerifiedCode? {
         val transaction = pending ?: return null
+        if (nowMillis >= transaction.expiresAtMillis) {
+            cancel()
+            return null
+        }
         val verified = OAuthCallbackValidator.verify(callback, OAuthManager.CALLBACK_URI, transaction, nowMillis)
             ?: return null
         pending = null
