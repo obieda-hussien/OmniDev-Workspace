@@ -8,6 +8,10 @@ object FinalAnswerSanitizer {
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
     private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"omni_tool_call\".*?```\\s*")
+    private val taggedEnvelope = Regex(
+        """(?is)<omni_tool_call\b(?:[^>]*>.*?(?:</omni_tool_call\s*>|\z)|[^>]*\z)|</omni_tool_call\s*>"""
+    )
+    private val fencedTaggedEnvelope = Regex("""(?is)\x60\x60\x60[a-z]*\s*<omni_tool_call\b.*?\x60\x60\x60\s*""")
     private val foreignScripts = Regex("[\\u0590-\\u05FF\\u0E00-\\u0E7F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]+")
     private val manyBlankLines = Regex("\\n{3,}")
     private val fenceOpenGlued = Regex("(?m)([^\\n])\\n(```[a-zA-Z]*\\n)")
@@ -18,7 +22,7 @@ object FinalAnswerSanitizer {
 
     fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
         if (text.isBlank()) return text
-        var out = text.replace(fencedEnvelope, "")
+        var out = text.replace(fencedEnvelope, "").replace(fencedTaggedEnvelope, "").replace(taggedEnvelope, "")
         out = stripBareEnvelopes(out)
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
