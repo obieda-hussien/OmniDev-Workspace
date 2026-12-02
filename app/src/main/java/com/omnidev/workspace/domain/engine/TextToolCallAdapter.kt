@@ -18,11 +18,24 @@ object TextToolCallAdapter {
             argumentError = MALFORMED_ENVELOPE,
             textProtocol = true, originModelId = response.routedModelId
         )))
+        val tagged = raw.startsWith(WholeResponseEnvelope.OPEN_TAG)
+        val json = if (tagged) {
+            val end = raw.lastIndexOf(WholeResponseEnvelope.CLOSE_TAG)
+            if (end < 0) return malformed()
+            if (end + WholeResponseEnvelope.CLOSE_TAG.length != raw.length) return response
+            raw.substring(WholeResponseEnvelope.OPEN_TAG.length, end)
+        } else {
+            raw
+        }
         val looksLikeEnvelope = Regex("^\\{\\s*\"omni_tool_call\"").containsMatchIn(raw)
-        val root = try { Json.parseToJsonElement(raw) as? JsonObject } catch (_: Exception) { null } ?: return if (looksLikeEnvelope) malformed() else response
-        if ("omni_tool_call" !in root) return response
-        if (root.keys != setOf("omni_tool_call")) return malformed()
-        val envelope = root["omni_tool_call"] as? JsonObject ?: return malformed()
+        val root = try { Json.parseToJsonElement(json) as? JsonObject } catch (_: Exception) { null } ?: return if (tagged || looksLikeEnvelope) malformed() else response
+        val envelope = if ("omni_tool_call" in root) {
+            if (root.keys != setOf("omni_tool_call")) return malformed()
+            root["omni_tool_call"] as? JsonObject ?: return malformed()
+        } else {
+            if (!tagged) return response
+            root
+        }
         val name = envelope["name"] as? JsonPrimitive ?: return malformed()
         if (!name.isString) return malformed()
         val omittedDiscoveryArgs = name.content == "discover_tools" && envelope.keys == setOf("name")
