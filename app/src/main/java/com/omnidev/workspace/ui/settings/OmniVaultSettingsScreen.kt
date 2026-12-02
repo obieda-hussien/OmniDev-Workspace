@@ -45,11 +45,11 @@ import com.omnidev.workspace.data.vault.VaultAccessPolicy
 /** Trusted local settings surface: never expose secrets to agent tools or logs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit, initialSite: String? = null) {
-    var showFinance by remember { mutableStateOf(false) }
+fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit, initialSite: String? = null, initialPersonalRecords: Boolean = false) {
+    var showFinance by remember(initialPersonalRecords) { mutableStateOf(initialPersonalRecords) }
     var password by remember { mutableStateOf("") }
     if (showFinance) {
-        FinanceVaultScreen { showFinance = false }
+        FinanceVaultScreen { if (initialPersonalRecords) onNavigateBack() else showFinance = false }
         return
     }
     val context = LocalContext.current
