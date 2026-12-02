@@ -179,7 +179,7 @@ internal object BrowserRuntimeOptimizer {
         }
 
         webView.post {
-            maybeShowAuthCompatibilityDialog(webView)
+            if (!isIncognito) maybeShowAuthCompatibilityDialog(webView)
             maybeShowSensitiveStepHandoff(webView)
             webView.postDelayed({ maybeShowSensitiveStepHandoff(webView) }, 700L)
         }
@@ -250,7 +250,7 @@ internal object BrowserRuntimeOptimizer {
         }
 
         webView.context.findActivity()?.let { activity ->
-            webView.webChromeClient = BrowserChromeClient(activity)
+            webView.webChromeClient = BrowserChromeClient(activity, isIncognito)
             installDownloadHandler(webView, activity, cookieManager, isIncognito)
         }
 
@@ -528,23 +528,24 @@ internal object BrowserRuntimeOptimizer {
         return null
     }
 
-    private fun openInSecureBrowser(context: Context, url: String) {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    internal fun openInSecureBrowser(context: Context, url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return false
         val customTabResult = runCatching {
             CustomTabsIntent.Builder()
                 .setShowTitle(true)
                 .build()
                 .launchUrl(context, uri)
         }
-        if (customTabResult.isSuccess) return
+        if (customTabResult.isSuccess) return true
 
-        runCatching {
+        return runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, uri).apply {
                     addCategory(Intent.CATEGORY_BROWSABLE)
                 }
             )
-        }
+        }.isSuccess
     }
 
     private fun Context.findActivity(): Activity? {
