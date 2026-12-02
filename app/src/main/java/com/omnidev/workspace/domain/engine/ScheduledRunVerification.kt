@@ -7,7 +7,11 @@ import com.omnidev.workspace.domain.engine.completion.FinishStatus
 
 /** Only P0 may attest task completion. Text, tool invocation or transport success cannot. */
 internal object ScheduledRunVerification {
-    data class Verdict(val succeeded: Boolean, val reason: String?)
+    data class Verdict(
+        val succeeded: Boolean,
+        val reason: String?,
+        val requiresReviewBeforeRetry: Boolean = false
+    )
 
     fun blocksReplay(
         evidence: EvidenceRef?,
@@ -23,13 +27,16 @@ internal object ScheduledRunVerification {
             } == true
         }
 
-    fun evaluate(result: String, error: String?, report: CompletionReport?): Verdict = when {
-        error != null -> Verdict(false, error)
-        result.isBlank() -> Verdict(false, "No final response received.")
-        report == null -> Verdict(false, "SCHEDULED_EXECUTION_UNVERIFIED: No P0 completion report was produced.")
-        report.status != FinishStatus.COMPLETED -> Verdict(false,
-            "SCHEDULED_EXECUTION_${report.status.name}: P0 did not accept completion.")
-        !report.verified -> Verdict(false, "SCHEDULED_EXECUTION_UNVERIFIED: P0 criteria were not verified.")
-        else -> Verdict(true, null)
+    fun evaluate(result: String, error: String?, report: CompletionReport?, replayUnsafe: Boolean = false): Verdict {
+        val reason = when {
+            error != null -> error
+            result.isBlank() -> "No final response received."
+            report == null -> "SCHEDULED_EXECUTION_UNVERIFIED: No P0 completion report was produced."
+            report.status != FinishStatus.COMPLETED ->
+                "SCHEDULED_EXECUTION_${report.status.name}: P0 did not accept completion."
+            !report.verified -> "SCHEDULED_EXECUTION_UNVERIFIED: P0 criteria were not verified."
+            else -> return Verdict(true, null)
+        }
+        return Verdict(false, reason, replayUnsafe || report?.status == FinishStatus.AWAITING_APPROVAL)
     }
 }

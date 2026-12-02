@@ -65,4 +65,20 @@ class ScheduledRunVerificationTest {
         assertFalse(verdict.succeeded)
         assertEquals("network unavailable", verdict.reason)
     }
+
+    @Test fun `an interrupted result stream requires review even before it reports a tool outcome`() {
+        val verdict = ScheduledRunVerification.evaluate("", "Result stream interrupted", null, replayUnsafe = true)
+        assertFalse(verdict.succeeded)
+        assertTrue(verdict.requiresReviewBeforeRetry)
+
+        val normalFailure = ScheduledRunVerification.evaluate("", "Provider unavailable before dispatch", null)
+        assertFalse(normalFailure.requiresReviewBeforeRetry)
+    }
+
+    @Test fun `awaiting approval requires review while verified completion stays terminal`() {
+        assertTrue(ScheduledRunVerification.evaluate("Approval needed", null,
+            report(FinishStatus.AWAITING_APPROVAL, false)).requiresReviewBeforeRetry)
+        assertFalse(ScheduledRunVerification.evaluate("Done", null,
+            report(FinishStatus.COMPLETED, true), replayUnsafe = true).requiresReviewBeforeRetry)
+    }
 }
