@@ -185,15 +185,9 @@ internal object BrowserRuntimeOptimizer {
         }
     }
 
-    private fun configureCapabilities(webView: WebView, isIncognito: Boolean) {
+    /** Enable supported WebAuthn before the first page loads, not only when the viewer opens. */
+    internal fun configureWebAuthentication(webView: WebView) {
         val settings = webView.settings
-
-        val legacyDesktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        if (settings.userAgentString == legacyDesktopUa) {
-            settings.userAgentString = WebSettings.getDefaultUserAgent(webView.context)
-        }
-
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
             val supportLevel = if (canUseBrowserWebAuthn(webView.context)) {
                 WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
@@ -209,6 +203,19 @@ internal object BrowserRuntimeOptimizer {
                 )
             }
         }
+
+    }
+
+    private fun configureCapabilities(webView: WebView, isIncognito: Boolean) {
+        val settings = webView.settings
+
+        val legacyDesktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        if (settings.userAgentString == legacyDesktopUa) {
+            settings.userAgentString = WebSettings.getDefaultUserAgent(webView.context)
+        }
+
+        configureWebAuthentication(webView)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
             runCatching { WebSettingsCompat.setBackForwardCacheEnabled(settings, true) }
@@ -268,9 +275,9 @@ internal object BrowserRuntimeOptimizer {
     }
 
     private fun cookieManagerFor(webView: WebView, isIncognito: Boolean): CookieManager {
-        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            return runCatching { WebViewCompat.getProfile(webView).cookieManager }
-                .getOrElse { CookieManager.getInstance() }
+        if (isIncognito) {
+            check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) { "Private profile unavailable" }
+            return WebViewCompat.getProfile(webView).cookieManager
         }
         return CookieManager.getInstance()
     }
