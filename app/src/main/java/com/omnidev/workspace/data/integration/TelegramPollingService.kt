@@ -179,6 +179,8 @@ class TelegramPollingService : Service() {
             }
         )
 
+    private val taskContinuity = TelegramTaskContinuity(MAX_SESSIONS)
+
     /** Named sessions per chatId — list of (name, messages) for /sessions listing. */
     private val namedSessions: MutableMap<Long, MutableList<Pair<String, Int>>> =
         Collections.synchronizedMap(mutableMapOf())
@@ -459,7 +461,7 @@ class TelegramPollingService : Service() {
                             sendReply(token, chatId, messageId, lastDelegationResult ?: "No active conversation.")
                             continue
                         }
-                        if (activeOwnerRun?.isActive != true && command?.name in setOf("clear", "reset", "mode_chat", "new_session")) {
+                        if (activeOwnerRun?.isCompleted != false && command?.name in setOf("clear", "reset", "mode_chat", "new_session")) {
                             delegation?.let { lastDelegationResult = "Conversation stopped with " + it.target + "." }
                             delegation = null
                         }
@@ -490,6 +492,14 @@ class TelegramPollingService : Service() {
                                         sendReply(token, chatId, messageId, result.output)
                                     }
                                 } else {
+                                    val quoted = msg.optJSONObject("reply_to_message")
+                                    val quotedSticker = quoted?.takeIf { it.optJSONObject("chat")?.optLong("id") == chatId }
+                                        ?.optJSONObject("sticker")?.optString("file_id")?.takeIf(String::isNotBlank)
+                                    if (quotedSticker != null) {
+                                        val result = upload.stickerById(quotedSticker)
+                                        if (result.isError) sendReply(token, chatId, messageId, result.output)
+                                        continue
+                                    }
                                     val image = TelegramSticker.render()
                                     if (image == null) {
                                         sendReply(token, chatId, messageId, "Could not render the sticker.")
@@ -583,14 +593,21 @@ class TelegramPollingService : Service() {
                             )
                         )
 
-                        when {
-                            command?.name == "status" ->
+                        when (TelegramRunControl.route(command?.name, activeOwnerRun?.isCompleted == false)) {
+                            TelegramRunControl.Route.COMMAND ->
                                 handleIncoming(token, chatId, messageId, senderName, text, command, lastDelegationResult)
-                            activeOwnerRun?.isActive == true ->
-                                sendReply(token, chatId, messageId, "An Omni run is active. Use /status to check available backends.")
-                            command != null ->
-                                handleIncoming(token, chatId, messageId, senderName, text, command, lastDelegationResult)
-                            advanceOffset(token, updateId) -> {
+                            TelegramRunControl.Route.CANCEL -> {
+                                val pending = activeOwnerRun?.takeUnless { it.isCompleted }
+                                pending?.cancel()
+                                sendReply(token, chatId, messageId, if (pending == null)
+                                    "No Omni run is active."
+                                else "Stop requested. An action already sent to a tool may still have happened. No automatic retry.")
+                            }
+                            TelegramRunControl.Route.BUSY ->
+                                sendReply(token, chatId, messageId,
+                                    "An Omni run is active; this new request was not queued. Use /status or /sessions, or /cancel to stop it.")
+                            TelegramRunControl.Route.START -> {
+                                if (!advanceOffset(token, updateId)) continue
                                 val owner = TelegramOwnerLinkStore.Owner(chatId, userId)
                                 val run = TelegramConfirmation.Run(token, owner, messageId) { delegationAuthorized(token, owner) }
                                 activeOwnerRun = launch(run) {
@@ -652,11 +669,8 @@ class TelegramPollingService : Service() {
             else username.isEmpty() || request.target.equals("@$username", ignoreCase = true)
         if (peerId <= 0 || peerId == owner.chatId || sentId <= 0 || chat?.optString("type") != "private" || !identified) {
             val failure = when (result) {
-                is TelegramPeerApi.Result.Rejected -> if (expectedId == null) {
-                    "Telegram rejected the message (code ${result.code}). Both bots need Bot-to-Bot Communication enabled in BotFather."
-                } else {
-                    "Telegram rejected the message (code ${result.code}). Check the user ID and whether they started this bot."
-                }
+                is TelegramPeerApi.Result.Rejected ->
+                    TelegramRunControl.contactRejection(result.code, result.description, bot = expectedId == null)
                 else -> "Telegram did not confirm a message in the requested private chat. Check before retrying."
             }
             if (delegationAuthorized(token, owner)) sendReply(token, owner.chatId, ownerMessageId, failure)
@@ -771,6 +785,7 @@ class TelegramPollingService : Service() {
         delegationStatus: String?
     ) {
         val currentMode = chatModes[chatId] ?: OmniMode.CHAT
+        val taskSession = TelegramTaskContinuity.Session(tokenFingerprint(token), chatId)
         val chatTitle = chatTitles[chatId] ?: chatId.toString()
 
         when (command?.name) {
@@ -814,6 +829,7 @@ class TelegramPollingService : Service() {
                     sessionList.add(oldName to oldHistory.size)
                 }
                 sessionHistory.remove(chatId)
+                taskContinuity.clear(taskSession)
                 sendReply(token, chatId, messageId,
                     "✅ Conversation history cleared.\nUse /sessions to view previous sessions.")
                 return
@@ -828,12 +844,13 @@ class TelegramPollingService : Service() {
                     "/mode_swarm — multi-agent team\n\n" +
                     "📋 Session management:\n" +
                     "/status — show mode and statistics\n" +
+                    "/cancel — stop the current run without retrying actions\n" +
                     "/new_session [name] — start a new session and save the current one\n" +
                     "/sessions — show saved sessions\n" +
                     "/contact @bot_or_user_id message — start a delegated conversation\n" +
                     "/contact_stop — stop the delegated conversation\n" +
                     "/contact_status — show the delegated conversation status\n" +
-                    "/sticker — send an Omni sticker\n" +
+                    "/sticker — send an Omni sticker, or reply to a sticker to send it again\n" +
                     "/photo_latest — send the newest photo Android lets Omni read\n" +
                     "/attach photo|video|file path — send a file from your workspace\n" +
                     "/business_on text — set a Telegram Business auto-reply\n" +
@@ -917,6 +934,7 @@ class TelegramPollingService : Service() {
                 sessionCounters[chatId] = counter
                 val newName = command?.argument.orEmpty().ifBlank { "Session $counter" }.take(100)
                 sessionHistory.remove(chatId)
+                taskContinuity.clear(taskSession)
                 sessionNameMap[chatId] = newName
                 sendReply(token, chatId, messageId,
                     "🆕 Started a new session: $newName\n" +
@@ -955,6 +973,15 @@ class TelegramPollingService : Service() {
             return
         }
 
+        // Keep the actual task across engine changes, without restoring old model claims.
+        val execution = if (currentMode == OmniMode.CHAT) TelegramTaskContinuity.Request(text)
+            else taskContinuity.resolve(taskSession, text)
+        if (execution == null) {
+            sendReply(token, chatId, messageId,
+                "No previous Agent or Swarm task in this session. Send the task you want to continue.")
+            return
+        }
+
         // ── Route to the right engine based on mode ──────────────────────
         sendTypingAction(token, chatId)
 
@@ -974,9 +1001,9 @@ class TelegramPollingService : Service() {
             }
         }
 
-        val reply = TelegramConversationPolicy.visibleReply(when (chatModes[chatId] ?: OmniMode.CHAT) {
-            OmniMode.AGENT -> handleAgentMode(token, chatId, senderName, text)
-            OmniMode.SWARM -> handleSwarmMode(token, chatId, text)
+        val reply = TelegramConversationPolicy.visibleReply(when (currentMode) {
+            OmniMode.AGENT -> handleAgentMode(token, chatId, senderName, text, execution)
+            OmniMode.SWARM -> handleSwarmMode(token, chatId, execution)
             else -> handleChatMode(chatId, senderName, text)
         })
 
@@ -1100,28 +1127,44 @@ class TelegramPollingService : Service() {
         token: String,
         chatId: Long,
         senderName: String,
-        text: String
+        text: String,
+        execution: TelegramTaskContinuity.Request
     ): String {
         return try {
             val scope = configuredScope()
             val modelId = settingsRepository.observeModelIdForRole(ModelRole.AGENT).first()
             val persona = settingsRepository.observeUserPromptContext().first()
             val history = sessionHistory.getOrPut(chatId) { mutableListOf() }
+            val browserAction = TelegramRunControl.needsBrowserAction(execution.objective)
+            val browserContext = if (browserAction) {
+                "Use the permitted headless_browser tool. If the owner asks for an existing incognito tab, " +
+                    "list sessions and use that private tab's session_id. Creating a tab does not prove navigation. " +
+                    "Verify the requested destination, and require human takeover for protected sign-in. " +
+                    "If blocked, say exactly what did not happen."
+            } else null
 
             val replyBuilder = StringBuilder()
             val upload = ownerUpload(token, chatId)
-            val result = withContext(upload) {
+            val recoveryScope = if (execution.verifyFirst) upload + TelegramRecoveryInspection else upload
+            val result = withContext(recoveryScope) {
                 withTypingIndicator(token, chatId) {
                     withTimeoutOrNull(AGENT_TIMEOUT_MS) {
                         agentPipeline.execute(
-                            userMessage = text,
+                            userMessage = execution.objective,
                             conversationHistory = history.toList(),
                             modelId = modelId,
                             scopePath = scope,
-                            userContext = listOfNotNull(persona?.takeIf { it.isNotBlank() }, TELEGRAM_AGENT_CONTEXT)
-                                .joinToString("\n"),
+                            userContext = listOfNotNull(
+                                persona?.takeIf { it.isNotBlank() }, TELEGRAM_AGENT_CONTEXT, execution.recoveryContext, browserContext
+                            ).joinToString("\n"),
                             disabledToolNames = setOf("learned_routine"),
-                            preferredToolNames = setOf("telegram_bot")
+                            preferredToolNames = if (browserAction) setOf("headless_browser") else setOf("telegram_bot"),
+                            runIdentity = if (browserAction) com.omnidev.workspace.domain.engine.completion.RunIdentity(
+                                acceptance = listOf("The requested browser destination was verified in the requested session; opening an empty tab is not completion."),
+                                requireExecution = true,
+                                taskKind = com.omnidev.workspace.domain.engine.completion.TaskKind.IMPLEMENTATION,
+                                forceFinishProtocol = true,
+                            ) else null
                         ).collect { event ->
                             when (event) {
                                 is AgentEvent.FinalAnswer -> {
@@ -1165,7 +1208,11 @@ class TelegramPollingService : Service() {
 
     // ── Swarm mode (multi-agent orchestration) ────────────────────────────
 
-    private suspend fun handleSwarmMode(token: String, chatId: Long, text: String): String {
+    private suspend fun handleSwarmMode(
+        token: String,
+        chatId: Long,
+        execution: TelegramTaskContinuity.Request
+    ): String {
         return try {
             val scope = configuredScope()
             val orchestratorModelId = settingsRepository
@@ -1176,14 +1223,16 @@ class TelegramPollingService : Service() {
             val replyBuilder = StringBuilder()
 
             val upload = ownerUpload(token, chatId)
-            val result = withContext(upload) {
+            val recoveryScope = if (execution.verifyFirst) upload + TelegramRecoveryInspection else upload
+            val result = withContext(recoveryScope) {
                 withTypingIndicator(token, chatId) {
                     withTimeoutOrNull(AGENT_TIMEOUT_MS) {
                         swarmOrchestrator.execute(
-                            userMessage = text,
+                            userMessage = execution.objective,
                             orchestratorModelId = orchestratorModelId,
                             workerModelId = workerModelId,
-                            scopePath = scope
+                            scopePath = scope,
+                            userContext = execution.recoveryContext.orEmpty()
                         ).collect { event ->
                             when (event) {
                                 is com.omnidev.workspace.domain.engine.SwarmEvent.Completed ->
@@ -1231,6 +1280,7 @@ class TelegramPollingService : Service() {
                 "help" to "Show available commands and tools",
                 "clear" to "Clear conversation history",
                 "status" to "Show mode and statistics",
+                "cancel" to "Stop the current Omni run",
                 "contact" to "Contact a bot or a person and wait for their replies",
                 "contact_stop" to "End the delegated conversation",
                 "contact_status" to "Show the status of the delegated conversation",

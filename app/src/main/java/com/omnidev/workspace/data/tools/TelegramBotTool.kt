@@ -1,5 +1,7 @@
 package com.omnidev.workspace.data.tools
 
+import com.omnidev.workspace.data.integration.TelegramMediaUpload
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -28,7 +30,7 @@ object TelegramBotTool {
                 "forward_message, get_updates, get_bot_info, get_chat_info, delete_message, " +
                 "pin_message, set_commands, react, send_photo, send_document, send_location, " +
                 "send_live_location, send_contact, get_file. In a paired Telegram Agent session: " +
-                "upload_photo, upload_video, upload_document, upload_screenshot deliver to the current owner chat. " +
+                "upload_photo, upload_video, upload_document, upload_screenshot, send_sticker deliver to the current owner chat. " +
                 "Requires Telegram Bot Token in Settings → Integrations.",
             parameters = listOf(
                 ToolParameter(
@@ -36,7 +38,7 @@ object TelegramBotTool {
                     "One of: send_message, reply_to, forward_message, get_updates, get_bot_info, " +
                         "get_chat_info, delete_message, pin_message, set_commands, react, send_photo, " +
                         "send_document, send_location, send_live_location, send_contact, get_file, " +
-                        "upload_photo, upload_video, upload_document, upload_screenshot.",
+                        "upload_photo, upload_video, upload_document, upload_screenshot, send_sticker.",
                     required = true
                 ),
                 ToolParameter("chat_id", "string", "Target chat / group / channel ID or @username.", required = false),
@@ -59,7 +61,8 @@ object TelegramBotTool {
                 ToolParameter("phone_number", "string", "Phone number for send_contact.", required = false),
                 ToolParameter("first_name", "string", "First name for send_contact.", required = false),
                 ToolParameter("last_name", "string", "Last name (optional) for send_contact.", required = false),
-                ToolParameter("file_id", "string", "File ID for get_file action.", required = false)
+                ToolParameter("file_id", "string", "Telegram file ID for get_file or send_sticker (omit chat_id for stickers). No URLs.", required = false,
+                    requiredForActions = listOf("send_sticker"))
             )
         )
     )
@@ -68,6 +71,13 @@ object TelegramBotTool {
         botToken: String?,
         args: Map<String, String>
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
+        val action = args["action"]?.lowercase()?.trim().orEmpty()
+        if (action == "send_sticker") {
+            val upload = currentCoroutineContext()[TelegramMediaUpload]
+                ?: return@withContext err("Sending a sticker requires a paired Telegram chat.")
+            if (!upload.permitsBotAction(action, args)) return@withContext err("Stickers go to the paired chat; omit chat_id.")
+            return@withContext upload.stickerById(args["file_id"])
+        }
         if (botToken.isNullOrBlank()) {
             return@withContext ToolExecutionResult(
                 "Telegram Bot Token is not configured. Go to Settings → Integrations to set it up.",
@@ -75,7 +85,7 @@ object TelegramBotTool {
             )
         }
 
-        when (val action = args["action"]?.lowercase()?.trim() ?: "") {
+        when (action) {
             "send_message"       -> sendMessage(botToken, args)
             "reply_to"           -> replyTo(botToken, args)
             "forward_message"    -> forwardMessage(botToken, args)

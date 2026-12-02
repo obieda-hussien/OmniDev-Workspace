@@ -1,6 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.brain.EpisodeOutcome
+import com.omnidev.workspace.data.integration.TelegramRecoveryInspection
 import com.omnidev.workspace.data.model.AttachmentMeta
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
@@ -18,6 +19,7 @@ import com.omnidev.workspace.data.tools.orchestration.ToolOrchestrator
 import com.omnidev.workspace.registry.ModelRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -332,7 +334,7 @@ When improving: keep every other sentence, the structure, the language and the l
             ?.takeUnless { "learned_routine" in disabledToolNames }
         // This path precedes provider selection, API key reads, memory retrieval and prompt compilation.
         val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingContext).requiresAction
-        val localMatch = if (!DeviceWorkflow.tracked(routingObjective) && DeviceWorkflow.orderedParts(routingObjective).isEmpty() && !launcherReplayNeedsEvidence && !mentionFocus.active && steering == null && workerPersona == null && runIdentity?.workerId == null && beforeToolExecution == null && toolCallEligibility == null && userAttachments.isEmpty() &&
+        val localMatch = if (currentCoroutineContext()[TelegramRecoveryInspection.Key] == null && !DeviceWorkflow.tracked(routingObjective) && DeviceWorkflow.orderedParts(routingObjective).isEmpty() && !launcherReplayNeedsEvidence && !mentionFocus.active && steering == null && workerPersona == null && runIdentity?.workerId == null && beforeToolExecution == null && toolCallEligibility == null && userAttachments.isEmpty() &&
             toolAccessMode != "DISABLED")
             learnedTool?.let { com.omnidev.workspace.data.routines.RoutineMatcher.match(userMessage, it.hub.store.list()) } else null
         if (localMatch != null) {
@@ -1051,7 +1053,11 @@ When improving: keep every other sentence, the structure, the language and the l
     ): List<ToolExecutionResult> {
         beforeAutoToolDispatch?.invoke()
         recorder?.requested(calls)
+        val inspectionOnly = currentCoroutineContext()[TelegramRecoveryInspection.Key] != null
         suspend fun executeOne(call: ToolCall): ToolExecutionResult {
+            if (inspectionOnly && !ToolBatchPolicy.isReadOnly(call)) return ToolExecutionResult(
+                "Recovery inspected the previous request only. No action was replayed. Verify its current state before requesting a specific next action.",
+                true, classification = "RECOVERY_ACTION_NOT_REPLAYED", retryable = false)
             if (steering?.changed(steeringRevision) == true) return ToolExecutionResult(
                 "Skipped: the user redirected this run before this action started. Re-plan using the latest instruction.",
                 true, classification = "RUN_REDIRECTED", retryable = false)

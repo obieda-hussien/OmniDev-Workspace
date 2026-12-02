@@ -25,6 +25,7 @@ internal class TelegramMediaUpload(
     private val stillAuthorized: suspend () -> Boolean
 ) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<TelegramMediaUpload> {
+        private val reusableStickerId = Regex("[A-Za-z0-9_-]{1,512}={0,2}")
         private val client = OkHttpClient.Builder()
             .followRedirects(false)
             .followSslRedirects(false)
@@ -55,6 +56,7 @@ internal class TelegramMediaUpload(
 
     fun permitsBotAction(action: String?, args: Map<String, String>): Boolean =
         action == "get_bot_info" ||
+            (action == "send_sticker" && "chat_id" !in args) ||
             (action in setOf("send_message", "reply_to", "react", "send_photo", "send_document", "get_chat_info") &&
                 args["chat_id"]?.trim() == chatId.toString())
 
@@ -88,6 +90,17 @@ internal class TelegramMediaUpload(
     suspend fun sticker(webp: ByteArray): ToolExecutionResult =
         upload(Kind.STICKER, "omni.webp", webp.toRequestBody("image/webp".toMediaType()), null, "sticker")
 
+    suspend fun stickerById(fileId: String?): ToolExecutionResult = withContext(Dispatchers.IO) {
+        if (!stillAuthorized()) return@withContext failed("Telegram owner pairing changed.", "USER_ACTION_REQUIRED")
+        val id = fileId?.takeIf(reusableStickerId::matches)
+            ?: return@withContext failed("Supply a Telegram sticker file_id, not a URL or path.", "INVALID_TOOL_ARGUMENTS")
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId.toString())
+            .addFormDataPart(Kind.STICKER.field, id)
+            .build()
+        sendForm(Kind.STICKER, form, "sticker-id:$id")
+    }
+
     private suspend fun upload(
         kind: Kind, name: String, body: RequestBody, caption: String?, fileKey: String
     ): ToolExecutionResult =
@@ -97,33 +110,37 @@ internal class TelegramMediaUpload(
                 return@withContext failed("The file is empty or exceeds Telegram's upload limit.", "INVALID_UPLOAD_SIZE")
             if (caption.orEmpty().length > 1024)
                 return@withContext failed("Use a caption of no more than 1024 characters.", "INVALID_TOOL_ARGUMENTS")
-            if (!attempted.add(fileKey))
-                return@withContext failed("This attachment was already attempted in this run. Check the Telegram chat.",
-                    "TELEGRAM_UPLOAD_ALREADY_ATTEMPTED")
             val form = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("chat_id", chatId.toString())
                 .addFormDataPart(kind.field, name, body)
                 .apply { if (!caption.isNullOrBlank()) addFormDataPart("caption", caption) }
                 .build()
-            val request = Request.Builder().url("https://api.telegram.org/bot$token/${kind.method}").post(form).build()
-            try {
-                client.newCall(request).execute().use { response ->
-                    val json = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    if (json?.has("ok") == true && !json.optBoolean("ok"))
-                        return@use failed("Telegram rejected the upload (HTTP ${response.code}).", "TELEGRAM_UPLOAD_REJECTED")
-                    val result = json?.optJSONObject("result")
-                    val messageId = result?.optLong("message_id") ?: 0
-                    if (response.isSuccessful && json?.optBoolean("ok") == true &&
-                        messageId > 0 && result?.optJSONObject("chat")?.optLong("id") == chatId) {
-                        ToolExecutionResult("Sent to the paired Telegram chat. message_id=$messageId",
-                            verification = "Telegram message_id=$messageId").also { receipt = it }
-                    } else {
-                        failed("Telegram did not confirm delivery. Check the chat before retrying.", "TELEGRAM_UPLOAD_UNCERTAIN")
-                    }
-                }
-            } catch (_: IOException) {
-                failed("The upload connection ended without a delivery receipt. Check the chat before retrying.",
-                    "TELEGRAM_UPLOAD_UNCERTAIN")
-            }
+            sendForm(kind, form, fileKey)
         }
+
+    private fun sendForm(kind: Kind, form: MultipartBody, fileKey: String): ToolExecutionResult {
+        if (!attempted.add(fileKey))
+            return failed("This attachment was already attempted in this run. Check the Telegram chat.",
+                "TELEGRAM_UPLOAD_ALREADY_ATTEMPTED")
+        val request = Request.Builder().url("https://api.telegram.org/bot$token/${kind.method}").post(form).build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                val json = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (json?.has("ok") == true && !json.optBoolean("ok"))
+                    return@use failed("Telegram rejected the upload (HTTP ${response.code}).", "TELEGRAM_UPLOAD_REJECTED")
+                val result = json?.optJSONObject("result")
+                val messageId = result?.optLong("message_id") ?: 0
+                if (response.isSuccessful && json?.optBoolean("ok") == true &&
+                    messageId > 0 && result?.optJSONObject("chat")?.optLong("id") == chatId) {
+                    ToolExecutionResult("Sent to the paired Telegram chat. message_id=$messageId",
+                        verification = "Telegram message_id=$messageId").also { receipt = it }
+                } else {
+                    failed("Telegram did not confirm delivery. Check the chat before retrying.", "TELEGRAM_UPLOAD_UNCERTAIN")
+                }
+            }
+        } catch (_: IOException) {
+            failed("The upload connection ended without a delivery receipt. Check the chat before retrying.",
+                "TELEGRAM_UPLOAD_UNCERTAIN")
+        }
+    }
 }
