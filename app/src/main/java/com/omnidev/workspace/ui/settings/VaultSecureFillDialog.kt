@@ -1,6 +1,14 @@
 package com.omnidev.workspace.ui.settings
 
 import android.os.SystemClock
+import android.os.Build
+import android.os.CancellationSignal
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.hardware.biometrics.BiometricPrompt
+import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -172,10 +180,21 @@ internal fun VaultSecureFillDialog(
                         val current = browser ?: return@Button
                         val approvedField = field
                         val target = VaultFillPolicy.target(loadedUrl, "$session:$revision", approvedField) ?: return@Button
-                        val grant = VaultFillPolicy.Grant(target, SystemClock.elapsedRealtime())
                         busy = true
                         scope.launch {
+                            var grant: VaultFillPolicy.Grant? = null
                             try {
+                                if (!authorizeVaultFill(context)) {
+                                    status = "Authentication canceled or unavailable. Nothing was filled."
+                                    return@launch
+                                }
+                                if (!CredentialInputGate.entering || view !== current || loading ||
+                                    VaultFillPolicy.target(current.url.orEmpty(), "$session:$revision", approvedField) != target) {
+                                    status = "Page changed during authentication. Approve again."
+                                    return@launch
+                                }
+                                val approvedGrant = VaultFillPolicy.Grant(target, SystemClock.elapsedRealtime())
+                                grant = approvedGrant
                                 val secret = withContext(Dispatchers.IO) {
                                     val card = vault.readFinanceCard(record.id)
                                     check(card.number.takeLast(4) == record.lastFour)
@@ -188,7 +207,7 @@ internal fun VaultSecureFillDialog(
                                 }
                                 val actual = VaultFillPolicy.target(current.url.orEmpty(), "$session:$revision", approvedField)
                                 if (!CredentialInputGate.entering || view !== current || loading || actual == null ||
-                                    !grant.consume(actual, SystemClock.elapsedRealtime())) {
+                                    !approvedGrant.consume(actual, SystemClock.elapsedRealtime())) {
                                     status = "Page or approval changed. Nothing was filled."
                                 } else {
                                     // Only the focused top-document input with a matching standard HTML
@@ -222,12 +241,42 @@ internal fun VaultSecureFillDialog(
                             } catch (_: Exception) {
                                 status = "Secure fill failed. No credential was returned to the agent."
                             } finally {
-                                grant.revoke()
+                                grant?.revoke()
                                 busy = false
                             }
                         }
-                    }) { Text("Approve & fill ${field.label}") }
+                    }) { Text("Authenticate & fill ${field.label}") }
             }
         }
     }
+}
+
+/** Fresh native device authentication before reading each selected field. */
+private suspend fun authorizeVaultFill(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 30) return false
+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull() ?: return false
+    if (activity.isFinishing || activity.isDestroyed) return false
+    return withTimeoutOrNull(60_000L) {
+        suspendCancellableCoroutine<Boolean> { continuation ->
+            val cancellation = CancellationSignal()
+            continuation.invokeOnCancellation { cancellation.cancel() }
+            try {
+                BiometricPrompt.Builder(activity)
+                    .setTitle("Approve one secure card field")
+                    .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                    .build()
+                    .authenticate(cancellation, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            if (continuation.isActive) continuation.resume(true)
+                        }
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            if (continuation.isActive) continuation.resume(false)
+                        }
+                    })
+            } catch (_: Exception) {
+                if (continuation.isActive) continuation.resume(false)
+            }
+        }
+    } == true
 }
