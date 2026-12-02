@@ -105,6 +105,11 @@ class OmniAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (com.omnidev.workspace.data.admin.CredentialInputGate.entering) {
+            AccessibilityStateManager.updateRootNode(null)
+            SemanticUITool.clearSnapshot()
+            return
+        }
         // No event.source, tree IPC, singleton initialization or disk access in this callback.
         val session = if (event.eventType in TEACHING_EVENT_TYPES)
             com.omnidev.workspace.data.routines.RoutineLearningHub.activeTeachingSession() else null
