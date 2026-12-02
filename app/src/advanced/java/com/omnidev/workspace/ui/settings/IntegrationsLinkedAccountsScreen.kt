@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +68,7 @@ fun IntegrationsLinkedAccountsScreen(
     val context = LocalContext.current
     val accessStore = remember(context) { GitHubAgentAccessStore(context) }
     var showGitHubAgentSheet by remember { mutableStateOf(false) }
-    var showGmailSheet by remember { mutableStateOf(false) }
+    var showGmailSheet by rememberSaveable { mutableStateOf(false) }
 
     IntegrationsScreen(
         settingsRepository = settingsRepository,
