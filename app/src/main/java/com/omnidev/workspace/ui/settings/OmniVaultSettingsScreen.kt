@@ -35,13 +35,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import com.omnidev.workspace.data.admin.CredentialInputGate
+import com.omnidev.workspace.data.accessibility.AccessibilityStateManager
+import com.omnidev.workspace.data.accessibility.SemanticUITool
+import com.omnidev.workspace.data.assistant.AssistantRuntime
 import com.omnidev.workspace.data.vault.OmniVault
 import com.omnidev.workspace.data.vault.VaultAccessPolicy
 
 /** Trusted local settings surface: never expose secrets to agent tools or logs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
+fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit, initialSite: String? = null) {
     var showFinance by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     if (showFinance) {
@@ -50,7 +54,8 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
     }
     val context = LocalContext.current
     val vault = remember(context) { OmniVault(context) }
-    var site by remember { mutableStateOf("") }
+    var site by remember(initialSite) { mutableStateOf(initialSite?.let(VaultAccessPolicy::canonicalOrigin).orEmpty()) }
+    var protectedInput by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var references by remember { mutableStateOf(vault.listReferences()) }
     var message by remember { mutableStateOf("") }
@@ -62,6 +67,13 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(activity, lifecycle) {
+        val ownsGate = CredentialInputGate.acquire()
+        protectedInput = ownsGate
+        if (ownsGate) {
+            AccessibilityStateManager.updateRootNode(null)
+            SemanticUITool.clearSnapshot()
+            AssistantRuntime.get(context).clearScreen()
+        }
         val window = activity?.window
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
@@ -74,7 +86,21 @@ fun OmniVaultSettingsScreen(onNavigateBack: () -> Unit) {
             lifecycle.removeObserver(observer)
             password = ""
             if (!alreadySecure) window?.clearFlags(flag)
+            if (ownsGate) {
+                AccessibilityStateManager.updateRootNode(null)
+                SemanticUITool.clearSnapshot()
+                AssistantRuntime.get(context).clearScreen()
+                CredentialInputGate.release()
+            }
         }
+    }
+
+    if (!protectedInput) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Protected credential session is unavailable. Close and reopen OmniVault.")
+            TextButton(onClick = onNavigateBack) { Text("Back") }
+        }
+        return
     }
 
     Scaffold(topBar = {
