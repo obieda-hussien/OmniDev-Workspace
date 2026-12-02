@@ -27,7 +27,8 @@ internal object DeviceWorkflow {
     }
 
     fun youtubeSearch(goal: String) = !informational.containsMatchIn(goal) && youtube.containsMatchIn(goal) && search.containsMatchIn(goal)
-    private val screenshotRequest = Regex("""(?i)(?:take|capture|inspect|خد|تاخد|صور)\s+(?:a\s+)?(?:screenshot|screen shot|اسكرين شوت|سكرين شوت|لقطة شاشة)""")
+    private val screenshotRequest = Regex("""(?i)(?:take|capture|inspect|خد|تاخد|صور)\s+(?:a\s+)?(?:screenshot|screen shot|(?:ا|إ)?سكرين(?:\s+شوت)?(?![\p{L}\p{N}_])|لقطة شاشة)""")
+    fun youtubeLaunch(goal: String) = launch.containsMatchIn(goal)
     fun captureRequested(goal: String) = screenshotRequest.containsMatchIn(goal)
     private val alarmRequest = Regex("""(?i)\b(?:set|schedule)\s+(?:(?:an?|the|my)\s+)?alarm\b|(?:ظبط|اضبط|ضبط)\s+(?:ال)?منبه""")
     private val webRequest = Regex("""(?i)(?:\bsearch\s+(?:(?:on|in)\s+)?(?:the\s+)?(?:google|web|internet)\b|(?:ابحث|تبحث|دور)\s+(?:في|على|علي)\s+(?:جوجل|الويب|النت)(?=\s|\p{P}|$))""")
@@ -64,7 +65,8 @@ internal object DeviceWorkflow {
         return buildList {
             if (SpotifyPlayback.requested(goal) != null && ok.none { it.tool == "media_control" && "action=info" in it.target })
                 add("Search for the requested title and artist in Spotify with semantic_ui, then verify playback with media_control info.")
-            if (captureRequested(goal) && ok.none { it.tool == "screenshot_tool" || it.tool == "visual_inspector" })
+            if (captureRequested(goal) && ok.none { it.tool == "screenshot_tool" || it.tool == "visual_inspector" ||
+                    it.tool == "telegram_bot" && "action=upload_screenshot" in it.target.split(' ') })
                 add("Capture the requested screen with a permitted tool, or report the capture blocker.")
             if (notifications.containsMatchIn(goal) && ok.none { it.tool == "read_notifications" && it.target in setOf("", "operation=read") })
                 add("Read the requested notifications and summarize the returned alerts.")
@@ -72,7 +74,7 @@ internal object DeviceWorkflow {
                 add("Use web_search with the requested topic. Read relevant results and report the actual sources.")
             if (needsAlarm(goal) && ok.none { it.tool == "planner_tool" && "action=alarm" in it.target.split(' ') })
                 add("Request the alarm with planner_tool action=alarm and localTime in HH:mm. Report the clock app's actual response.")
-            if (launch.containsMatchIn(goal) && ok.none { it.tool == "app_manager_tool" &&
+            if (youtubeLaunch(goal) && ok.none { it.tool == "app_manager_tool" &&
                     it.target.split(' ').containsAll(listOf("action=launch_app", "packageName=com.google.android.youtube")) })
                 add("Open the requested YouTube app.")
             if (youtubeSearch(goal) && ok.none { it.tool == "social_media_video" &&

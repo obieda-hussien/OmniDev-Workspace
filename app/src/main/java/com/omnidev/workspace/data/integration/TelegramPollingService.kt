@@ -36,6 +36,7 @@ import com.omnidev.workspace.domain.engine.AgentPipeline
 import com.omnidev.workspace.domain.engine.OmniMode
 import com.omnidev.workspace.domain.engine.SwarmOrchestrator
 import com.omnidev.workspace.registry.ModelRegistry
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +132,13 @@ class TelegramPollingService : Service() {
          * in real-time, as if you were inside the app.
          */
         val telegramMessages: StateFlow<List<TelegramChatMessage>> = _telegramMessages.asStateFlow()
+
+        private const val TELEGRAM_AGENT_CONTEXT =
+            "This is a Telegram Agent session. For device actions, use the permitted tools in the current run " +
+                "and report the actual result or blocker. Do not infer missing permissions from earlier replies. " +
+                "For an explicitly requested attachment, use telegram_bot upload_photo, upload_video, or " +
+                "upload_document with file_path. Use upload_screenshot after opening the requested app " +
+                "when the user asks to send a screenshot. Omit chat_id. Claim delivery only after Telegram confirms it."
 
         /** System prompt for CHAT mode on Telegram. */
         private const val TELEGRAM_SYSTEM_PROMPT =
@@ -536,7 +544,7 @@ class TelegramPollingService : Service() {
                     "/business_on text — set a Telegram Business auto-reply\n" +
                     "/business_off — turn off Business auto-reply\n" +
                     "/clear — clear the current conversation context\n\n" +
-                    "Agent and Swarm modes use the folder selected at ${TelegramWorkspace.SETTINGS_PATH}.")
+                    "Agent and Swarm use private app storage by default. A project folder is optional.")
                 return
             }
 
@@ -553,11 +561,6 @@ class TelegramPollingService : Service() {
                     sendReply(token, chatId, messageId, "Agent mode is unavailable in this app edition.")
                     return
                 }
-                if (configuredScope() == null) {
-                    sendReply(token, chatId, messageId,
-                        TelegramWorkspace.missingScope("agent"))
-                    return
-                }
                 chatModes[chatId] = OmniMode.AGENT
                 sessionHistory.remove(chatId)
                 sendReply(token, chatId, messageId,
@@ -570,11 +573,6 @@ class TelegramPollingService : Service() {
             "mode_swarm" -> {
                 if (!BuildConfig.ALLOW_TEAM) {
                     sendReply(token, chatId, messageId, "Swarm mode is unavailable in this app edition.")
-                    return
-                }
-                if (configuredScope() == null) {
-                    sendReply(token, chatId, messageId,
-                        TelegramWorkspace.missingScope("swarm"))
                     return
                 }
                 chatModes[chatId] = OmniMode.SWARM
@@ -648,7 +646,7 @@ class TelegramPollingService : Service() {
 
         if (currentMode == OmniMode.CHAT && TelegramConversationPolicy.needsDeviceEvidence(text)) {
             sendReply(token, chatId, messageId,
-                "Chat mode cannot inspect this phone. Configure a workspace in OmniDev, then use /mode agent.")
+                "Chat mode cannot inspect this phone. Use /mode agent to check the available device tools.")
             return
         }
 
@@ -757,8 +755,16 @@ class TelegramPollingService : Service() {
 
     // ── Agent mode (ReAct loop with tools) ────────────────────────────────
 
-    private suspend fun configuredScope(): String? = settingsRepository.observeTargetContext().first()
-        ?.takeIf { it.isNotBlank() && it != "/" }
+    private suspend fun configuredScope(): String {
+        settingsRepository.observeTargetContext().first()
+            ?.takeIf { it.isNotBlank() && it != "/" }
+            ?.let { return it }
+        val directory = File(cacheDir, "telegram-workspace")
+        check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) {
+            "Could not create Telegram's private workspace."
+        }
+        return directory.canonicalPath
+    }
 
     /**
      * Runs [block] while periodically refreshing the Telegram typing indicator.
@@ -785,31 +791,40 @@ class TelegramPollingService : Service() {
         text: String
     ): String {
         return try {
-            val scope = configuredScope() ?: return TelegramWorkspace.missingScope("agent")
+            val scope = configuredScope()
             val modelId = settingsRepository.observeModelIdForRole(ModelRole.AGENT).first()
             val persona = settingsRepository.observeUserPromptContext().first()
             val history = sessionHistory.getOrPut(chatId) { mutableListOf() }
 
             val replyBuilder = StringBuilder()
-            val result = withTypingIndicator(token, chatId) {
-                withTimeoutOrNull(AGENT_TIMEOUT_MS) {
-                    agentPipeline.execute(
-                        userMessage = text,
-                        conversationHistory = history.toList(),
-                        modelId = modelId,
-                        scopePath = scope,
-                        userContext = if (!persona.isNullOrBlank()) persona else null
-                    ).collect { event ->
-                        when (event) {
-                            is AgentEvent.FinalAnswer -> {
-                                replyBuilder.clear()
-                                replyBuilder.append(event.content)
+            val upload = TelegramMediaUpload(token, chatId) {
+                settingsRepository.observeTelegramBotToken().first() == token &&
+                    ownerLinkStore.isAuthorized(token, chatId, chatId, "private")
+            }
+            val result = withContext(upload) {
+                withTypingIndicator(token, chatId) {
+                    withTimeoutOrNull(AGENT_TIMEOUT_MS) {
+                        agentPipeline.execute(
+                            userMessage = text,
+                            conversationHistory = history.toList(),
+                            modelId = modelId,
+                            scopePath = scope,
+                            userContext = listOfNotNull(persona?.takeIf { it.isNotBlank() }, TELEGRAM_AGENT_CONTEXT)
+                                .joinToString("\n"),
+                            disabledToolNames = setOf("learned_routine"),
+                            preferredToolNames = setOf("telegram_bot")
+                        ).collect { event ->
+                            when (event) {
+                                is AgentEvent.FinalAnswer -> {
+                                    replyBuilder.clear()
+                                    replyBuilder.append(event.content)
+                                }
+                                is AgentEvent.Error -> replyBuilder.append("\n⚠️ ${event.message}")
+                                else -> Unit
                             }
-                            is AgentEvent.Error -> replyBuilder.append("\n⚠️ ${event.message}")
-                            else -> Unit
                         }
+                        true
                     }
-                    true
                 }
             }
 
@@ -839,7 +854,7 @@ class TelegramPollingService : Service() {
 
     private suspend fun handleSwarmMode(token: String, chatId: Long, text: String): String {
         return try {
-            val scope = configuredScope() ?: return TelegramWorkspace.missingScope("swarm")
+            val scope = configuredScope()
             val orchestratorModelId = settingsRepository
                 .observeModelIdForRole(ModelRole.SWARM_ORCHESTRATOR).first()
             val workerModelId = settingsRepository

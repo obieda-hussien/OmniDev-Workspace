@@ -680,6 +680,25 @@ class CompositeToolManager(
 
             // ── Telegram bot tool ──
             "telegram_bot" -> {
+                val action = arguments["action"]?.trim()?.lowercase()
+                if (action in setOf("upload_photo", "upload_video", "upload_document", "upload_screenshot")) {
+                    val upload = kotlinx.coroutines.currentCoroutineContext()[com.omnidev.workspace.data.integration.TelegramMediaUpload]
+                        ?: return ToolExecutionResult("Local upload requires a paired Telegram Agent session.", true)
+                    if (arguments.containsKey("chat_id")) {
+                        return ToolExecutionResult("Local uploads go to the paired chat. Omit chat_id.", true)
+                    }
+                    if (action == "upload_screenshot") {
+                        val capture = executeTool("visual_inspector", emptyMap(), scopePath)
+                        if (capture.isError) return capture
+                        val jpeg = capture.output.lineSequence()
+                            .firstOrNull { it.startsWith("data:image/jpeg;base64,") }
+                            ?.substringAfter(',')
+                            ?.let { runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull() }
+                            ?: return ToolExecutionResult("No screenshot image was returned.", true)
+                        return upload.screenshot(jpeg, arguments["caption"])
+                    }
+                    return upload.file(scopePath, arguments)
+                }
                 val botToken = settingsRepository?.observeTelegramBotToken()?.first()
                 TelegramBotTool.execute(botToken = botToken, args = arguments)
             }
