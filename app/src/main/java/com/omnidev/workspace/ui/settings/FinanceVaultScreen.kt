@@ -1,9 +1,6 @@
 package com.omnidev.workspace.ui.settings
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -11,7 +8,6 @@ import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDEN
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
-import android.os.PersistableBundle
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
@@ -55,6 +51,10 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.omnidev.workspace.data.admin.CredentialInputGate
+import com.omnidev.workspace.data.accessibility.AccessibilityStateManager
+import com.omnidev.workspace.data.accessibility.SemanticUITool
+import com.omnidev.workspace.data.assistant.AssistantRuntime
 import com.omnidev.workspace.data.vault.FinanceCardDetails
 import com.omnidev.workspace.data.vault.FinanceVaultField
 import com.omnidev.workspace.data.vault.FinanceVaultFields
@@ -75,10 +75,18 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var unlocked by remember(activity) { mutableStateOf(false) }
+    var protectedInput by remember(activity) { mutableStateOf(false) }
     var request by remember(activity) { mutableStateOf<CancellationSignal?>(null) }
     var feedback by remember(activity) { mutableStateOf("") }
 
     DisposableEffect(activity, lifecycle) {
+        val ownsGate = CredentialInputGate.acquire()
+        protectedInput = ownsGate
+        if (ownsGate) {
+            AccessibilityStateManager.updateRootNode(null)
+            SemanticUITool.clearSnapshot()
+            AssistantRuntime.get(context).clearScreen()
+        }
         val window = activity?.window
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
@@ -92,11 +100,17 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
             request?.cancel()
             request = null
             if (!alreadySecure) window?.clearFlags(flag)
+            if (ownsGate) {
+                AccessibilityStateManager.updateRootNode(null)
+                SemanticUITool.clearSnapshot()
+                AssistantRuntime.get(context).clearScreen()
+                CredentialInputGate.release()
+            }
         }
     }
 
     BackHandler(onBack = onBack)
-    if (unlocked) {
+    if (unlocked && protectedInput) {
         FinanceVaultRecords(onBack)
         return
     }
@@ -107,7 +121,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Build.VERSION.SDK_INT >= 30 && activity != null) {
                 Text("Unlock with a supported biometric or your device screen lock.")
-                Button(enabled = request == null, onClick = {
+                Button(enabled = request == null && protectedInput, onClick = {
                     val signal = CancellationSignal()
                     request = signal
                     feedback = ""
@@ -115,7 +129,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         authenticateFinanceVault(activity, signal) { authorized, message ->
                             if (request === signal) {
                                 request = null
-                                unlocked = authorized && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                unlocked = authorized && protectedInput && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                 feedback = if (authorized && !unlocked) "Unlock again while the app is open." else message
                             }
                         }
@@ -127,6 +141,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
                         feedback = "Device authentication is unavailable."
                     }
                 }) { Text("Unlock") }
+                if (!protectedInput) Text("Another protected input session is active. Close and reopen personal records.")
                 if (feedback.isNotBlank()) Text(feedback)
             } else {
                 Text("Personal records require Android 11 or later.")
@@ -227,9 +242,11 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                         visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
                         modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(holder, { if (it.length <= 100) holder = it }, label = { Text("Cardholder name") },
-                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(expiry, { if (it.length <= 5) expiry = it }, label = { Text("Expiry (MM/YY)") },
-                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(verificationCode, { if (it.length <= 4 && it.all { ch -> ch in '0'..'9' }) verificationCode = it },
                         label = { Text("Security code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
@@ -249,7 +266,9 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                             entries = entries.toMutableList().apply {
                                 set(index, name to text.take(FinanceVaultFields.MAX_VALUE))
                             }
-                        }, label = { Text(if (custom) "Value" else name) }, singleLine = true, enabled = !busy,
+                        }, label = { Text(if (custom) "Value" else name) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
                             modifier = Modifier.fillMaxWidth())
                     }
                     if (custom && entries.size < FinanceVaultFields.MAX_FIELDS) {
@@ -318,7 +337,6 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
                                 Text(field.name)
                                 Text(field.value, Modifier.clearAndSetSemantics {})
                             }
-                            TextButton(onClick = { copySensitiveField(context, field) }) { Text("Copy") }
                         }
                     }
                 }
@@ -349,11 +367,3 @@ private fun normalizeField(kind: FinanceVaultRecord.Kind, label: String, value: 
     if (kind == FinanceVaultRecord.Kind.BANK_ACCOUNT && label in setOf("Account number", "IBAN", "SWIFT / BIC"))
         value.filterNot(Char::isWhitespace).uppercase(java.util.Locale.ROOT) else value.trim()
 
-private fun copySensitiveField(context: Context, field: FinanceVaultField) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    val clip = ClipData.newPlainText("OmniVault", field.value)
-    if (Build.VERSION.SDK_INT >= 33) {
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    }
-    clipboard.setPrimaryClip(clip)
-}
