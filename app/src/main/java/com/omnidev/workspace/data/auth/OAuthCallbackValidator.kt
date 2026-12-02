@@ -1,5 +1,7 @@
 package com.omnidev.workspace.data.auth
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
 import java.io.ByteArrayOutputStream
@@ -32,7 +34,9 @@ internal object OAuthCallbackValidator {
             }
             if (!pending.compareAndSet(credentials, InFlight)) return null
             return try {
+                currentCoroutineContext().ensureActive()
                 val result = exchange(credentials.code, credentials.verifier)
+                currentCoroutineContext().ensureActive()
                 result.takeIf { pending.compareAndSet(InFlight, null) }
             } finally {
                 pending.compareAndSet(InFlight, null)

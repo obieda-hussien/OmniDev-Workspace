@@ -3,6 +3,9 @@ package com.omnidev.workspace.data.auth
 import java.net.URI
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -85,6 +88,22 @@ class OAuthCallbackSessionTest {
                 })
             }
         }
+    }
+
+    @Test
+    fun cancelledCoroutineCannotPublishAResponseFromAProviderThatReturnsAnyway() = runTest {
+        val callback = callbackFor(session.begin("client", 1000L))
+        val accepted = requireNotNull(session.accept(callback, 1001L))
+        var delivered: String? = null
+        val caller = launch {
+            delivered = accepted.exchangeOnce(1002L) { _, _ ->
+                currentCoroutineContext().cancel()
+                "fixture-response"
+            }
+        }
+        caller.join()
+        assertNull(delivered)
+        assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Second exchange must not start") })
     }
 
     private fun callbackFor(url: String): String {
