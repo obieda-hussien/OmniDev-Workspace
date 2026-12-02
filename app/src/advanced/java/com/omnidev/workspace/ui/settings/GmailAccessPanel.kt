@@ -26,9 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.common.api.ApiException
 import com.omnidev.workspace.data.auth.GmailAccess
+import com.omnidev.workspace.data.auth.GmailConsentOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -65,13 +69,22 @@ internal fun GmailAccessPanel() {
         working = true
         scope.launch {
             try {
-                if (response.resultCode != android.app.Activity.RESULT_OK || response.data == null) {
-                    status = "Google consent was cancelled."
+                val data = response.data
+                val resultOk = response.resultCode == android.app.Activity.RESULT_OK
+                val launchFailed = data?.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true
+                if (launchFailed || data == null) {
+                    status = checkNotNull(GmailConsentOutcome.issue(resultOk, data != null, launchFailed))
                 } else {
-                    finish(selection, access.authorization.getAuthorizationResultFromIntent(requireNotNull(response.data)))
+                    // A non-OK activity result can still contain a Google error status. Decode it
+                    // for diagnosis only; never register an account unless Android reports OK.
+                    val result = access.authorization.getAuthorizationResultFromIntent(data)
+                    val issue = GmailConsentOutcome.issue(resultOk, hasData = true)
+                    if (issue != null) status = issue else finish(selection, result)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: ApiException) {
+                status = GmailConsentOutcome.googleError(error.statusCode)
             } catch (_: Exception) {
                 status = "Google did not confirm the selected account and permissions."
             } finally {
@@ -103,14 +116,19 @@ internal fun GmailAccessPanel() {
                         consent.launch(IntentSenderRequest.Builder(resolution).build())
                     } else {
                         finish(selection, result)
-                        working = false
                     }
                 } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    currentCoroutineContext().ensureActive()
+                    pending = null
+                    status = GmailConsentOutcome.googleError(16)
+                } catch (error: ApiException) {
+                    pending = null
+                    status = GmailConsentOutcome.googleError(error.statusCode)
                 } catch (_: Exception) {
                     pending = null
-                    working = false
                     status = "Google authorization failed. Check Play services and this build's OAuth registration."
+                } finally {
+                    working = false
                 }
             }
         }) { Text("Authorize with Google") }
