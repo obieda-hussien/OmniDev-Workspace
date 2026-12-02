@@ -182,15 +182,20 @@ class HeadlessBrowserManager(context: Context) {
     }
 
     private suspend fun ensureWebView(session: BrowserSession) = withContext(Dispatchers.Main) {
+        session.lastActivity = System.currentTimeMillis()
         if (session.webView != null) return@withContext
         // Suspend inactive renderers without closing their tabs or losing their in-process history.
-        val live = sessions.values.filter { it.webView != null && it.id != activeSessionId && !it.isPageLoading && it.pendingJs.isEmpty() }
-        if (sessions.values.count { it.webView != null } >= 3) {
-            live.minByOrNull { it.lastActivity }?.let { old ->
-                old.memoryState = Bundle().also { old.webView?.saveState(it) }
-                (old.webView?.parent as? android.view.ViewGroup)?.removeView(old.webView)
-                old.webView?.destroy()
+        val live = sessions.values.filter { it.webView != null }
+        if (live.size >= BrowserRendererBudget.MAX_LIVE) {
+            val victim = BrowserRendererBudget.evictionCandidate(live.map { old ->
+                BrowserRendererBudget.Candidate(old.id, old.lastActivity, old.id == activeSessionId,
+                    old.webView?.parent != null, old.isPageLoading, old.pendingJs.isNotEmpty())
+            })
+            victim?.let { sessions[it] }?.let { old ->
+                val view = old.webView ?: return@let
+                old.memoryState = Bundle().also { view.saveState(it) }
                 old.webView = null
+                view.destroy()
             }
         }
         val wv = buildWebView(bestContext(), session.isIncognito, session.profileName)
@@ -459,7 +464,7 @@ class HeadlessBrowserManager(context: Context) {
         val id: String,
         val label: String,
         var webView: WebView?,
-        var currentUrl: String = "",
+        @Volatile var currentUrl: String = "",
         var title: String = "",
         val history: ArrayDeque<String> = ArrayDeque(),
         var cookieManager: CookieManager = CookieManager.getInstance(),
@@ -467,7 +472,8 @@ class HeadlessBrowserManager(context: Context) {
         var privateStorage: WebStorage? = null,
         val pendingJs: ConcurrentHashMap<String, CompletableDeferred<String>> = ConcurrentHashMap(),
         val createdAt: Long = System.currentTimeMillis(),
-        var lastActivity: Long = System.currentTimeMillis(),
+        @Volatile var lastActivity: Long = System.currentTimeMillis(),
+        val adExceptions: MutableSet<String> = ConcurrentHashMap.newKeySet(),
         var pageLoadCount: AtomicInteger = AtomicInteger(0),
         var userAgent: String? = null,
         // ── Readiness tracking ────────────────────────────────────────────
@@ -500,7 +506,9 @@ class HeadlessBrowserManager(context: Context) {
         val isActive: Boolean,
         val isLoading: Boolean,
         val pageLoadCount: Int,
-        val isIncognito: Boolean = false
+        val isIncognito: Boolean = false,
+        val adBlockingEnabled: Boolean = true,
+        val rendererAvailable: Boolean = true
     )
 
     // ─── Public accessors for BrowserViewerScreen ────────────────────────────
@@ -513,6 +521,22 @@ class HeadlessBrowserManager(context: Context) {
 
     /** Returns the current active session ID. */
     fun getActiveSessionId(): String? = activeSessionId
+
+    /** Local viewer control only; never a model-issued permission to weaken site security. */
+    fun setSiteAdBlocking(visibleSessionId: String, visibleUrl: String, enabled: Boolean): Boolean {
+        val session = activeSessionId?.let { sessions[it] } ?: return false
+        val view = session.webView ?: return false
+        if (session.id != visibleSessionId || !view.isAttachedToWindow || session.isPageLoading ||
+            view.url != visibleUrl) return false
+        val host = BrowserNetworkIsolation.siteHost(visibleUrl) ?: return false
+        if (enabled) session.adExceptions.remove(host)
+        else {
+            if (session.adExceptions.size >= 64 && host !in session.adExceptions) return false
+            session.adExceptions.add(host)
+        }
+        emitSessionsUpdate()
+        return true
+    }
 
     /**
      * Recreates the WebViews for all open sessions using the Activity context
@@ -552,7 +576,9 @@ class HeadlessBrowserManager(context: Context) {
                     isActive     = s.id == activeSessionId,
                     isLoading    = s.isPageLoading,
                     pageLoadCount = s.pageLoadCount.get(),
-                    isIncognito  = s.isIncognito
+                    isIncognito  = s.isIncognito,
+                    adBlockingEnabled = BrowserNetworkIsolation.siteHost(s.currentUrl) !in s.adExceptions,
+                    rendererAvailable = s.webView != null
                 )
             }
     }
@@ -1239,7 +1265,11 @@ ACTIONS:
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
             view ?: return false
-            if (view !== session.webView) return true
+            if (view !== session.webView) {
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                view.destroy()
+                return true
+            }
             session.webView = null
             session.memoryState = null
             session.isPageLoading = false
@@ -1257,7 +1287,8 @@ ACTIONS:
 
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val reqUrl = request?.url?.toString() ?: return null
-            val blocked = BrowserNetworkIsolation.isBlocked(request.url.host, blockedDomains)
+            val blocked = !request.isForMainFrame &&
+                BrowserNetworkIsolation.shouldBlock(request.url.host, session.currentUrl, blockedDomains, session.adExceptions)
             if (!session.isIncognito) synchronized(networkLogLock) {
                 if (networkLog.size >= MAX_NETWORK_LOG) networkLog.removeFirst()
                 networkLog.addLast(NetworkLogEntry(
