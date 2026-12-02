@@ -19,7 +19,9 @@ import com.omnidev.workspace.data.tools.monitoring.ToolMonitoringSystem
 import com.omnidev.workspace.data.tools.prediction.PredictiveAnalyticsEngine
 import com.omnidev.workspace.data.tools.security.AdvancedSecurityAnalyzer
 import com.omnidev.workspace.data.tools.security.AndroidSecurityResearchTool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.net.URI
 import java.util.Date
@@ -1177,30 +1179,30 @@ class CompositeToolManager(
             }
 
             // ── Input Method (IME) tool (Updated with switch_back) ──
-            "ime_tool" -> {
-                val action = arguments["action"] ?: return missingArg("action")
+            "ime_tool" -> withContext(Dispatchers.Main.immediate) {
+                val action = arguments["action"] ?: return@withContext missingArg("action")
                 when (action.lowercase()) {
                     "commit_text" -> {
                         val text = arguments["text"]
-                            ?: return ToolExecutionResult("Missing 'text' argument for commit_text.", isError = true)
+                            ?: return@withContext ToolExecutionResult("Missing 'text' argument for commit_text.", isError = true)
                         val success = OmniInputMethodService.commitText(text)
                         if (success) ToolExecutionResult("✅ Committed ${text.length} chars to input field.")
-                        else ToolExecutionResult("OmniDev IME is not active. User must enable and switch to it in Settings → Languages & Input.", isError = true)
+                        else ToolExecutionResult("IME could not write to this field. Complete protected fields directly in the app.", isError = true)
                     }
                     "delete" -> {
                         val len = arguments["length"]?.toIntOrNull() ?: 1
                         val success = OmniInputMethodService.deleteSurrounding(len)
                         if (success) ToolExecutionResult("✅ Deleted $len char(s).")
-                        else ToolExecutionResult("OmniDev IME is not active.", isError = true)
+                        else ToolExecutionResult("IME could not edit this field. Complete protected fields directly in the app.", isError = true)
                     }
                     "get_selected" -> {
                         val text = OmniInputMethodService.getSelectedText()
-                        ToolExecutionResult(text ?: "(no text selected or IME not active)")
+                        ToolExecutionResult(text ?: "(no selected text available to the IME tool)")
                     }
                     "get_before_cursor" -> {
                         val len = arguments["length"]?.toIntOrNull() ?: 100
                         val text = OmniInputMethodService.getTextBeforeCursor(len)
-                        ToolExecutionResult(text ?: "(no text or IME not active)")
+                        ToolExecutionResult(text ?: "(no text available to the IME tool)")
                     }
                     "switch_back" -> {
                         val success = OmniInputMethodService.switchToPreviousKeyboard()
