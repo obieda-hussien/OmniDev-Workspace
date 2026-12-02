@@ -10,7 +10,7 @@ package com.omnidev.workspace.domain.engine
 object SensitiveObservationRedactor {
 
     private val jsonSecret = Regex(
-        """(?i)("(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|password|passwd|otp|pin|authorization)"\s*:\s*)"(?:\\.|[^"\\])*""""
+        """(?i)("(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|password|passwd|otp|pin|authorization)"\s*:\s*)"(?:\\.|[^"\\])*\x22"""
     )
 
     private val keyedSecret = Regex(
