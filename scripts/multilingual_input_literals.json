@@ -89,7 +89,7 @@
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/DeviceWorkflow.kt": {
     "purpose": "Multilingual input matching for ordered device requests.",
-    "sha256": "b2db679c8425a3594d567ee98e85b9d970239e7209c6cdb8f33e53eddaa26600"
+    "sha256": "6118490f8e7bdad6d68e9b7032ab3b0cb8ea3963dcbc67b8815457fb09678a12"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/ExecutionEnvironmentContext.kt": {
     "sha256": "618eb4b6255bf9f76325aa5a758a4159963dece10c460971e2ee7f50f8c1d723",
