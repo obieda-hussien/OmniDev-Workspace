@@ -31,9 +31,9 @@ internal object BrowserAlerts {
 
     @Synchronized
     fun navigationResult(context: Context, privateTab: Boolean, failed: Boolean) {
-        if (privateTab || !enabled(context) || !available(context)) return
+        if (privateTab) return
         val now = SystemClock.elapsedRealtime()
-        if (lastPostedAt >= 0 && now - lastPostedAt < 10_000L) return
+        if (!BrowserAlertPolicy.shouldPost(privateTab, enabled(context), available(context), now, lastPostedAt)) return
         runCatching {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             val builder = if (Build.VERSION.SDK_INT >= 26) {
@@ -55,4 +55,10 @@ internal object BrowserAlerts {
             lastPostedAt = now
         }
     }
+}
+
+internal object BrowserAlertPolicy {
+    fun shouldPost(privateTab: Boolean, optedIn: Boolean, permitted: Boolean, now: Long, lastPosted: Long): Boolean =
+        !privateTab && optedIn && permitted && now >= 0 &&
+            (lastPosted < 0 || (now >= lastPosted && now - lastPosted >= 10_000L))
 }
