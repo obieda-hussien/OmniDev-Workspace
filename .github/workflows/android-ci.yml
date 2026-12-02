@@ -76,6 +76,9 @@ jobs:
       - name: Self-test Admin R8 reflective entrypoint verification
         run: python3 .github/scripts/test-verify-admin-r8-reflection.py
 
+      - name: Self-test public APK contents audit
+        run: python3 scripts/test_release_apk_contents.py
+
       - name: Self-test voice native APK verification
         run: python3 .github/scripts/test-verify-voice-native-apk.py
 
@@ -382,6 +385,15 @@ jobs:
       - name: Verify JNA and Vosk survive release shrinking
         run: |
           python3 .github/scripts/verify-voice-native-apk.py \
+            app/build/outputs/apk/lite/release/*.apk \
+            app/build/outputs/apk/norm/release/*.apk \
+            app/build/outputs/apk/pro/release/*.apk \
+            app/build/outputs/apk/oem/release/*.apk
+
+      - name: Report public APK contents and sensitive filenames
+        continue-on-error: true
+        run: |
+          python3 scripts/audit_release_apk.py \
             app/build/outputs/apk/lite/release/*.apk \
             app/build/outputs/apk/norm/release/*.apk \
             app/build/outputs/apk/pro/release/*.apk \
