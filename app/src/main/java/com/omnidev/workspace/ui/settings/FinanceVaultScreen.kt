@@ -8,6 +8,7 @@ import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDEN
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +62,8 @@ import com.omnidev.workspace.data.vault.FinanceVaultField
 import com.omnidev.workspace.data.vault.FinanceVaultFields
 import com.omnidev.workspace.data.vault.FinanceVaultRecord
 import com.omnidev.workspace.data.vault.OmniVault
+import com.omnidev.workspace.data.vault.VaultCardRequests
+import com.omnidev.workspace.data.vault.VaultCardSelector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -193,6 +197,7 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<FinanceVaultRecord?>(null) }
+    val pendingRequest by VaultCardRequests.queue.pending.collectAsState()
 
     suspend fun refresh(change: () -> Unit = {}) {
         busy = true
@@ -218,6 +223,46 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            pendingRequest?.let { request ->
+                item {
+                    val selector = request.selector
+                    Text("Requested card field: ${selector.issuer} · •••• ${selector.lastFour}")
+                    Text("Review only ${selector.field.label}. No value is sent to the agent.")
+                    val matching = selector.match(records)
+                    TextButton(enabled = !busy && matching != null, onClick = {
+                        val approved = VaultCardRequests.queue.consumeFromLocalUi(request, SystemClock.elapsedRealtime())
+                        if (approved == null || matching == null) {
+                            message = "This request expired or could not be matched. Request it again."
+                        } else {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    revealedFields = withContext(Dispatchers.IO) {
+                                        val selected = approved.match(vault.listFinanceRecords())
+                                            ?: error("Card reference no longer unique")
+                                        val cardDetails = vault.readFinanceCard(selected.id)
+                                        val value = when (approved.field) {
+                                            VaultCardSelector.Field.NUMBER -> cardDetails.number
+                                            VaultCardSelector.Field.HOLDER -> cardDetails.holder
+                                            VaultCardSelector.Field.EXPIRY -> cardDetails.expiry
+                                            VaultCardSelector.Field.CVV -> cardDetails.verificationCode
+                                        }
+                                        listOf(FinanceVaultField(approved.field.label, value))
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    message = "Could not securely open the requested field."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }) { Text("Review selected field") }
+                    if (!busy && matching == null) Text("No unique matching full card. Review your records manually.")
+                    TextButton(onClick = { VaultCardRequests.queue.cancelFromLocalUi(request) }) { Text("Dismiss request") }
+                }
+            }
             item {
                 FinanceVaultRecord.Kind.entries.chunked(2).forEach { options ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
