@@ -533,6 +533,17 @@ internal object BrowserRuntimeOptimizer {
         return null
     }
 
+    /** A full installed browser owns its own Web Push subscriptions and storage. */
+    internal fun openForWebPush(context: Context, url: String): Boolean {
+        if (com.omnidev.workspace.data.vault.VaultAccessPolicy.canonicalOrigin(url) == null) return false
+        return runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }.isSuccess
+    }
+
     internal fun openInSecureBrowser(context: Context, url: String): Boolean {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return false
