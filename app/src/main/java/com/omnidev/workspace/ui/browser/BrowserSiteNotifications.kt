@@ -41,14 +41,13 @@ internal object BrowserSiteNotifications {
         val consent = Consent(origin)
         return runCatching {
             WebViewCompat.addWebMessageListener(view, BRIDGE, setOf(origin)) { source, message, sourceOrigin, isMainFrame, _ ->
-                if (consents[source] !== consent || !isMainFrame || !source.isAttachedToWindow ||
-                    !source.isShown || !source.hasWindowFocus() ||
-                    com.omnidev.workspace.data.admin.CredentialInputGate.entering ||
-                    VaultAccessPolicy.canonicalOrigin(source.url.orEmpty()) != origin ||
-                    VaultAccessPolicy.canonicalOrigin(sourceOrigin.toString()) != origin ||
-                    runCatching { message.data }.getOrNull() != "notify") return@addWebMessageListener
                 val now = SystemClock.elapsedRealtime()
-                if (consent.lastPosted >= 0 && now - consent.lastPosted < 60_000) return@addWebMessageListener
+                if (consents[source] !== consent || !BrowserSiteNotificationPolicy.allowed(
+                        origin, source.url.orEmpty(), sourceOrigin.toString(),
+                        isMainFrame, source.isAttachedToWindow && source.isShown && source.hasWindowFocus(),
+                        com.omnidev.workspace.data.admin.CredentialInputGate.entering,
+                        runCatching { message.data }.getOrNull(), now, consent.lastPosted
+                    )) return@addWebMessageListener
                 if (post(source.context.applicationContext)) consent.lastPosted = now
             }
             consents[view] = consent
@@ -77,4 +76,14 @@ internal object BrowserSiteNotifications {
             true
         }.getOrElse { false }
     }
+}
+
+internal object BrowserSiteNotificationPolicy {
+    fun allowed(origin: String, currentUrl: String, sourceOrigin: String, mainFrame: Boolean,
+                visible: Boolean, sensitive: Boolean, message: String?, now: Long, lastPosted: Long): Boolean =
+        mainFrame && visible && !sensitive && message == "notify" &&
+            VaultAccessPolicy.canonicalOrigin(origin) == origin &&
+            VaultAccessPolicy.canonicalOrigin(currentUrl) == origin &&
+            VaultAccessPolicy.canonicalOrigin(sourceOrigin) == origin &&
+            now >= 0 && (lastPosted < 0 || (now >= lastPosted && now - lastPosted >= 60_000))
 }
