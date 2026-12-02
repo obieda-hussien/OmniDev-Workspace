@@ -674,6 +674,11 @@ When improving: keep every other sentence, the structure, the language and the l
                 ?.takeIf { streamingCompletionProvider == null }
                 ?.let { send(AgentEvent.ThinkingBlock(it)) }
 
+            if (response.toolCalls.any { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) {
+                val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
+                response = response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
+            }
+
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
             if (modelStep.rejected) {
