@@ -35,7 +35,7 @@ class ModelActionProgressBudgetTest {
         })
         val request = com.omnidev.workspace.data.model.CompletionRequest("selected-model", emptyList())
         assertEquals("selected-model", budget.pinRecoveryRequest(request).modelId)
-        assertTrue(budget.failureMessage("Verify Git is available").contains("محتاج منك"))
+        assertTrue(budget.failureMessage("Verify Git is available").contains("I need you"))
         assertTrue(budget.failureMessage("Verify Git is available").contains("Verify Git is available"))
     }
 
