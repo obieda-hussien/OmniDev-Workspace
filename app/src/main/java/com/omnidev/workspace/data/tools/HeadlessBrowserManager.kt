@@ -189,12 +189,13 @@ class HeadlessBrowserManager(context: Context) {
         if (live.size >= BrowserRendererBudget.MAX_LIVE) {
             val victim = BrowserRendererBudget.evictionCandidate(live.map { old ->
                 BrowserRendererBudget.Candidate(old.id, old.lastActivity, old.id == activeSessionId,
-                    old.webView?.parent != null, old.isPageLoading, old.pendingJs.isNotEmpty())
+                    old.webView?.isAttachedToWindow == true, old.isPageLoading, old.pendingJs.isNotEmpty() || old.navigationInFlight.get())
             })
             victim?.let { sessions[it] }?.let { old ->
                 val view = old.webView ?: return@let
                 old.memoryState = Bundle().also { view.saveState(it) }
                 old.webView = null
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
                 view.destroy()
             }
         }
@@ -463,7 +464,7 @@ class HeadlessBrowserManager(context: Context) {
     data class BrowserSession(
         val id: String,
         val label: String,
-        var webView: WebView?,
+        @Volatile var webView: WebView?,
         @Volatile var currentUrl: String = "",
         var title: String = "",
         val history: ArrayDeque<String> = ArrayDeque(),
@@ -482,7 +483,8 @@ class HeadlessBrowserManager(context: Context) {
         var inFlightRequests: AtomicInteger = AtomicInteger(0),
         var lastRequestTimeMs: AtomicLong = AtomicLong(0L),
         val isIncognito: Boolean = false,
-        val profileName: String? = null
+        val profileName: String? = null,
+        val navigationInFlight: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
     )
 
     data class NetworkLogEntry(
@@ -837,8 +839,10 @@ ACTIONS:
      */
     private suspend fun waitForPageReadiness(
         session: BrowserSession,
-        maxWaitMs: Long = READINESS_MAX_WAIT_MS
+        maxWaitMs: Long = READINESS_MAX_WAIT_MS,
+        expectedView: WebView? = session.webView
     ): PageReadinessSignal {
+        check(expectedView != null && session.webView === expectedView) { "Browser renderer unavailable." }
         val startMs = System.currentTimeMillis()
         val deadline = startMs + maxWaitMs
 
@@ -848,14 +852,17 @@ ACTIONS:
                 session.webView?.evaluateJavascript(JS_INSTALL_MUTATION_OBSERVER, null)
                 session.webView?.evaluateJavascript(JS_INSTALL_NETWORK_TRACKER, null)
             }
-        } catch (_: Exception) {}
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {}
 
         delay(200) // Give trackers a moment to install
 
         var bestSignal = PageReadinessSignal()
 
         while (System.currentTimeMillis() < deadline) {
+            check(session.webView === expectedView) { "Browser renderer stopped during readiness checks." }
             val signal = probePageReadiness(session)
+            check(session.webView === expectedView) { "Browser renderer stopped during readiness checks." }
             bestSignal = signal
 
             if (signal.readyScore >= sessionMinReadinessScore) {
@@ -871,6 +878,7 @@ ACTIONS:
             delay(pollMs.coerceAtMost(deadline - System.currentTimeMillis()))
         }
 
+        check(session.webView === expectedView) { "Browser renderer stopped during readiness checks." }
         return bestSignal.copy(waitedMs = System.currentTimeMillis() - startMs)
     }
 
@@ -1146,6 +1154,15 @@ ACTIONS:
             return ToolExecutionResult("Invalid URL — must start with http:// or https://", isError = true)
         }
         val session = resolveSession(sessionId) ?: return noSession()
+        if (!session.navigationInFlight.compareAndSet(false, true)) {
+            return ToolExecutionResult("A navigation is already in progress for this tab.", isError = true,
+                classification = "BROWSER_NAVIGATION_BUSY", retryable = true)
+        }
+        val originalView = session.webView
+        if (originalView == null) {
+            session.navigationInFlight.set(false)
+            return noSession()
+        }
 
         return try {
             withTimeoutOrNull(NAVIGATE_TIMEOUT_MS) {
@@ -1153,27 +1170,33 @@ ACTIONS:
                 val deferred = CompletableDeferred<NavigationLoad>()
 
                 withContext(Dispatchers.Main) {
-                    session.webView?.webViewClient = buildSmartWebViewClient(session, deferred)
-                    session.webView?.loadUrl(normalizedUrl)
+                    check(session.webView === originalView) { "Browser renderer changed before navigation." }
+                    originalView.webViewClient = buildSmartWebViewClient(session, deferred)
+                    originalView.loadUrl(normalizedUrl)
                 }
 
                 val loaded = deferred.await()
 
                 // ── Smart Readiness Wait ────────────────────────────────────
-                val readiness = waitForPageReadiness(session)
-                session.lastReadiness = readiness
-                session.isPageLoading = false
+                val readiness = waitForPageReadiness(session, expectedView = originalView)
 
+                // Commit only on the original live renderer, in the same main-thread turn
+                // as the identity check. Never erase retained metadata after renderer death.
                 val (currentUrl, currentTitle) = withContext(Dispatchers.Main) {
-                    val view = session.webView
-                    normalizeLeadingSlashHttpUrl(view?.url.orEmpty()) to view?.title.orEmpty()
+                    check(session.webView === originalView) { "Browser renderer stopped during navigation." }
+                    val actualUrl = normalizeLeadingSlashHttpUrl(originalView.url.orEmpty())
+                    check(actualUrl.isNotBlank()) { "Browser returned no current page." }
+                    val actualTitle = originalView.title.orEmpty()
+                    session.lastReadiness = readiness
+                    session.isPageLoading = false
+                    session.currentUrl = actualUrl
+                    session.title = actualTitle
+                    session.history.addLast(loaded.url)
+                    session.lastActivity = System.currentTimeMillis()
+                    session.pageLoadCount.incrementAndGet()
+                    emitSessionsUpdate()
+                    actualUrl to actualTitle
                 }
-                session.currentUrl = currentUrl
-                session.title = currentTitle
-                session.history.addLast(loaded.url)
-                session.lastActivity = System.currentTimeMillis()
-                session.pageLoadCount.incrementAndGet()
-                emitSessionsUpdate()
 
                 val readinessNote = if (readiness.isFullyReady) {
                     "Page fully ready ✅ (${readiness.describe()})"
@@ -1197,8 +1220,12 @@ ACTIONS:
                     retryable = problem?.classification == "BROWSER_PAGE_NOT_READY"
                 )
             } ?: run {
-                val partialUrl = withContext(Dispatchers.Main) { session.webView?.url.orEmpty() }
-                session.currentUrl = normalizeLeadingSlashHttpUrl(partialUrl)
+                withContext(Dispatchers.Main) {
+                    if (session.webView === originalView) {
+                        val partialUrl = normalizeLeadingSlashHttpUrl(originalView.url.orEmpty())
+                        if (partialUrl.isNotBlank()) session.currentUrl = partialUrl
+                    }
+                }
                 ToolExecutionResult(
                     "⚠️ Navigation timed out after ${NAVIGATE_TIMEOUT_MS/1000}s. " +
                     "Current page: ${session.currentUrl.ifBlank { "(unknown)" }}\n" +
@@ -1211,6 +1238,7 @@ ACTIONS:
         } catch (e: Exception) {
             ToolExecutionResult("Navigation failed: ${e.message}", isError = true)
         } finally {
+            session.navigationInFlight.set(false)
             session.isPageLoading = false
         }
     }
