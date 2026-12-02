@@ -684,7 +684,7 @@ class CompositeToolManager(
             // ── Telegram bot tool ──
             "gmail" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
-                GmailTool.execute(ctx, arguments, confirmationGate)
+                GmailTool.execute(ctx, arguments, confirmationGate, scopePath)
             }
             "telegram_bot" -> {
                 val action = arguments["action"]?.trim()?.lowercase()
@@ -744,7 +744,7 @@ class CompositeToolManager(
                 val accessToken   = settingsRepository?.observeWhatsAppAccessToken()?.first()
                 val bridgeUrl = settingsRepository?.observeWhatsAppBridgeUrl()?.first()
                 val bridgeKey = settingsRepository?.observeWhatsAppBridgeApiKey()?.first()
-                WhatsAppTool.execute(phoneNumberId, accessToken, bridgeUrl, bridgeKey, arguments)
+                WhatsAppTool.execute(phoneNumberId, accessToken, bridgeUrl, bridgeKey, arguments, scopePath, confirmationGate)
             }
 
             // ── Slack tool ──
