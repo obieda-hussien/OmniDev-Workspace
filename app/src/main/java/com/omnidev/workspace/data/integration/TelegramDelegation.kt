@@ -13,7 +13,7 @@ internal object TelegramDelegation {
 
     private val bot = Regex("@[a-zA-Z][a-zA-Z0-9_]{1,28}bot", RegexOption.IGNORE_CASE)
     private val natural = Regex(
-        """(?is)^\s*(?:(?:contact|message|talk to|كلمه|كلمها|كلم|ابعت ل)\s+(@[a-z0-9_]+)|(@[a-z0-9_]+)\s+(?:كلمه|كلمها|كلم))\s*(.*)$"""
+        """(?is)^\s*(?:(?:contact|message|talk to|كلمه|كلمها|كلمي|كلم|ابعت ل)\s+(@[a-z0-9_]+)|(@[a-z0-9_]+)\s+(?:كلمه|كلمها|كلمي|كلم))\s*(.*)$"""
     )
     private val farewell = Regex(
         """(?i)^(?:thanks(?:,? (?:that['’]s all|bye))?|thank you|(?:good)?bye|no thanks|stop|unsubscribe|تمام شكرا|شكرا|شكرًا|تسلم|خلاص|مع السلامة)[.!،؟\s]*$"""

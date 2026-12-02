@@ -144,7 +144,7 @@ object EvidenceKinds {
         "god_stat_file", "find_files", "file_info", "hex_dump", "diff_files", "grep_search",
         "search_codebase", "repo_find_context", "repo_file_symbols", "repo_search_symbols",
         "search_messages", "list_chat_sessions", "read_chat_session", "read_chat_message",
-        "fetch_page", "web_search", "web_search_deep", "web_scraper", "scrape_multiple", "headless_browser"
+        "fetch_page", "web_search", "web_search_deep", "web_scraper", "scrape_multiple"
     )
     private val COMMAND_TOOLS = setOf(
         "run_terminal", "agent_runtime", "privileged_tool", "root_shell_tool", "advanced_root_shell",
@@ -183,6 +183,11 @@ object EvidenceKinds {
 
     /** Inspect command payload only to classify side effects; raw command text is never persisted as evidence. */
     fun classify(tool: String, arguments: Map<String, String>): Kind {
+        if (tool == "headless_browser") return when (arguments["action"]?.trim()?.lowercase()) {
+            "navigate", "back", "forward", "reload" -> Kind.ACTION
+            "list_sessions", "get_current_url", "get_title", "get_dom", "get_readiness_score" -> Kind.READ
+            else -> Kind.OTHER
+        }
         if (tool == "symlink_manager") return when (arguments["action"]?.lowercase()) {
             "create", "remove" -> Kind.MUTATION
             "inspect" -> Kind.READ
