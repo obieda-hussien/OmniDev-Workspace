@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelActionProgressBudgetTest {
+    @Test fun `three token-heavy rounds after the logged failed call trigger a different strategy`() {
+        val budget = ModelActionProgressBudget()
+        val original = ToolCall("logged", "agent_runtime", mapOf("action" to "shell", "command" to "git --version"))
+        budget.onModelResponse(9_000, listOf(original), "", true)
+        budget.onToolResults(listOf(original), listOf(
+            ToolExecutionResult("INVALID_TOOL_ARGUMENTS", true, classification = "INVALID_TOOL_ARGUMENTS")
+        ))
+        val strategies = List(3) {
+            budget.onModelResponse(10_000, emptyList(), "", true)
+            budget.nextStrategy()
+        }
+        assertEquals(ModelActionProgressBudget.Strategy.FOCUS, strategies[0])
+        assertTrue(ModelActionProgressBudget.Strategy.DECOMPOSE in strategies)
+        assertFalse(strategies.contains(ModelActionProgressBudget.Strategy.EXHAUSTED))
+    }
+
+    @Test fun `three strategy changes retain the selected model and end with a concrete request`() {
+        val budget = ModelActionProgressBudget(3_000)
+        assertEquals(listOf(
+            ModelActionProgressBudget.Strategy.FOCUS,
+            ModelActionProgressBudget.Strategy.DECOMPOSE,
+            ModelActionProgressBudget.Strategy.ALTERNATIVE,
+            ModelActionProgressBudget.Strategy.EXHAUSTED
+        ), List(4) {
+            budget.onModelResponse(1_000, emptyList(), "", true)
+            budget.nextStrategy()
+        })
+        val request = com.omnidev.workspace.data.model.CompletionRequest("selected-model", emptyList())
+        assertEquals("selected-model", budget.pinRecoveryRequest(request).modelId)
+        assertTrue(budget.failureMessage("Verify Git is available").contains("محتاج منك"))
+        assertTrue(budget.failureMessage("Verify Git is available").contains("Verify Git is available"))
+    }
+
     @Test fun `thinking without tools is bounded`() {
         val budget = ModelActionProgressBudget(2000)
         assertFalse(budget.onModelResponse(900, emptyList(), "", true))
