@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FinalAnswerSanitizerTest {
+    @Test fun `strips tagged calls without leaking arguments after an embedded closing tag`() {
+        val envelope = """<omni_tool_call>{"name":"write_file","arguments":{"text":"quoted \"</omni_tool_call>private payload with ``` and \\"}}</omni_tool_call>"""
+        val fence = "```"
+        assertEquals("Before After", FinalAnswerSanitizer.clean("Before " + envelope + "After"))
+        assertEquals("Before\nAfter", FinalAnswerSanitizer.clean("Before\n" + fence + "json\n$envelope\n$fence\nAfter"))
+        assertEquals("Before", FinalAnswerSanitizer.clean("Before " + envelope.removeSuffix("</omni_tool_call>")))
+    }
+
     @Test fun `removes tool envelopes and run log lines`() {
         val raw = "تمام\n[+120ms] PHASE  ANALYZE — x\n```json\n{\"omni_tool_call\":{\"name\":\"a\",\"arguments\":{}}}\n```\nbefore {\"omni_tool_call\":{\"name\":\"b\",\"arguments\":{\"s\":\"}\"}}} after"
         val clean = FinalAnswerSanitizer.clean(raw)

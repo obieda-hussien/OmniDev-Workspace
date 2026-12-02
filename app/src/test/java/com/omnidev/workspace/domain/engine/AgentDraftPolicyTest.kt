@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentDraftPolicyTest {
+    @Test fun `the logged tool tag never appears in a streamed draft`() {
+        val stream = AgentDraftStream()
+        assertEquals("", stream.accept("<omni_tool"))
+        assertEquals("", stream.accept("""_call>{"name":"brain_recall_episodes","arguments":{"query":"git clone github repository","prefer_success":"true"}}</omni_tool_call>"""))
+        val prose = AgentDraftStream()
+        assertEquals("", prose.accept("<"))
+        assertEquals("<p>Text", prose.accept("p>Text"))
+    }
+
     @Test fun `fragmented JSON proposals and fenced drafts never stream as executed actions`() {
         val s = AgentDraftStream()
         assertEquals("", s.accept(" \n"))
