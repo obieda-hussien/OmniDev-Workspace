@@ -2,8 +2,8 @@
 
 | Metric | Count |
 | --- | ---: |
-| Unique declared local tool names | 153 |
-| Catalog names excluding hidden legacy aliases | 151 |
+| Unique declared local tool names | 154 |
+| Catalog names excluding hidden legacy aliases | 152 |
 | Bundled skills | 7 |
 
 ## Count scope
@@ -96,6 +96,7 @@ The inventory is the union of shipped flavor asset packages; each APK includes o
 | `get_trust_profile` | `app/src/main/java/com/omnidev/workspace/data/tools/ProgressiveTrustTool.kt` |
 | `git_manager` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GitManagerTool.kt` |
 | `github_manager` | `app/src/main/java/com/omnidev/workspace/data/tools/GitHubManagerTool.kt` |
+| `gmail` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GmailTool.kt` |
 | `god_copy_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `god_delete_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `god_list_directory` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |

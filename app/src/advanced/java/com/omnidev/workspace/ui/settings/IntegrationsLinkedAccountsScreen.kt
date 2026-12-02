@@ -67,12 +67,18 @@ fun IntegrationsLinkedAccountsScreen(
     val context = LocalContext.current
     val accessStore = remember(context) { GitHubAgentAccessStore(context) }
     var showGitHubAgentSheet by remember { mutableStateOf(false) }
+    var showGmailSheet by remember { mutableStateOf(false) }
 
     IntegrationsScreen(
         settingsRepository = settingsRepository,
         onNavigateBack = onNavigateBack,
-        onOpenGitHubAgentAccess = { showGitHubAgentSheet = true }
+        onOpenGitHubAgentAccess = { showGitHubAgentSheet = true },
+        onOpenGmailAccess = { showGmailSheet = true }
     )
+
+    if (showGmailSheet) {
+        ModalBottomSheet(onDismissRequest = { showGmailSheet = false }) { GmailAccessPanel() }
+    }
 
     if (showGitHubAgentSheet) {
         ModalBottomSheet(onDismissRequest = { showGitHubAgentSheet = false }) {

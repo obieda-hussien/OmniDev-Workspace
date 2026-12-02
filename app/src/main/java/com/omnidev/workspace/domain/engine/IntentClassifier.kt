@@ -609,7 +609,7 @@ object IntentClassifier {
     )
 
     private val MESSAGING_TOOLS = setOf(
-        "whatsapp", "telegram_bot", "telegram_publish", "discord_bot", "publish_to_discord",
+        "whatsapp", "gmail", "telegram_bot", "telegram_publish", "discord_bot", "publish_to_discord",
         "slack", "sendgrid_email", "sms_reader", "system_contacts", "call_log", "communicate"
     )
 

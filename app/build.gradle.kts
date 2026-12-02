@@ -475,6 +475,9 @@ dependencies {
 
     // ── Web Scraping & Auth ──
     implementation(libs.androidx.browser)
+    listOf("norm", "pro", "oem", "admin").forEach {
+        add("${it}Implementation", "com.google.android.gms:play-services-auth:22.0.0")
+    }
     implementation(libs.jsoup)
 
     // ==========================================================

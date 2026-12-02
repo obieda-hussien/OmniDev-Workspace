@@ -181,6 +181,7 @@ class CompositeToolManager(
         addAll(VisualInspectorTool.getToolDefinitions())
         addAll(UIReplicaPipelineTool.getToolDefinitions())
         addAll(TelegramBotTool.getToolDefinitions())
+        addAll(GmailTool.definitions())
         addAll(DiscordBotTool.getToolDefinitions())
         addAll(SlackTool.getToolDefinitions())
         addAll(SendGridEmailTool.getToolDefinitions())
@@ -679,6 +680,10 @@ class CompositeToolManager(
             // ── Telegram publisher tool ──
 
             // ── Telegram bot tool ──
+            "gmail" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                GmailTool.execute(ctx, arguments, confirmationGate)
+            }
             "telegram_bot" -> {
                 val botToken = settingsRepository?.observeTelegramBotToken()?.first()
                 TelegramBotTool.execute(botToken = botToken, args = arguments)
