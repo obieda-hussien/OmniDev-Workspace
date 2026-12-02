@@ -30,6 +30,13 @@ class OAuthCallbackSessionTest {
     }
 
     @Test
+    fun expiredAuthorizationCannotBeAcceptedAfterClockMovesBack() {
+        val expired = callbackFor(session.begin("client", 2000L))
+        assertNull(session.accept(expired, 302000L))
+        assertNull(session.accept(expired, 301999L))
+    }
+
+    @Test
     fun cancellationRevokesAcceptedCodeBeforeExchange() = runTest {
         val callback = callbackFor(session.begin("client", 1000L))
         val accepted = requireNotNull(session.accept(callback, 1001L))
