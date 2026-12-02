@@ -117,6 +117,23 @@ class RunEvidenceLedgerTest {
         assertTrue(ledger.groundingNote("Execution completed").isEmpty())
     }
 
+    @Test fun `native retry recovers a repaired shell call without losing correction provenance`() {
+        val ledger = RunEvidenceLedger("alias-run")
+        val args = mapOf("action" to "shell_script", "script" to "git --version")
+        val origin = "action=shell, parameter=command"
+        val corrected = ToolCall("failed", "agent_runtime", args).copy(correctionOrigin = origin)
+        ledger.record(corrected, ToolCallResult("failed", "agent_runtime", "Transient failure", true))
+        assertEquals(1, FinishVerifier.openErrors(ledger.snapshot()).size)
+        record(ledger, "retry", "agent_runtime", args, "git version 2.45")
+        val evidence = ledger.snapshot()
+        assertEquals(evidence[0].target, evidence[1].target)
+        assertTrue(FinishVerifier.openErrors(evidence).isEmpty())
+        assertTrue(ledger.groundingNote("Execution completed").isEmpty())
+        assertTrue(ledger.render().contains(origin))
+        assertTrue(ledger.renderCitable().contains(origin))
+        assertFalse(evidence[0].target.contains(origin))
+    }
+
     @Test fun `successful read of another path leaves the failed resource unresolved`() {
         val ledger = RunEvidenceLedger("local-run", null)
         val path = mapOf("path" to "/workspace/First report.md")
