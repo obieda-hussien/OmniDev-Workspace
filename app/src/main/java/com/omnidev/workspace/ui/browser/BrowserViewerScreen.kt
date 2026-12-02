@@ -63,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -180,6 +181,29 @@ fun BrowserViewerScreen(
     // before the Activity context was available (e.g., by the background agent).
     val ctx = LocalContext.current
     var alertsEnabled by remember(ctx) { mutableStateOf(BrowserAlerts.enabled(ctx)) }
+    val siteView = activeSession?.let { viewModel.getWebView(it.id) }
+    val siteOrigin = activeSession?.takeUnless { it.isIncognito }?.currentUrl?.let(VaultAccessPolicy::canonicalOrigin)
+    var siteAlertsEnabled by remember(siteView, siteOrigin, browserHostResumed) { mutableStateOf(false) }
+    var confirmSiteAlerts by remember(siteView, siteOrigin, browserHostResumed) { mutableStateOf(false) }
+    DisposableEffect(siteView, siteOrigin, browserHostResumed) {
+        onDispose { siteView?.let(BrowserSiteNotifications::disable) }
+    }
+    if (browserHostResumed && confirmSiteAlerts && siteOrigin != null) {
+        AlertDialog(onDismissRequest = { confirmSiteAlerts = false },
+            title = { Text("Allow website activity alerts?") },
+            text = { Text("Allow $siteOrigin to request generic notifications while this tab is visible. This requires site integration and is not background Web Push.") },
+            confirmButton = { TextButton(onClick = {
+                confirmSiteAlerts = false
+                val session = activeSession
+                val view = siteView
+                siteAlertsEnabled = session != null && view != null &&
+                    BrowserSiteNotifications.enableFromUser(view, session.currentUrl, session.isIncognito)
+                android.widget.Toast.makeText(ctx,
+                    if (siteAlertsEnabled) "Reload this tab to activate site integration." else "Site alerts unavailable.",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }) { Text("Allow") } },
+            dismissButton = { TextButton(onClick = { confirmSiteAlerts = false }) { Text("Cancel") } })
+    }
     if (browserHostResumed && notificationHelp) {
         AlertDialog(onDismissRequest = { notificationHelp = false },
             title = { Text("Browser notifications") },
@@ -280,6 +304,17 @@ fun BrowserViewerScreen(
                             BrowserAlerts.setEnabledFromUser(ctx, alertsEnabled)
                             if (alertsEnabled && !BrowserAlerts.available(ctx)) notificationHelp = true
                         })
+                        if (siteOrigin != null && siteView != null) {
+                            DropdownMenuItem(text = { Text(if (siteAlertsEnabled) "Block site activity alerts" else "Allow site activity alerts") },
+                                enabled = activeSession?.isLoading == false,
+                                onClick = {
+                                    showMenu = false
+                                    if (siteAlertsEnabled) {
+                                        BrowserSiteNotifications.disable(siteView)
+                                        siteAlertsEnabled = false
+                                    } else confirmSiteAlerts = true
+                                })
+                        }
                         DropdownMenuItem(text = { Text("Notification settings") }, onClick = {
                             showMenu = false; notificationHelp = true
                         })
