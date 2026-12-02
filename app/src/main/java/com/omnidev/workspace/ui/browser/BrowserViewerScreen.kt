@@ -276,7 +276,13 @@ fun BrowserViewerScreen(
                                 if (!viewModel.requestPasswordAutofill(activeSession.id, activeSession.currentUrl)) autofillHelp = true
                             })
                             if (activeSession.currentUrl.startsWith("https://")) {
-                                DropdownMenuItem(text = { Text("Open in browser for sign-in or Web Push") }, onClick = {
+                                DropdownMenuItem(text = { Text("Open full browser for Web Push") }, onClick = {
+                                    showMenu = false
+                                    if (!BrowserRuntimeOptimizer.openForWebPush(ctx, activeSession.currentUrl)) {
+                                        android.widget.Toast.makeText(ctx, "No supported browser available.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                                DropdownMenuItem(text = { Text("Open secure sign-in") }, onClick = {
                                     showMenu = false
                                     if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, activeSession.currentUrl)) {
                                         android.widget.Toast.makeText(ctx, "Could not open your secure browser.", android.widget.Toast.LENGTH_SHORT).show()
