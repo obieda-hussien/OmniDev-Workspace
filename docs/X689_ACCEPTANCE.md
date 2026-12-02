@@ -11,7 +11,7 @@ commit, flavor, app PID, Termux and Shizuku/rish versions. Track results in
   `allow-external-apps=true` in `~/.termux/termux.properties` and run
   `termux-reload-settings` in Termux.
 - In Omni, select Termux explicitly and run
-  `printf 'stdout\\n'; printf 'stderr\\n' >&2; exit 7`.
+  `printf '%s\n' stdout; printf '%s\n' stderr >&2; exit 7`.
   Record the reported backend, stdout, stderr and exit code. Expect Termux,
   both streams and exit code 7. A fallback does not count as a Termux pass.
 - Start Shizuku and grant Omni access. Test the Shizuku route and the
@@ -66,6 +66,13 @@ Repeat the fixture with these boundaries:
 | Process dies after receipt is saved | Resume from the checkpoint without repeating the action |
 | Tool times out after effect | Preserve uncertainty and verify through a read-only action |
 
+For the timeout trial, set a one-minute task timeout and replace the fixture's
+`sleep 45` with `sleep 90`. Use a new marker and keep Omni running past the
+timeout. Record whether the same occurrence stayed paused across the next
+scheduler poll and app restart. Use the read-only line count to verify the
+effect. Report the dispatch count independently from Agent Console. A missing
+dispatch record is unverified, even when the file contains exactly one line.
+
 ## Backends and evidence
 
 - For Termux, check a successful read and a nonzero exit with distinct stdout
@@ -77,6 +84,12 @@ Repeat the fixture with these boundaries:
   status, timestamps and Pass/Fail/Blocked in the issue. Remove personal paths
   and sensitive data from shared logs.
 
+Copy this table into #387 and add one row per trial. Keep emulator and host
+results out of the physical-device rows.
+
+| Case and trial | Occurrence ID | Backend | PID before and after | Start, effect, interrupt and restore times | Dispatches | Effects | Receipt and restored state | Pass/Fail/Blocked |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Timeout after effect | | | | | | | | |
 
 ## Physical Doze and Team lease
 
