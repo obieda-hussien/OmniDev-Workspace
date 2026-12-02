@@ -335,6 +335,11 @@ fun BrowserViewerScreen(
                     // the old AndroidView and creates a fresh one with the new WebView —
                     // which is the only way to make AndroidView adopt a different view.
                     val webView = viewModel.getWebView(activeSession.id)
+                    LaunchedEffect(webView, activeSession.currentUrl, activeSession.isLoading, browserHostResumed) {
+                        if (browserHostResumed && webView != null && !activeSession.isLoading) {
+                            BrowserRuntimeOptimizer.configureAndCheck(webView, activeSession.isIncognito)
+                        }
+                    }
                     key(activeSession.id, webView) {
                         if (webView != null) {
                             EmbeddedWebView(webView = webView)
