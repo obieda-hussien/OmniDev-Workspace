@@ -109,6 +109,14 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
             catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Unable to save task") }
         }
     }
+    var confirmReplay by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun replayTask(task: ScheduledTask, action: (ScheduledTask?) -> Unit) {
+        if (TaskSchedulerTool.requiresInterruptedRunReview(task)) {
+            confirmReplay = { changeTask { action(task) } }
+        } else {
+            changeTask { action(null) }
+        }
+    }
     val allTasks by TaskSchedulerTool.tasksFlow.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     var activeTab    by remember { mutableStateOf(TabFilter.ALL) }
@@ -248,15 +256,32 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
                             onCancel = { changeTask { TaskSchedulerTool.cancelTaskById(task.id) } },
                             onDelete = { changeTask { TaskSchedulerTool.deleteTask(task.id) } },
                             onPause  = { changeTask { TaskSchedulerTool.pauseTaskById(task.id) } },
-                            onResume = { changeTask { TaskSchedulerTool.resumeTaskById(task.id) } },
-                            onRetry  = { changeTask { TaskSchedulerTool.retryTaskById(task.id) } },
-                            onRunNow = { changeTask { TaskSchedulerTool.runNowById(task.id) } }
+                            onResume = { replayTask(task) { TaskSchedulerTool.resumeTaskById(task.id, it) } },
+                            onRetry  = { replayTask(task) { TaskSchedulerTool.retryTaskById(task.id, it) } },
+                            onRunNow = { replayTask(task) { TaskSchedulerTool.runNowById(task.id, it) } }
                         )
                     }
                     item { Spacer(Modifier.height(80.dp)) }
                 }
             }
         }
+    }
+
+    confirmReplay?.let { replay ->
+        AlertDialog(
+            onDismissRequest = { confirmReplay = null },
+            title = { Text("Run task again?") },
+            text = { Text("The previous run was interrupted. Check what it already changed before running it again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReplay = null
+                    replay()
+                }) { Text("I checked, run again") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReplay = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showAddDialog) {

@@ -144,6 +144,30 @@ class TaskSchedulerPersistenceTest {
         }
     }
 
+    @Test fun interruptedManualReplayRequiresReviewOfCurrentTask() {
+        val taskId = scheduleRetryingTask()
+        try {
+            val startedAt = checkNotNull(TaskSchedulerTool.markRunning(taskId))
+            TaskSchedulerTool.markInterrupted(taskId, startedAt, "Execution interrupted.")
+            val paused = checkNotNull(TaskSchedulerTool.getTaskById(taskId))
+
+            TaskSchedulerTool.resumeTaskById(taskId)
+            TaskSchedulerTool.runNowById(taskId)
+            assertEquals(paused, TaskSchedulerTool.getTaskById(taskId))
+
+            TaskSchedulerTool.cancelTaskById(taskId)
+            val cancelled = checkNotNull(TaskSchedulerTool.getTaskById(taskId))
+            TaskSchedulerTool.retryTaskById(taskId)
+            TaskSchedulerTool.retryTaskById(taskId, paused)
+            assertEquals(cancelled, TaskSchedulerTool.getTaskById(taskId))
+
+            TaskSchedulerTool.retryTaskById(taskId, cancelled)
+            assertEquals(TaskSchedulerTool.TaskStatus.PENDING, TaskSchedulerTool.getTaskById(taskId)?.status)
+        } finally {
+            TaskSchedulerTool.deleteTask(taskId)
+        }
+    }
+
     private fun scheduleRetryingTask(): String {
         val name = "Scheduled replay ${java.util.UUID.randomUUID()}"
         TaskSchedulerTool.scheduleTaskDirectly(name, "Save report", 0, 60, maxRetries = 2)

@@ -720,7 +720,7 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
         return ToolExecutionResult("⏸️ Task '${t.name}' paused.")
     }
 
-    private fun requiresInterruptedRunReview(task: ScheduledTask): Boolean =
+    internal fun requiresInterruptedRunReview(task: ScheduledTask): Boolean =
         task.executionHistory.firstOrNull()?.startsWith("INTERRUPTED: ") == true
 
     private fun interruptedRunReviewRequired() = ToolExecutionResult(
@@ -897,15 +897,18 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
     fun deleteTask(taskId: String) { tasks.removeAll { it.id == taskId }; notifyChanged() }
     @Synchronized
     fun pauseTaskById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1 && tasks[i].status in setOf(TaskStatus.PENDING, TaskStatus.WAITING_DEPENDENCY)){tasks[i] = tasks[i].copy(status = TaskStatus.PAUSED); notifyChanged()} }
+    private fun canReplay(task: ScheduledTask, reviewed: ScheduledTask?): Boolean =
+        if (reviewed == null) !requiresInterruptedRunReview(task) else reviewed == task
+
     @Synchronized
-    fun resumeTaskById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1 && tasks[i].status == TaskStatus.PAUSED){val t = tasks[i]; val cids = tasks.filter{it.status==TaskStatus.COMPLETED || it.runCount > 0}.map{it.id}.toSet(); tasks[i] = t.copy(status = if(t.dependsOn.isNotEmpty()&&t.dependsOn.any{it !in cids}) TaskStatus.WAITING_DEPENDENCY else TaskStatus.PENDING); notifyChanged()} }
+    fun resumeTaskById(taskId: String, reviewed: ScheduledTask? = null) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1 && tasks[i].status == TaskStatus.PAUSED && canReplay(tasks[i], reviewed)){val t = tasks[i]; val cids = tasks.filter{it.status==TaskStatus.COMPLETED || it.runCount > 0}.map{it.id}.toSet(); tasks[i] = t.copy(status = if(t.dependsOn.isNotEmpty()&&t.dependsOn.any{it !in cids}) TaskStatus.WAITING_DEPENDENCY else TaskStatus.PENDING); notifyChanged()} }
     @Synchronized
-    fun runNowById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1 && tasks[i].status != TaskStatus.RUNNING){tasks[i] = tasks[i].copy(scheduledTimeMillis = System.currentTimeMillis(), status = TaskStatus.PENDING); notifyChanged()} }
+    fun runNowById(taskId: String, reviewed: ScheduledTask? = null) { val i = tasks.indexOfFirst { it.id == taskId }; if(i != -1 && tasks[i].status != TaskStatus.RUNNING && canReplay(tasks[i], reviewed)){tasks[i] = tasks[i].copy(scheduledTimeMillis = System.currentTimeMillis(), status = TaskStatus.PENDING); notifyChanged()} }
     @Synchronized
     fun getTaskById(id: String): ScheduledTask? = tasks.find { it.id == id }
 
     @Synchronized
-    fun retryTaskById(taskId: String) { val i = tasks.indexOfFirst { it.id == taskId }; if (i < 0 || tasks[i].status == TaskStatus.RUNNING) return; val t = tasks[i]; tasks[i] = t.copy(scheduledTimeMillis = System.currentTimeMillis(), status = TaskStatus.PENDING, retryCount = t.retryCount + 1, startedAtMillis = null, completedAtMillis = null); notifyChanged() }
+    fun retryTaskById(taskId: String, reviewed: ScheduledTask? = null) { val i = tasks.indexOfFirst { it.id == taskId }; if (i < 0 || tasks[i].status == TaskStatus.RUNNING || !canReplay(tasks[i], reviewed)) return; val t = tasks[i]; tasks[i] = t.copy(scheduledTimeMillis = System.currentTimeMillis(), status = TaskStatus.PENDING, retryCount = t.retryCount + 1, startedAtMillis = null, completedAtMillis = null); notifyChanged() }
 
     @Synchronized
     fun scheduleTaskDirectly(
