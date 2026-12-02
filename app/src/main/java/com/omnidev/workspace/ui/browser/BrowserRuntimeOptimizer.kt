@@ -52,6 +52,7 @@ internal object BrowserRuntimeOptimizer {
     )
 
     private val configuredViews = Collections.synchronizedMap(WeakHashMap<WebView, Boolean>())
+    private val viewerHosts = WeakHashMap<WebView, java.lang.ref.WeakReference<Activity>>()
     private val promptedIssues = Collections.synchronizedMap(WeakHashMap<WebView, MutableSet<String>>())
     private val sensitivePrompts = Collections.synchronizedMap(WeakHashMap<WebView, MutableSet<String>>())
 
@@ -168,9 +169,9 @@ internal object BrowserRuntimeOptimizer {
 })();
 """.trimIndent()
 
-    fun configureAndCheck(webView: WebView, isIncognito: Boolean) {
+    fun configureAndCheck(webView: WebView, isIncognito: Boolean, checkPage: Boolean = true) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            webView.post { configureAndCheck(webView, isIncognito) }
+            webView.post { configureAndCheck(webView, isIncognito, checkPage) }
             return
         }
 
@@ -178,22 +179,25 @@ internal object BrowserRuntimeOptimizer {
             configureCapabilities(webView, isIncognito)
         }
 
+        // Rebind the human permission client when an Activity is recreated.
+        webView.context.findActivity()?.let { activity ->
+            if (viewerHosts[webView]?.get() !== activity) {
+                webView.webChromeClient = BrowserChromeClient(activity, isIncognito)
+                installDownloadHandler(webView, activity, cookieManagerFor(webView, isIncognito), isIncognito)
+                viewerHosts[webView] = java.lang.ref.WeakReference(activity)
+            }
+        }
+        if (!checkPage) return
         webView.post {
-            maybeShowAuthCompatibilityDialog(webView)
+            if (!isIncognito) maybeShowAuthCompatibilityDialog(webView)
             maybeShowSensitiveStepHandoff(webView)
             webView.postDelayed({ maybeShowSensitiveStepHandoff(webView) }, 700L)
         }
     }
 
-    private fun configureCapabilities(webView: WebView, isIncognito: Boolean) {
+    /** Enable supported WebAuthn before the first page loads, not only when the viewer opens. */
+    internal fun configureWebAuthentication(webView: WebView) {
         val settings = webView.settings
-
-        val legacyDesktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        if (settings.userAgentString == legacyDesktopUa) {
-            settings.userAgentString = WebSettings.getDefaultUserAgent(webView.context)
-        }
-
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
             val supportLevel = if (canUseBrowserWebAuthn(webView.context)) {
                 WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
@@ -209,6 +213,19 @@ internal object BrowserRuntimeOptimizer {
                 )
             }
         }
+
+    }
+
+    private fun configureCapabilities(webView: WebView, isIncognito: Boolean) {
+        val settings = webView.settings
+
+        val legacyDesktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        if (settings.userAgentString == legacyDesktopUa) {
+            settings.userAgentString = WebSettings.getDefaultUserAgent(webView.context)
+        }
+
+        configureWebAuthentication(webView)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
             runCatching { WebSettingsCompat.setBackForwardCacheEnabled(settings, true) }
@@ -242,11 +259,6 @@ internal object BrowserRuntimeOptimizer {
             cookieManager.setAcceptThirdPartyCookies(webView, !isIncognito)
         }
 
-        webView.context.findActivity()?.let { activity ->
-            webView.webChromeClient = BrowserChromeClient(activity)
-            installDownloadHandler(webView, activity, cookieManager, isIncognito)
-        }
-
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
@@ -268,9 +280,9 @@ internal object BrowserRuntimeOptimizer {
     }
 
     private fun cookieManagerFor(webView: WebView, isIncognito: Boolean): CookieManager {
-        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            return runCatching { WebViewCompat.getProfile(webView).cookieManager }
-                .getOrElse { CookieManager.getInstance() }
+        if (isIncognito) {
+            check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) { "Private profile unavailable" }
+            return WebViewCompat.getProfile(webView).cookieManager
         }
         return CookieManager.getInstance()
     }
@@ -521,23 +533,35 @@ internal object BrowserRuntimeOptimizer {
         return null
     }
 
-    private fun openInSecureBrowser(context: Context, url: String) {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    /** A full installed browser owns its own Web Push subscriptions and storage. */
+    internal fun openForWebPush(context: Context, url: String): Boolean {
+        if (com.omnidev.workspace.data.vault.VaultAccessPolicy.canonicalOrigin(url) == null) return false
+        return runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }.isSuccess
+    }
+
+    internal fun openInSecureBrowser(context: Context, url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return false
         val customTabResult = runCatching {
             CustomTabsIntent.Builder()
                 .setShowTitle(true)
                 .build()
                 .launchUrl(context, uri)
         }
-        if (customTabResult.isSuccess) return
+        if (customTabResult.isSuccess) return true
 
-        runCatching {
+        return runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, uri).apply {
                     addCategory(Intent.CATEGORY_BROWSABLE)
                 }
             )
-        }
+        }.isSuccess
     }
 
     private fun Context.findActivity(): Activity? {
