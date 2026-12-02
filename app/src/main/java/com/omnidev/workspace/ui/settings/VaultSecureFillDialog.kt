@@ -26,6 +26,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.json.JSONObject
 import java.util.UUID
 
@@ -90,8 +93,20 @@ internal fun VaultSecureFillDialog(
                     }
 
                     override fun onPageFinished(v: WebView?, url: String?) {
-                        loadedUrl = url.orEmpty().takeIf { VaultAccessPolicy.canonicalOrigin(it) == allowedOrigin }.orEmpty()
+                        loadedUrl = url.orEmpty().takeIf { v?.url == it && VaultAccessPolicy.canonicalOrigin(it) == allowedOrigin }.orEmpty()
                         loading = false
+                    }
+
+                    override fun onRenderProcessGone(v: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        v ?: return false
+                        revision++
+                        loadedUrl = ""
+                        view = null
+                        status = "Secure renderer stopped. Close this checkout and reopen it."
+                        (v.parent as? android.view.ViewGroup)?.removeView(v)
+                        v.destroy()
+                        if (created === v) created = null
+                        return true
                     }
                 }
                 view = browser
@@ -177,12 +192,18 @@ internal fun VaultSecureFillDialog(
                                       e.dispatchEvent(new Event('change',{bubbles:true}));
                                       return true;
                                     })()"""
-                                    current.evaluateJavascript(script) { result ->
-                                        status = if (result == "true") "Field filled locally. Review the page and submit yourself."
-                                            else "Field was not filled. Focus the matching payment field."
-                                        busy = false
+                                    val result = withTimeoutOrNull(5_000L) {
+                                        suspendCancellableCoroutine<String?> { continuation ->
+                                            current.evaluateJavascript(script) { value ->
+                                                if (continuation.isActive) continuation.resume(value)
+                                            }
+                                        }
                                     }
-                                    return@launch
+                                    status = when (result) {
+                                        "true" -> "Field filled locally. Review the page and submit yourself."
+                                        "false" -> "Field was not filled. Focus the matching payment field."
+                                        else -> "Fill could not be verified. Inspect the field yourself before retrying."
+                                    }
                                 }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -190,8 +211,8 @@ internal fun VaultSecureFillDialog(
                                 status = "Secure fill failed. No credential was returned to the agent."
                             } finally {
                                 grant.revoke()
+                                busy = false
                             }
-                            busy = false
                         }
                     }) { Text("Approve & fill ${field.label}") }
             }
