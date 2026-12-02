@@ -18,6 +18,18 @@ internal object BrowserNetworkIsolation {
         return domains.any { normalized == it || normalized.endsWith(".$it") }
     }
 
+    fun siteHost(url: String): String? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("https", "http")) return null
+        if (uri.rawUserInfo != null) return null
+        return uri.host?.let(::normalizeDomain)
+    }
+
+    fun shouldBlock(host: String?, topLevelUrl: String, domains: Set<String>, siteExceptions: Set<String>): Boolean {
+        val site = siteHost(topLevelUrl)
+        return (site == null || site !in siteExceptions) && isBlocked(host, domains)
+    }
+
     /** Never keep paths, query strings, fragments or userinfo in the agent's diagnostic log. */
     fun diagnosticOrigin(url: String): String? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
