@@ -577,7 +577,7 @@ class HeadlessBrowserManager(context: Context) {
                     isLoading    = s.isPageLoading,
                     pageLoadCount = s.pageLoadCount.get(),
                     isIncognito  = s.isIncognito,
-                    adBlockingEnabled = BrowserNetworkIsolation.siteHost(s.currentUrl) !in s.adExceptions,
+                    adBlockingEnabled = BrowserNetworkIsolation.siteHost(s.currentUrl)?.let { it !in s.adExceptions } ?: true,
                     rendererAvailable = s.webView != null
                 )
             }
@@ -1094,6 +1094,8 @@ ACTIONS:
                 userAgentString = USER_AGENTS["chrome_desktop"]
                 mediaPlaybackRequiresUserGesture = true
             }
+            com.omnidev.workspace.ui.browser.BrowserRuntimeOptimizer.configureWebAuthentication(this)
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
             val cm = if (incognito) WebViewCompat.getProfile(this).cookieManager else CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(this, false)
