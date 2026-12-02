@@ -43,8 +43,8 @@ internal class ModelActionProgressBudget(private val ceilingTokens: Int = 32_000
     }
 
     fun failureMessage(step: String): String =
-        "NO_VERIFIED_PROGRESS: محاولات التركيز على الخطوة وتقسيمها والبحث عن مسار بديل وصلت للحد. " +
-            "النتائج المؤكدة محفوظة. محتاج منك تحدد طريقة تقدر أتحقق بيها من الخطوة دي أو تبعت ناتجها: $step"
+        "NO_VERIFIED_PROGRESS: Focus, decomposition and alternate-path recovery reached their limit. " +
+            "Verified work is saved. I need you to provide a way to verify this step or share its result: $step"
 
     fun resetStep() {
         spentSinceProgress = 0
