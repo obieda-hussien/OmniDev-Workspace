@@ -39,6 +39,22 @@ class ModelActionProgressBudgetTest {
         assertTrue(budget.failureMessage("Verify Git is available").contains("Verify Git is available"))
     }
 
+    @Test fun `recovery never bypasses provider credential resolution`() {
+        val budget = ModelActionProgressBudget(3_000)
+        budget.observeModel("fallback-provider-model")
+        budget.onModelResponse(1_000, emptyList(), "", true)
+        assertEquals(ModelActionProgressBudget.Strategy.FOCUS, budget.nextStrategy())
+        val manual = com.omnidev.workspace.data.model.CompletionRequest(
+            "original-provider-model", emptyList(), apiKey = "synthetic-original-key"
+        )
+        assertEquals(manual, budget.pinRecoveryRequest(manual))
+        val auto = manual.copy(autoRouteRole = com.omnidev.workspace.data.model.ModelRole.CHAT)
+        val recovered = budget.pinRecoveryRequest(auto)
+        assertEquals("fallback-provider-model", recovered.modelId)
+        assertEquals(auto.autoRouteRole, recovered.autoRouteRole)
+        assertEquals(auto.autoRoutePinScope, recovered.autoRoutePinScope)
+    }
+
     @Test fun `thinking without tools is bounded`() {
         val budget = ModelActionProgressBudget(2000)
         assertFalse(budget.onModelResponse(900, emptyList(), "", true))
