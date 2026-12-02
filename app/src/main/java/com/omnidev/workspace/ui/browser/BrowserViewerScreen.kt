@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -45,6 +47,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,19 +84,30 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
+import com.omnidev.workspace.data.tools.BrowserAlerts
+import com.omnidev.workspace.data.vault.VaultAccessPolicy
 import com.omnidev.workspace.ui.motion.OmniAnimatedVisibility as AnimatedVisibility
 import com.omnidev.workspace.ui.motion.OmniIconButton
 
-// ── Terminal colors reused from AgentLiveConsole ──────────────────────────────
-private val BrowserBg       = Color(0xFF0D1117)
-private val BrowserGreen    = Color(0xFF3FB950)
-private val BrowserCyan     = Color(0xFF79C0FF)
-private val BrowserRed      = Color(0xFFF85149)
-private val BrowserGray     = Color(0xFF8B949E)
-private val BrowserYellow   = Color(0xFFD29922)
-private val BrowserBgLight  = Color(0xFF161B22)
-private val IncognitoBg     = Color(0xFF1A1025)
-private val IncognitoAccent = Color(0xFF9D5CDB)
+// Use the same Material theme as settings and chat, including light mode.
+private val BrowserBg: Color
+    @Composable get() = MaterialTheme.colorScheme.background
+private val BrowserBgLight: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+private val BrowserGreen: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val BrowserCyan: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val BrowserRed: Color
+    @Composable get() = MaterialTheme.colorScheme.error
+private val BrowserGray: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val BrowserYellow: Color
+    @Composable get() = MaterialTheme.colorScheme.tertiary
+private val IncognitoBg: Color
+    @Composable get() = MaterialTheme.colorScheme.tertiaryContainer
+private val IncognitoAccent: Color
+    @Composable get() = MaterialTheme.colorScheme.onTertiaryContainer
 
 /**
  * Full-screen browser viewer that lets the user inspect and control the agent's
@@ -109,17 +125,22 @@ private val IncognitoAccent = Color(0xFF9D5CDB)
 @Composable
 fun BrowserViewerScreen(
     viewModel: BrowserViewerViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenVault: (String?) -> Unit = {}
 ) {
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val browserError by viewModel.browserError.collectAsStateWithLifecycle()
     val browserHostResumed = rememberHostResumed()
     var autofillHelp by remember { mutableStateOf(false) }
     var adBlockHelp by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var notificationHelp by remember { mutableStateOf(false) }
     LaunchedEffect(browserHostResumed) {
         if (!browserHostResumed) {
             autofillHelp = false
             adBlockHelp = false
+            showMenu = false
+            notificationHelp = false
         }
     }
     if (browserHostResumed && browserError != null) {
@@ -157,6 +178,19 @@ fun BrowserViewerScreen(
     // Also trigger a refresh of any existing sessions that were created
     // before the Activity context was available (e.g., by the background agent).
     val ctx = LocalContext.current
+    var alertsEnabled by remember(ctx) { mutableStateOf(BrowserAlerts.enabled(ctx)) }
+    if (browserHostResumed && notificationHelp) {
+        AlertDialog(onDismissRequest = { notificationHelp = false },
+            title = { Text("Browser notifications") },
+            text = { Text("Omni can notify you about agent navigation. Websites cannot subscribe to standard background Web Push inside Android WebView. Use a supported external browser for site subscriptions. Private navigation does not generate activity receipts.") },
+            confirmButton = { TextButton(onClick = {
+                notificationHelp = false
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                }
+            }) { Text("Android settings") } },
+            dismissButton = { TextButton(onClick = { notificationHelp = false }) { Text("Close") } })
+    }
 
     // Refresh on viewer/context changes, new tabs or active-tab switches.
     // Title/URL/loading updates do not require reattaching every WebView or persisting tabs again.
@@ -172,7 +206,7 @@ fun BrowserViewerScreen(
                 title = {
                     Column {
                         Text(
-                            "Browser Viewer",
+                            if (activeSession?.isIncognito == true) "Private browser" else "Browser",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -193,27 +227,62 @@ fun BrowserViewerScreen(
                     }
                 },
                 actions = {
-                    // Live badge — shown when agent is actively loading a page
-                    if (activeSession?.isLoading == true) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = BrowserGreen.copy(alpha = 0.15f),
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            Text(
-                                "🤖 LIVE",
-                                color = BrowserGreen,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    OmniIconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Browser menu")
+                    }
+                    DropdownMenu(expanded = showMenu && browserHostResumed, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(text = { Text("New tab") }, onClick = {
+                            showMenu = false; viewModel.newSession()
+                        })
+                        DropdownMenuItem(text = { Text("New private tab") }, onClick = {
+                            showMenu = false; viewModel.newIncognitoSession()
+                        })
+                        DropdownMenuItem(text = { Text("OmniVault") }, onClick = {
+                            showMenu = false
+                            onOpenVault(activeSession?.takeUnless { it.isIncognito }?.currentUrl?.let(VaultAccessPolicy::canonicalOrigin))
+                        })
+                        if (activeSession != null && !activeSession.isIncognito) {
+                            DropdownMenuItem(text = { Text("Passwords & Autofill") }, onClick = {
+                                showMenu = false
+                                if (!viewModel.requestPasswordAutofill(activeSession.id, activeSession.currentUrl)) autofillHelp = true
+                            })
+                            if (activeSession.currentUrl.startsWith("https://")) {
+                                DropdownMenuItem(text = { Text("Open in browser for sign-in or Web Push") }, onClick = {
+                                    showMenu = false
+                                    if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, activeSession.currentUrl)) {
+                                        android.widget.Toast.makeText(ctx, "Could not open your secure browser.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                            }
+                        }
+                        if (activeSession != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (activeSession.adBlockingEnabled) "Disable ad blocking for site" else "Enable ad blocking for site") },
+                                enabled = !activeSession.isLoading && activeSession.rendererAvailable,
+                                onClick = {
+                                    showMenu = false
+                                    if (viewModel.setSiteAdBlocking(activeSession.id, activeSession.currentUrl, !activeSession.adBlockingEnabled)) {
+                                        adBlockHelp = true
+                                    } else {
+                                        android.widget.Toast.makeText(ctx, "Site changed or is not ready.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             )
                         }
+                        DropdownMenuItem(text = { Text(if (alertsEnabled) "Turn off browser activity alerts" else "Turn on browser activity alerts") }, onClick = {
+                            showMenu = false
+                            alertsEnabled = !alertsEnabled
+                            BrowserAlerts.setEnabledFromUser(ctx, alertsEnabled)
+                            if (alertsEnabled && !BrowserAlerts.available(ctx)) notificationHelp = true
+                        })
+                        DropdownMenuItem(text = { Text("Notification settings") }, onClick = {
+                            showMenu = false; notificationHelp = true
+                        })
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = BrowserBg,
-                    titleContentColor = Color.White,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
                     navigationIconContentColor = BrowserGray,
                     actionIconContentColor = BrowserGray
                 )
@@ -246,41 +315,16 @@ fun BrowserViewerScreen(
                 onReload   = { viewModel.reload() }
             )
 
-            if (activeSession != null && !activeSession.isIncognito) {
-                TextButton(enabled = browserHostResumed, onClick = {
-                    if (!viewModel.requestPasswordAutofill(activeSession.id, activeSession.currentUrl)) {
-                        autofillHelp = true
-                    }
-                }) {
-                    Text("Passwords & Autofill")
-                }
+            if (activeSession?.isLoading == true) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            if (activeSession != null) {
-                if (!activeSession.isIncognito && activeSession.currentUrl.startsWith("https://")) {
-                    TextButton(enabled = browserHostResumed && !activeSession.isLoading, onClick = {
-                        if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, activeSession.currentUrl)) {
-                            android.widget.Toast.makeText(ctx, "Could not open your secure browser.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text("Open in secure browser for sign-in") }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (activeSession.adBlockingEnabled) "Ad blocking on" else "Ad blocking off for this site",
-                        modifier = Modifier.weight(1f), color = BrowserGray,
-                        style = MaterialTheme.typography.labelSmall)
-                    TextButton(
-                        enabled = browserHostResumed && !activeSession.isLoading && activeSession.rendererAvailable,
-                        onClick = {
-                            if (viewModel.setSiteAdBlocking(activeSession.id, activeSession.currentUrl, !activeSession.adBlockingEnabled)) {
-                                adBlockHelp = true
-                            } else {
-                                android.widget.Toast.makeText(ctx, "Site changed or is not ready. Try again.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    ) { Text(if (activeSession.adBlockingEnabled) "Disable for site" else "Enable for site") }
-                }
+            if (activeSession?.isIncognito == true) {
+                Text("Private session · history is not saved", color = IncognitoAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.fillMaxWidth().background(IncognitoBg).padding(horizontal = 12.dp, vertical = 6.dp))
             }
-            HorizontalDivider(color = BrowserBgLight)
 
             // ── WebView embed OR empty state ──────────────────────────────────
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -330,37 +374,23 @@ private fun SessionTabBar(
     onNewSession: () -> Unit,
     onNewIncognitoSession: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(BrowserBgLight)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().background(BrowserBgLight).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        sessions.forEach { session ->
-            SessionTab(
-                session = session,
-                onSwitch = { onSwitchSession(session.id) },
-                onClose  = { onCloseSession(session.id) }
-            )
+        items(sessions, key = { it.id }) { session ->
+            SessionTab(session, { onSwitchSession(session.id) }, { onCloseSession(session.id) })
         }
-        // Normal new tab button
-        OmniIconButton(
-            onClick = onNewSession,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = "New session",
-                tint = BrowserGray, modifier = Modifier.size(16.dp))
+        item {
+            OmniIconButton(onClick = onNewSession) {
+                Icon(Icons.Filled.Add, contentDescription = "New tab", tint = BrowserGray)
+            }
         }
-        // Incognito new tab button
-        OmniIconButton(
-            onClick = onNewIncognitoSession,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(Icons.Filled.VisibilityOff, contentDescription = "New incognito session",
-                tint = IncognitoAccent, modifier = Modifier.size(16.dp))
+        item {
+            OmniIconButton(onClick = onNewIncognitoSession) {
+                Icon(Icons.Filled.VisibilityOff, contentDescription = "New private tab", tint = BrowserGray)
+            }
         }
     }
 }
@@ -414,8 +444,8 @@ private fun SessionTab(
         }
         Text(
             text = session.label,
-            color = if (session.isActive) Color.White else BrowserGray,
-            fontFamily = FontFamily.Monospace,
+            color = if (session.isIncognito) IncognitoAccent else if (session.isActive) MaterialTheme.colorScheme.onSurface else BrowserGray,
+            fontFamily = FontFamily.Default,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -469,12 +499,12 @@ private fun AddressBar(
             modifier = Modifier.weight(1f),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                color = Color.White
+                fontFamily = FontFamily.Default,
+                color = MaterialTheme.colorScheme.onSurface
             ),
             placeholder = {
                 Text("Enter URL…", fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace, color = BrowserGray)
+                    fontFamily = FontFamily.Default, color = BrowserGray)
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onNavigate(urlInput) }),
@@ -507,7 +537,7 @@ private fun NoSessionsPlaceholder(onNewSession: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No browser sessions", color = BrowserGray,
-                fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                fontFamily = FontFamily.Default, fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = onNewSession,
@@ -515,7 +545,7 @@ private fun NoSessionsPlaceholder(onNewSession: () -> Unit) {
             ) {
                 Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("New Session", fontFamily = FontFamily.Monospace)
+                Text("New Session", fontFamily = FontFamily.Default)
             }
         }
     }
@@ -526,7 +556,7 @@ private fun NoWebViewPlaceholder(onNewSession: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("WebView not available for this session",
-                color = BrowserGray, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                color = BrowserGray, fontFamily = FontFamily.Default, fontSize = 13.sp)
             TextButton(onClick = onNewSession) { Text("Restore tab") }
         }
     }
@@ -561,11 +591,11 @@ private fun BrowserToolsPanel(
             Icon(Icons.Filled.Cookie, null, tint = BrowserYellow, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
             Text("Browser Tools", color = BrowserYellow,
-                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             if (activeSession != null) {
                 Spacer(Modifier.width(6.dp))
                 Text("(${activeSession.label})", color = BrowserGray,
-                    fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    fontFamily = FontFamily.Default, fontSize = 10.sp)
             }
             Spacer(Modifier.weight(1f))
             Icon(
@@ -590,17 +620,17 @@ private fun BrowserToolsPanel(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Cookies", fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                        text = { Text("Cookies", fontFamily = FontFamily.Default, fontSize = 11.sp) }
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Storage", fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                        text = { Text("Storage", fontFamily = FontFamily.Default, fontSize = 11.sp) }
                     )
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        text = { Text("Session", fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                        text = { Text("Session", fontFamily = FontFamily.Default, fontSize = 11.sp) }
                     )
                 }
 
@@ -655,7 +685,7 @@ private fun CookiesTab(
             ) {
                 Icon(Icons.Filled.Add, null, tint = BrowserCyan, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add Cookie", color = BrowserCyan, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Text("Add Cookie", color = BrowserCyan, fontFamily = FontFamily.Default, fontSize = 11.sp)
             }
             Button(
                 onClick = { showClearConfirm = true },
@@ -664,13 +694,13 @@ private fun CookiesTab(
             ) {
                 Icon(Icons.Filled.Delete, null, tint = BrowserRed, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Clear All", color = BrowserRed, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Text("Clear All", color = BrowserRed, fontFamily = FontFamily.Default, fontSize = 11.sp)
             }
         }
 
         if (cookies.isEmpty()) {
             Text("No cookies", color = BrowserGray,
-                fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                fontFamily = FontFamily.Default, fontSize = 12.sp,
                 modifier = Modifier.padding(8.dp))
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -683,12 +713,12 @@ private fun CookiesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(name, color = BrowserCyan,
-                            fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                            fontFamily = FontFamily.Default, fontSize = 11.sp,
                             modifier = Modifier.widthIn(max = 130.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(" = ", color = BrowserGray, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Text(value, color = BrowserYellow,
-                            fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                        Text(" = ", color = BrowserGray, fontFamily = FontFamily.Default, fontSize = 11.sp)
+                        Text("••••••", color = BrowserYellow,
+                            fontFamily = FontFamily.Default, fontSize = 11.sp,
                             modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -735,7 +765,7 @@ private fun AddCookieDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Cookie", fontFamily = FontFamily.Monospace) },
+        title = { Text("Add Cookie", fontFamily = FontFamily.Default) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -773,19 +803,19 @@ private fun StorageTab(allowDialogs: Boolean, onClearLocalStorage: () -> Unit) {
 
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("localStorage", color = BrowserGray,
-            fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            fontFamily = FontFamily.Default, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Button(
             onClick = { showConfirm = true },
             colors = ButtonDefaults.buttonColors(containerColor = BrowserRed.copy(alpha = 0.15f))
         ) {
             Icon(Icons.Filled.Delete, null, tint = BrowserRed, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Clear localStorage", color = BrowserRed, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Text("Clear localStorage", color = BrowserRed, fontFamily = FontFamily.Default, fontSize = 11.sp)
         }
         Text(
             "Note: clears localStorage for the active session's current page.",
             color = BrowserGray.copy(alpha = 0.7f),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = FontFamily.Default,
             fontSize = 10.sp
         )
     }
@@ -821,7 +851,7 @@ private fun SessionInfoTab(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (activeSession == null) {
-            Text("No active session", color = BrowserGray, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text("No active session", color = BrowserGray, fontFamily = FontFamily.Default, fontSize = 12.sp)
             return@Column
         }
         SessionInfoRow("ID", activeSession.id)
@@ -840,9 +870,9 @@ private fun SessionInfoRow(label: String, value: String) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(label, color = BrowserGray, fontFamily = FontFamily.Monospace,
+        Text(label, color = BrowserGray, fontFamily = FontFamily.Default,
             fontSize = 11.sp, modifier = Modifier.width(80.dp))
-        Text(value, color = Color.White, fontFamily = FontFamily.Monospace,
+        Text(value, color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Default,
             fontSize = 11.sp, modifier = Modifier.weight(1f),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
