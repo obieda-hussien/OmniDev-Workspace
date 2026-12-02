@@ -1,0 +1,200 @@
+package com.omnidev.workspace.ui.settings
+
+import android.os.SystemClock
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.omnidev.workspace.data.admin.CredentialInputGate
+import com.omnidev.workspace.data.vault.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * Human-operated checkout, deliberately outside HeadlessBrowserManager.
+ * No tool catalog, agent JS bridge, clipboard, or reusable consent token.
+ */
+@Composable
+internal fun VaultSecureFillDialog(
+    vault: OmniVault,
+    record: FinanceVaultRecord,
+    field: VaultCardSelector.Field,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val session = remember { "omnidev_vault_" + UUID.randomUUID() }
+    var view by remember { mutableStateOf<WebView?>(null) }
+    var address by remember { mutableStateOf("") }
+    var loadedUrl by remember { mutableStateOf("") }
+    var allowedOrigin by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableStateOf(0L) }
+    var loading by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Enter the merchant HTTPS address.") }
+
+    DisposableEffect(session) {
+        var created: WebView? = null
+        if (CredentialInputGate.entering && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            try {
+                // The vault gate allows only one protected surface at a time.
+                val store = ProfileStore.getInstance()
+                store.allProfileNames.filter { it.startsWith("omnidev_vault_") }.forEach { name ->
+                    runCatching { store.deleteProfile(name) }
+                }
+                val browser = WebView(context)
+                created = browser
+                WebViewCompat.setProfile(browser, session)
+                val cookies = WebViewCompat.getProfile(browser).cookieManager
+                cookies.setAcceptCookie(true)
+                cookies.setAcceptThirdPartyCookies(browser, false)
+                browser.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    javaScriptCanOpenWindowsAutomatically = false
+                    setSupportMultipleWindows(false)
+                    cacheMode = WebSettings.LOAD_NO_CACHE
+                    if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
+                }
+                browser.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
+                        request.isForMainFrame && VaultAccessPolicy.canonicalOrigin(request.url.toString()) != allowedOrigin
+
+                    override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        revision++
+                        loading = true
+                        loadedUrl = ""
+                        if (VaultAccessPolicy.canonicalOrigin(url.orEmpty()) != allowedOrigin) v?.stopLoading()
+                    }
+
+                    override fun onPageFinished(v: WebView?, url: String?) {
+                        loadedUrl = url.orEmpty().takeIf { VaultAccessPolicy.canonicalOrigin(it) == allowedOrigin }.orEmpty()
+                        loading = false
+                    }
+                }
+                view = browser
+            } catch (_: Exception) {
+                status = "An isolated browser could not be opened. No credential was released."
+            }
+        } else {
+            status = "Isolated WebView profiles are unavailable. Update Android System WebView."
+        }
+        onDispose {
+            view = null
+            created?.let { browser ->
+                runCatching {
+                    (browser.parent as? android.view.ViewGroup)?.removeView(browser)
+                    browser.stopLoading()
+                    browser.destroy()
+                }
+            }
+            runCatching { ProfileStore.getInstance().deleteProfile(session) }
+        }
+    }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(
+        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
+    )) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Secure checkout", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onClose) { Text("Close") }
+                }
+                Text("${record.issuer} · •••• ${record.lastFour} · ${field.label}")
+                OutlinedTextField(address, { address = it.take(2048) }, singleLine = true,
+                    label = { Text("Merchant HTTPS URL") }, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                Button(enabled = !busy && view != null && VaultAccessPolicy.canonicalOrigin(address) != null,
+                    onClick = {
+                        val url = address.trim()
+                        allowedOrigin = VaultAccessPolicy.canonicalOrigin(url)
+                        loadedUrl = ""
+                        view?.loadUrl(url)
+                        status = "Focus the matching payment input on the merchant page."
+                    }) { Text("Open merchant") }
+                Text(allowedOrigin.orEmpty(), style = MaterialTheme.typography.labelMedium)
+                Text(status, style = MaterialTheme.typography.bodySmall)
+                val browser = view
+                if (browser != null) {
+                    AndroidView(factory = { browser }, modifier = Modifier.weight(1f).fillMaxWidth())
+                } else Spacer(Modifier.weight(1f))
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !busy && !loading && browser != null && loadedUrl.isNotBlank(),
+                    onClick = {
+                        val current = browser ?: return@Button
+                        val target = VaultFillPolicy.target(loadedUrl, "$session:$revision", field) ?: return@Button
+                        val grant = VaultFillPolicy.Grant(target, SystemClock.elapsedRealtime())
+                        busy = true
+                        scope.launch {
+                            try {
+                                val secret = withContext(Dispatchers.IO) {
+                                    val card = vault.readFinanceCard(record.id)
+                                    check(card.number.takeLast(4) == record.lastFour)
+                                    when (field) {
+                                        VaultCardSelector.Field.NUMBER -> card.number
+                                        VaultCardSelector.Field.HOLDER -> card.holder
+                                        VaultCardSelector.Field.EXPIRY -> card.expiry
+                                        VaultCardSelector.Field.CVV -> card.verificationCode
+                                    }
+                                }
+                                val actual = VaultFillPolicy.target(current.url.orEmpty(), "$session:$revision", field)
+                                if (!CredentialInputGate.entering || view !== current || loading || actual == null ||
+                                    !grant.consume(actual, SystemClock.elapsedRealtime())) {
+                                    status = "Page or approval changed. Nothing was filled."
+                                } else {
+                                    // Only the focused top-document input with a matching standard HTML
+                                    // autocomplete token may receive the field. Never submit a form.
+                                    val script = """(function(){
+                                      if(location.href!==${JSONObject.quote(target.documentUrl)} || location.origin!==${JSONObject.quote(target.origin)})return false;
+                                      var e=document.activeElement;
+                                      if(!e || e.tagName!=='INPUT' || e.disabled || e.readOnly || e.ownerDocument!==document)return false;
+                                      if((e.autocomplete||'').toLowerCase().split(/\\s+/).indexOf(${JSONObject.quote(VaultFillPolicy.autocomplete(field))})<0)return false;
+                                      var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+                                      setter.call(e,${JSONObject.quote(secret)});
+                                      e.dispatchEvent(new Event('input',{bubbles:true}));
+                                      e.dispatchEvent(new Event('change',{bubbles:true}));
+                                      return true;
+                                    })()"""
+                                    current.evaluateJavascript(script) { result ->
+                                        status = if (result == "true") "Field filled locally. Review the page and submit yourself."
+                                            else "Field was not filled. Focus the matching payment field."
+                                        busy = false
+                                    }
+                                    return@launch
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                status = "Secure fill failed. No credential was returned to the agent."
+                            } finally {
+                                grant.revoke()
+                            }
+                            busy = false
+                        }
+                    }) { Text("Approve & fill ${field.label}") }
+            }
+        }
+    }
+}
