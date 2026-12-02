@@ -11,6 +11,23 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     private val catalog = contracts.mapValues { (_, candidates) -> candidates.first() }
     private val corrections = ToolCorrectionAdvisor(definitions.distinct())
 
+    /** Only the documented legacy field names are rewritten, with no change to script bytes. */
+    internal fun correctRuntimeAlias(call: ToolCall): ToolCall {
+        if (!isRuntimeShellAlias(call) || call.correctionOrigin != null ||
+            call.arguments.keys != setOf("action", "command") || !corrections.hasUniqueContract(call.name)) return call
+        val script = call.arguments.getValue("command")
+        if (script.isBlank()) return call
+        val corrected = call.copy(
+            arguments = mapOf("action" to "shell_script", "script" to script),
+            correctionOrigin = "action=shell, parameter=command"
+        )
+        return if (checkExact(corrected) == null) corrected else call
+    }
+
+    private fun isRuntimeShellAlias(call: ToolCall): Boolean =
+        call.argumentError == null && call.name == "agent_runtime" && call.arguments["action"] == "shell" &&
+            catalog[call.name]?.parameters?.any { it.name == "action" && "shell_script" in it.allowedValues } == true
+
     fun check(call: ToolCall): ToolExecutionResult? {
         if ((contracts[call.name]?.size ?: 0) > 1) return denied("AMBIGUOUS_TOOL_CONTRACT", "Conflicting definitions for this tool name. Choose another registered capability or resolve the catalog conflict.")
         val failure = checkExact(call)
@@ -20,7 +37,10 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         if (call.argumentError?.startsWith("OPERATION_UNRESOLVED:") == true) return failure
         val code = if (report.issues.any { it.kind == ToolContractIssueKind.UNKNOWN_TOOL }) "TOOL_NOT_EXPOSED"
             else failure?.classification ?: "INVALID_TOOL_ARGUMENTS"
-        return denied(code, report.render())
+        val exactAlias = if (isRuntimeShellAlias(call)) {
+            " Exact schema candidate: shell_script with script; provide only one script value."
+        } else ""
+        return denied(code, report.render() + exactAlias)
     }
 
     private fun checkExact(call: ToolCall): ToolExecutionResult? {
