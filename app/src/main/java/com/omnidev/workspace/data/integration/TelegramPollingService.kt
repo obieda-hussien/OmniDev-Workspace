@@ -136,7 +136,9 @@ class TelegramPollingService : Service() {
         private const val TELEGRAM_AGENT_CONTEXT =
             "This is a Telegram Agent session. For device actions, use the permitted tools in the current run " +
                 "and report the actual result or blocker. Do not infer missing permissions from earlier replies. " +
-                "A local screenshot is not a delivered Telegram photo. Claim delivery only after Telegram confirms it."
+                "For an explicitly requested attachment, use telegram_bot upload_photo, upload_video, or " +
+                "upload_document with file_path. Use upload_screenshot after opening the requested app " +
+                "when the user asks to send a screenshot. Omit chat_id. Claim delivery only after Telegram confirms it."
 
         /** System prompt for CHAT mode on Telegram. */
         private const val TELEGRAM_SYSTEM_PROMPT =
@@ -795,27 +797,34 @@ class TelegramPollingService : Service() {
             val history = sessionHistory.getOrPut(chatId) { mutableListOf() }
 
             val replyBuilder = StringBuilder()
-            val result = withTypingIndicator(token, chatId) {
-                withTimeoutOrNull(AGENT_TIMEOUT_MS) {
-                    agentPipeline.execute(
-                        userMessage = text,
-                        conversationHistory = history.toList(),
-                        modelId = modelId,
-                        scopePath = scope,
-                        userContext = listOfNotNull(persona?.takeIf { it.isNotBlank() }, TELEGRAM_AGENT_CONTEXT)
-                            .joinToString("\n"),
-                        disabledToolNames = setOf("learned_routine")
-                    ).collect { event ->
-                        when (event) {
-                            is AgentEvent.FinalAnswer -> {
-                                replyBuilder.clear()
-                                replyBuilder.append(event.content)
+            val upload = TelegramMediaUpload(token, chatId) {
+                settingsRepository.observeTelegramBotToken().first() == token &&
+                    ownerLinkStore.isAuthorized(token, chatId, chatId, "private")
+            }
+            val result = withContext(upload) {
+                withTypingIndicator(token, chatId) {
+                    withTimeoutOrNull(AGENT_TIMEOUT_MS) {
+                        agentPipeline.execute(
+                            userMessage = text,
+                            conversationHistory = history.toList(),
+                            modelId = modelId,
+                            scopePath = scope,
+                            userContext = listOfNotNull(persona?.takeIf { it.isNotBlank() }, TELEGRAM_AGENT_CONTEXT)
+                                .joinToString("\n"),
+                            disabledToolNames = setOf("learned_routine"),
+                            preferredToolNames = setOf("telegram_bot")
+                        ).collect { event ->
+                            when (event) {
+                                is AgentEvent.FinalAnswer -> {
+                                    replyBuilder.clear()
+                                    replyBuilder.append(event.content)
+                                }
+                                is AgentEvent.Error -> replyBuilder.append("\n⚠️ ${event.message}")
+                                else -> Unit
                             }
-                            is AgentEvent.Error -> replyBuilder.append("\n⚠️ ${event.message}")
-                            else -> Unit
                         }
+                        true
                     }
-                    true
                 }
             }
 

@@ -27,14 +27,16 @@ object TelegramBotTool {
             description = "Full Telegram Bot API integration. Actions: send_message, reply_to, " +
                 "forward_message, get_updates, get_bot_info, get_chat_info, delete_message, " +
                 "pin_message, set_commands, react, send_photo, send_document, send_location, " +
-                "send_live_location, send_contact, get_file. " +
+                "send_live_location, send_contact, get_file. In a paired Telegram Agent session: " +
+                "upload_photo, upload_video, upload_document, upload_screenshot deliver to the current owner chat. " +
                 "Requires Telegram Bot Token in Settings → Integrations.",
             parameters = listOf(
                 ToolParameter(
                     "action", "string",
                     "One of: send_message, reply_to, forward_message, get_updates, get_bot_info, " +
                         "get_chat_info, delete_message, pin_message, set_commands, react, send_photo, " +
-                        "send_document, send_location, send_live_location, send_contact, get_file.",
+                        "send_document, send_location, send_live_location, send_contact, get_file, " +
+                        "upload_photo, upload_video, upload_document, upload_screenshot.",
                     required = true
                 ),
                 ToolParameter("chat_id", "string", "Target chat / group / channel ID or @username.", required = false),
@@ -49,6 +51,7 @@ object TelegramBotTool {
                 ToolParameter("emoji", "string", "Reaction emoji for react (e.g. '👍','❤️','🔥','😂').", required = false),
                 ToolParameter("photo", "string", "Photo URL or file_id for send_photo.", required = false),
                 ToolParameter("document", "string", "Document URL or file_id for send_document.", required = false),
+                ToolParameter("file_path", "string", "Workspace file path for upload_photo, upload_video, or upload_document.", required = false),
                 ToolParameter("caption", "string", "Caption text for send_photo / send_document.", required = false),
                 ToolParameter("latitude", "string", "Latitude for send_location / send_live_location.", required = false),
                 ToolParameter("longitude", "string", "Longitude for send_location / send_live_location.", required = false),

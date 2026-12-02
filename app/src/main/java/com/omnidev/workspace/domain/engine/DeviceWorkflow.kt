@@ -65,7 +65,8 @@ internal object DeviceWorkflow {
         return buildList {
             if (SpotifyPlayback.requested(goal) != null && ok.none { it.tool == "media_control" && "action=info" in it.target })
                 add("Search for the requested title and artist in Spotify with semantic_ui, then verify playback with media_control info.")
-            if (captureRequested(goal) && ok.none { it.tool == "screenshot_tool" || it.tool == "visual_inspector" })
+            if (captureRequested(goal) && ok.none { it.tool == "screenshot_tool" || it.tool == "visual_inspector" ||
+                    it.tool == "telegram_bot" && "action=upload_screenshot" in it.target.split(' ') })
                 add("Capture the requested screen with a permitted tool, or report the capture blocker.")
             if (notifications.containsMatchIn(goal) && ok.none { it.tool == "read_notifications" && it.target in setOf("", "operation=read") })
                 add("Read the requested notifications and summarize the returned alerts.")
