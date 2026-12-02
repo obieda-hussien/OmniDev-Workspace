@@ -39,7 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * must exist first, then the user still gets an origin-level prompt.
  */
 internal class BrowserChromeClient(
-    private val activity: Activity
+    private val activity: Activity,
+    private val isIncognito: Boolean = false
 ) : WebChromeClient() {
 
     companion object {
@@ -205,6 +206,11 @@ internal class BrowserChromeClient(
         val parent = view ?: return false
         val message = resultMsg ?: return false
         if (!isUserGesture || !BrowserDialogSafety.isUsable(activity, parent)) return false
+        // A transient popup must never fall back to the regular cookie profile.
+        if (isIncognito) {
+            Toast.makeText(activity, "Open the link directly in the private tab.", Toast.LENGTH_SHORT).show()
+            return false
+        }
 
         val transport = message.obj as? WebView.WebViewTransport ?: return false
         val popup = WebView(activity)
