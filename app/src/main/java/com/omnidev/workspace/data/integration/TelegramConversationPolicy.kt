@@ -8,6 +8,13 @@ internal object TelegramConversationPolicy {
     private val command = Regex("^/([a-zA-Z][a-zA-Z0-9_]*)(?:@([a-zA-Z0-9_]+))?(?=\\s|$)")
     private val sessionAlias = Regex("^session(?:\\s+|$)", RegexOption.IGNORE_CASE)
     private val reasoning = Regex("(?is)(?:<|&lt;)(think|thinking)(?:>|&gt;).*?(?:(?:<|&lt;)/\\1(?:>|&gt;)|\\z)")
+    private val toolEnvelope = Regex("""(?i)(?:<|&lt;)\s*/?\s*omni\\?_tool\\?_call\b|\{\s*"omni_tool_call"\s*:""")
+    private val stickerRequest = Regex(
+        """(?i)^(?:send(?: me)? (?:a )?sticker|(?:ابعت[\s\u00a0]*لي|ابعث[\s\u00a0]*لي|بعت[\s\u00a0]*لي)[\s\u00a0]+(?:استيكر|ستيكر|ملصق))[.!؟\s]*$"""
+    )
+
+    fun requestsSticker(text: String): Boolean = stickerRequest.matches(text.trim())
+
     private val toolClaim = Regex("(?im)^[ \\t]*(?:Selected capability|Tool Action|Verification Result):[ \\t]*(?!None[ \\t]*\\r?$)\\S")
     private val reportField = Regex("(?im)^[ \\t]*(?:Objective|Selected capability|Tool Action|Verification Result|Blockers):[^\\r\\n]*")
     private val deviceQuery = Regex(
@@ -39,7 +46,9 @@ internal object TelegramConversationPolicy {
     }
 
     fun visibleReply(text: String, chatHasNoTools: Boolean = false): String {
-        val visible = reasoning.replace(text, "")
+        val envelope = toolEnvelope.find(text)
+        // Suppress the remaining text if the provider emitted a partial or repeated envelope.
+        val visible = reasoning.replace(if (envelope == null) text else text.substring(0, envelope.range.first), "")
         if (chatHasNoTools && toolClaim.containsMatchIn(visible)) {
             return "Chat mode did not run any tools. Use /mode to check the active mode."
         }

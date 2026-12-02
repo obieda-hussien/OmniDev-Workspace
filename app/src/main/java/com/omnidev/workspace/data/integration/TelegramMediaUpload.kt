@@ -49,10 +49,22 @@ internal class TelegramMediaUpload(
 
     private val attempted = ConcurrentHashMap.newKeySet<String>()
 
+    @Volatile private var receipt: ToolExecutionResult? = null
+
+    fun confirmedReceipt(): ToolExecutionResult? = receipt
+
+    fun permitsBotAction(action: String?, args: Map<String, String>): Boolean =
+        action == "get_bot_info" ||
+            (action in setOf("send_message", "reply_to", "react", "send_photo", "send_document", "get_chat_info") &&
+                args["chat_id"]?.trim() == chatId.toString())
+
+    suspend fun isAuthorized(): Boolean = stillAuthorized()
+
     enum class Kind(val method: String, val field: String, val maxBytes: Long) {
         PHOTO("sendPhoto", "photo", 10_000_000),
         VIDEO("sendVideo", "video", 50_000_000),
-        DOCUMENT("sendDocument", "document", 50_000_000)
+        DOCUMENT("sendDocument", "document", 50_000_000),
+        STICKER("sendSticker", "sticker", 512_000)
     }
 
     suspend fun file(scope: String?, args: Map<String, String>): ToolExecutionResult {
@@ -69,6 +81,12 @@ internal class TelegramMediaUpload(
 
     suspend fun screenshot(jpeg: ByteArray, caption: String?): ToolExecutionResult =
         upload(Kind.PHOTO, "screenshot.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()), caption, "screenshot")
+
+    suspend fun libraryPhoto(name: String, mimeType: String, bytes: ByteArray): ToolExecutionResult =
+        upload(Kind.PHOTO, name, bytes.toRequestBody(mimeType.toMediaType()), null, "library-photo")
+
+    suspend fun sticker(webp: ByteArray): ToolExecutionResult =
+        upload(Kind.STICKER, "omni.webp", webp.toRequestBody("image/webp".toMediaType()), null, "sticker")
 
     private suspend fun upload(
         kind: Kind, name: String, body: RequestBody, caption: String?, fileKey: String
@@ -98,7 +116,7 @@ internal class TelegramMediaUpload(
                     if (response.isSuccessful && json?.optBoolean("ok") == true &&
                         messageId > 0 && result?.optJSONObject("chat")?.optLong("id") == chatId) {
                         ToolExecutionResult("Sent to the paired Telegram chat. message_id=$messageId",
-                            verification = "Telegram message_id=$messageId")
+                            verification = "Telegram message_id=$messageId").also { receipt = it }
                     } else {
                         failed("Telegram did not confirm delivery. Check the chat before retrying.", "TELEGRAM_UPLOAD_UNCERTAIN")
                     }

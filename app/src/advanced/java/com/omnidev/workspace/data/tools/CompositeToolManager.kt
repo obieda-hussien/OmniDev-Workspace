@@ -681,9 +681,9 @@ class CompositeToolManager(
             // ── Telegram bot tool ──
             "telegram_bot" -> {
                 val action = arguments["action"]?.trim()?.lowercase()
+                val upload = kotlinx.coroutines.currentCoroutineContext()[com.omnidev.workspace.data.integration.TelegramMediaUpload]
                 if (action in setOf("upload_photo", "upload_video", "upload_document", "upload_screenshot")) {
-                    val upload = kotlinx.coroutines.currentCoroutineContext()[com.omnidev.workspace.data.integration.TelegramMediaUpload]
-                        ?: return ToolExecutionResult("Local upload requires a paired Telegram Agent session.", true)
+                    if (upload == null) return ToolExecutionResult("Local upload requires a paired Telegram Agent session.", true)
                     if (arguments.containsKey("chat_id")) {
                         return ToolExecutionResult("Local uploads go to the paired chat. Omit chat_id.", true)
                     }
@@ -699,6 +699,13 @@ class CompositeToolManager(
                     }
                     return upload.file(scopePath, arguments)
                 }
+                if (action == "get_updates" && com.omnidev.workspace.data.integration.TelegramPollingService.isRunning) {
+                    return ToolExecutionResult("The Telegram listener is already receiving updates. Use /contact to wait for a peer reply.", true)
+                }
+                if (upload != null && (!upload.isAuthorized() || !upload.permitsBotAction(action, arguments))) {
+                    return ToolExecutionResult("This Telegram run can only use the paired chat. Use /contact for an external recipient.", true)
+                }
+
                 val botToken = settingsRepository?.observeTelegramBotToken()?.first()
                 TelegramBotTool.execute(botToken = botToken, args = arguments)
             }
