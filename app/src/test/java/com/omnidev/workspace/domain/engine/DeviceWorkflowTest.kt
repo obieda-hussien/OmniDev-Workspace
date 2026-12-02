@@ -17,6 +17,23 @@ class DeviceWorkflowTest {
         ledger.record(call, ToolCallResult(call.id, name, if (error) "Unavailable" else "Observed result", error))
     }
 
+    @Test fun egyptianScreenshotRequestsRequireBothLaunchAndCapture() {
+        for (request in listOf(
+            "افتح اليوتيوب و خد اسكرين",
+            "افتح اليوتيوب و خد اسكرين و ابعتهالي بقولك بطل غباء"
+        )) {
+            val evidence = RunEvidenceLedger("telegram")
+            assertTrue(DeviceWorkflow.tracked(request))
+            assertEquals(2, DeviceWorkflow.missing(request, evidence.snapshot()).size)
+            val launch = ToolCall("launch", "app_manager_tool", mapOf(
+                "action" to "launch_app", "packageName" to "com.google.android.youtube"
+            ))
+            evidence.record(launch, ToolCallResult(launch.id, launch.name, "YouTube opened", false))
+            assertEquals(1, DeviceWorkflow.missing(request, evidence.snapshot()).size)
+        }
+        assertFalse(DeviceWorkflow.tracked("ازاي افتح اليوتيوب و خد اسكرين"))
+    }
+
     @Test fun launchAndFailedSearchCannotFinishTheWorkflow() {
         assertFalse(DeviceWorkflow.tracked("How do I search YouTube?"))
         assertTrue(PlanningTrigger.complex(goal))

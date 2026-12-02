@@ -49,10 +49,10 @@ internal fun TelegramWorkspaceSetting(settings: SettingsRepository) {
         }
     }
 
-    Text("Project folder", style = MaterialTheme.typography.labelLarge)
+    Text("Project folder (optional)", style = MaterialTheme.typography.labelLarge)
     Text(
         target?.takeIf { it.isNotBlank() && it != "/" }?.substringAfterLast('/')
-            ?: "Choose a folder to enable Telegram Agent or Swarm mode.",
+            ?: "Agent and Swarm use private app storage by default.",
         style = MaterialTheme.typography.bodySmall
     )
     OutlinedButton(onClick = { picker.launch(null) }) { Text("Choose project folder") }
