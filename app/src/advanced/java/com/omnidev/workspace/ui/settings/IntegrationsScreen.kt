@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
  * All credentials are stored in the app's private DataStore.
  */
 private val extraGoogleConnections = listOf(
+    Triple(GOOGLE_CONNECTION_SETUP, "Google connection setup", "Android OAuth package and signing SHA-1 for all Google services"),
     Triple("google_tasks", "Google Tasks", "Read task lists or enable task creation and completion"),
     Triple("google_contacts", "Google Contacts", "Search contacts or enable contact creation"),
     Triple("google_editors", "Google Docs, Sheets & Slides", "Create and edit Docs or Sheets; read a specific presentation"),

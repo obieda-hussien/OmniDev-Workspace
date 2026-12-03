@@ -91,6 +91,7 @@ fun IntegrationsLinkedAccountsScreen(
     extraGoogleService?.let { tool ->
         ModalBottomSheet(onDismissRequest = { extraGoogleService = null }) {
             when (tool) {
+                GOOGLE_CONNECTION_SETUP -> GoogleConnectionSetupPanel()
                 "google_tasks" -> TasksAccessPanel()
                 "google_contacts" -> ContactsAccessPanel()
                 "google_editors" -> GoogleEditorAccessPanel()
