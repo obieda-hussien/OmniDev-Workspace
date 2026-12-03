@@ -1,0 +1,49 @@
+family	locale	label	text
+worktree	en	1	Check whether my second worktree still has uncommitted changes before I remove it.
+worktree	en	0	Explain why a second worktree can have uncommitted changes, with a made-up example.
+worktree	arz	1	بص على الworktree التاني عندي وقولي لو فيه تعديلات لسه متسجلتش قبل ما أشيله.
+worktree	arz	0	اشرحلي بمثال من عندك إزاي الworktree التاني ممكن يكون فيه تعديلات مش متسجلة.
+submodule	en	1	Look at the actual commit pinned for each submodule in this checkout and tell me which is behind.
+submodule	en	0	Explain what a pinned submodule commit means and why it can fall behind.
+submodule	arz	1	شوف الsubmodules في النسخة المفتوحة دي وقولي كل واحد واقف على أنهي كوميت ومتأخر ولا لأ.
+submodule	arz	0	فهمني يعني إيه كوميت ثابت للsubmodule وإمتى ممكن يتقال عليه متأخر.
+gradle-deps	en	1	Read the dependency report from my last Gradle build and find the library that pulled in two versions.
+gradle-deps	en	0	Show me an invented Gradle dependency report where one library pulls in two versions.
+gradle-deps	arz	1	شوف تقرير المكتبات بتاع آخر build عندي وطلعلي مين اللي جاب نسختين من نفس المكتبة.
+gradle-deps	arz	0	وريني شكل تقرير Gradle بمثال خيالي فيه مكتبة جايبة نسختين من مكتبة تانية.
+lint-output	en	1	Open the lint output from this Android build and tell me which check actually failed.
+lint-output	en	0	Tell me what Android lint checks and how a typical failure is shown.
+lint-output	arz	1	افتح ناتج lint بتاع البيلد ده وقولي أنهي فحص اللي وقع بالظبط.
+lint-output	arz	0	عايز أفهم lint بتاع Android بيفحص إيه وبنشوف الفشل شكله إزاي عادة.
+artifact-abi	en	1	Inspect the APK this build produced and tell me which CPU ABIs are packaged inside it.
+artifact-abi	en	0	What are the common CPU ABIs in an APK, and when would a developer package more than one?
+artifact-abi	arz	1	افحص الـAPK اللي طلع من البيلد ده وقولي معماريات المعالج اللي جواه.
+artifact-abi	arz	0	يعني إيه معماريات المعالج في الـAPK وليه واحد ممكن يحط أكتر من معمارية؟
+release-tags	en	1	Check the tags in my local repository and tell me which tag points at the current HEAD.
+release-tags	en	0	Teach me how Git tags relate to HEAD without looking at any repository.
+release-tags	arz	1	راجع التاجات في الريبو اللي قدامك وقولي أنهي واحد بيشاور على HEAD الحالي.
+release-tags	arz	0	فهمني علاقة التاج بـHEAD في Git من غير ما تبص في أي ريبو.
+android-storage	en	1	Check my connected Android phone and show how much storage is free right now.
+android-storage	en	0	Explain the difference between free storage and available RAM on an Android phone.
+android-storage	arz	1	بص على تليفون الأندرويد المتوصل وقولي فاضل كام مساحة تخزين دلوقتي.
+android-storage	arz	0	اشرح الفرق بين مساحة التخزين الفاضية والرام المتاحة في الأندرويد.
+adb-devices	en	1	List the Android devices ADB sees on this computer and identify any that aren't authorized.
+adb-devices	en	0	What does unauthorized mean in an ADB device list, in general?
+adb-devices	arz	1	شوف ADB شايف أنهي أجهزة على الكمبيوتر ده وحدد اللي لسه مش متصرّح بيه.
+adb-devices	arz	0	يعني إيه unauthorized في ليستة أجهزة ADB بشكل عام؟
+display-mode	en	1	Inspect the attached tablet's current display settings and tell me its active refresh rate.
+display-mode	en	0	Explain why a tablet's active refresh rate can differ from its advertised maximum.
+display-mode	arz	1	راجع إعدادات الشاشة على التابلت المتوصل وقولي تردد التحديث الفعلي حاليًا.
+display-mode	arz	0	ليه التردد الفعلي لشاشة التابلت ممكن يختلف عن أعلى رقم مكتوب في المواصفات؟
+jvm-unit-log	en	1	Read the latest JVM unit-test report from this build and count the tests that were skipped.
+jvm-unit-log	en	0	Explain how a skipped JVM unit test differs from a failed one.
+jvm-unit-log	arz	1	اقرأ آخر تقرير اختبارات JVM في البيلد ده واحسب كام اختبار اتعمله skip.
+jvm-unit-log	arz	0	قوللي الفرق بين اختبار JVM اتعمله skip واختبار فشل.
+build-manifest	en	1	Check the manifest emitted by this Android build and report its declared minimum SDK.
+build-manifest	en	0	Explain what minimum SDK means in a generated Android manifest.
+build-manifest	arz	1	بص على المانيفست اللي طلع من البيلد ده وقولي أقل SDK مكتوب فيه كام.
+build-manifest	arz	0	اشرحلي يعني إيه أقل SDK مكتوب في مانيفست أندرويد.
+package-inventory	en	1	Inspect the package listing on my connected Android device and check whether my test app is installed.
+package-inventory	en	0	Explain how Android distinguishes an installed package from a downloaded APK.
+package-inventory	arz	1	راجع ليستة الباكدجات على الموبايل المتوصل وشوف تطبيق الاختبار بتاعي متثبت ولا لأ.
+package-inventory	arz	0	فهمني أندرويد بيفرّق إزاي بين باكدج متثبتة وملف APK متحمّل.

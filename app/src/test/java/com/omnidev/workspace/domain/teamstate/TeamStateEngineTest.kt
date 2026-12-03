@@ -149,7 +149,40 @@ class TeamStateEngineTest {
         assertTrue(runCatching { r.store.claim("team", 7, "next") }.isFailure)
         assertEquals(listOf("write"), r.store.summaries(7).single().workers.first().unresolvedCalls)
     }
-    @Test fun `runtime proof of no dispatch permits restart without claiming completion`() = runTest {
+    @Test fun `preflight rejection permits the next attempt without manual reconciliation`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a,
+            AgentEvent.ToolResult(call.name, "Batch rejected", true, 1, evidence, "BATCH_PREFLIGHT_BLOCKED"))
+        assertTrue(r.store.load("team")!!.attempts.single().operations.single().notExecuted)
+        assertEquals(2, r.begin(attempt = 2).attempt)
+    }
+
+    @Test fun `provider validation error remains blocked even in an older persisted snapshot`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "github_manager", mapOf("action" to "request"))
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a,
+            AgentEvent.ToolResult(call.name, "HTTP 422", true, 1, evidence, "INVALID_TOOL_ARGUMENTS"))
+        val saved = r.store.load("team")!!
+        val attempt = saved.attempts.single()
+        val operation = attempt.operations.single()
+        assertFalse(operation.notExecuted)
+        assertTrue(operation.blocksRetry)
+
+        r.backend.data["team"] = Json.encodeToString(saved.copy(attempts =
+            listOf(attempt.copy(operations = listOf(operation.copy(notExecuted = true))))))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertEquals(listOf(call.id), r.store.summaries(7).single().workers.first().unresolvedCalls)
+    }
+
+    @Test fun `durable runtime proof permits restart without accepting work`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         val call = ToolCall("write", "write_file", mapOf("path" to "/tmp/Source.kt"))
         r.store.beforeTool("team", "owner", a, call)
@@ -157,7 +190,6 @@ class TeamStateEngineTest {
             EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
         r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Stopped before dispatch", true, 1,
             evidence, "RUN_REDIRECTED", knownNotDispatched = true))
-
         r.recreate()
         val recovery = r.store.summaries(7).single()
         assertTrue(recovery.canResume)
@@ -168,20 +200,20 @@ class TeamStateEngineTest {
         assertFalse(r.store.accepted(r.store.load("team")!!, a.task.id))
     }
 
-    @Test fun `classification alone cannot clear a write even if it says preflight blocked`() = runTest {
+    @Test fun `confirmed dispatch overrides even a matching preflight classification`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         val call = ToolCall("write", "write_file", emptyMap())
         r.store.beforeTool("team", "owner", a, call)
         val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
             EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
-        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "BATCH_PREFLIGHT_BLOCKED", true, 1,
-            evidence, "BATCH_PREFLIGHT_BLOCKED"))
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Fake preflight", true, 1,
+            evidence, "BATCH_PREFLIGHT_BLOCKED", knownNotDispatched = false))
         r.recreate()
         assertFalse(r.store.summaries(7).single().canResume)
         assertEquals(listOf(call.id), r.store.summaries(7).single().workers.first().unresolvedCalls)
     }
 
-    @Test fun `a later rejected result cannot clear an already successful write`() = runTest {
+    @Test fun `older preflight snapshot cannot treat recorded success as never run`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         val call = ToolCall("write", "write_file", emptyMap())
         r.store.beforeTool("team", "owner", a, call)
@@ -194,6 +226,23 @@ class TeamStateEngineTest {
         assertFalse(r.store.summaries(7).single().canResume)
         assertTrue(r.store.load("team")!!.attempts.single().operations.single().succeeded)
     }
+
+    @Test fun `runtime proof cannot clear a different tool or bypass user intervention`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.ERROR,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Wrong tool", true, 1,
+            evidence.copy(tool = "append_file"), "RUN_REDIRECTED", knownNotDispatched = true))
+        assertTrue(r.store.load("team")!!.attempts.single().operations.single().blocksRetry)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Permission needed", true, 1,
+            evidence, "CONFIRMATION_REQUIRED", knownNotDispatched = true))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertTrue(r.store.load("team")!!.attempts.single().intervention)
+    }
+
     @Test fun `read-only result cannot reconcile an earlier mutation`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         r.store.beforeTool("team", "owner", a, ToolCall("write", "write_file", emptyMap()))

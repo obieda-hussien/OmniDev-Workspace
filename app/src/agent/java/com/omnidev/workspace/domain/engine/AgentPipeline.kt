@@ -1125,6 +1125,10 @@ When improving: keep every other sentence, the structure, the language and the l
             runtimeBackends?.before(call)?.let { return it }
             // Write-ahead: the call is durably marked RUNNING before it executes; refused when that cannot be stored.
             (recorder?.gateRunning(call) as? com.omnidev.workspace.domain.taskstate.RunGate.Blocked)?.let {
+                if (it.classification == "PRIOR_MUTATION_OUTCOME_UNKNOWN" ||
+                    it.classification == "DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED") {
+                    dispatchJournal.blockedByPriorEffect(call.id)
+                }
                 return ToolExecutionResult(it.output, true, classification = it.classification, retryable = false)
             }
             beforeToolExecution?.invoke(call)

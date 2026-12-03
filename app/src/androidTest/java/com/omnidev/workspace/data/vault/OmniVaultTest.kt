@@ -8,6 +8,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import android.os.SystemClock
 
 @RunWith(AndroidJUnit4::class)
 class OmniVaultTest {
@@ -18,11 +25,142 @@ class OmniVaultTest {
     @Before fun clearBefore() { folder.listFiles()?.forEach { it.delete() } }
     @After fun clearAfter() { folder.listFiles()?.forEach { it.delete() } }
 
+    // Storage tests simulate delivery of a session key from the system prompt.
+    // A device with a configured lock screen is needed to exercise that prompt.
+    private fun unlockedFinance(): OmniVault = OmniVault.finance(context).also {
+        OmniVault::class.java.getDeclaredField("financeSession").apply { isAccessible = true }
+            .set(it, ByteArray(32) { 17 })
+        OmniVault::class.java.getDeclaredField("financeDeadline").apply { isAccessible = true }
+            .setLong(it, SystemClock.elapsedRealtime() + OmniVault.FINANCE_SESSION_MS)
+    }
+
+    @Test fun financeRejectsReadBeforeAuthenticationAndAfterLock() {
+        val finance = unlockedFinance()
+        val locked = OmniVault.finance(context)
+        val card = FinanceCardDetails("4111111111111111", "Test Cardholder", "09/30", "731")
+        val previous = finance.listFinanceRecords().map { it.id }.toSet()
+        finance.storeFinanceCard("Example Bank", card)
+        val id = finance.listFinanceRecords().single { it.id !in previous }.id
+        try {
+            assertThrows(SecurityException::class.java) { locked.listFinanceRecords() }
+            assertThrows(SecurityException::class.java) { locked.readFinanceCard(id) }
+            assertEquals(card.number, finance.readFinanceCard(id).number)
+            finance.lockFinance()
+            assertThrows(SecurityException::class.java) { finance.readFinanceCard(id) }
+        } finally {
+            unlockedFinance().delete(id)
+        }
+    }
+
+    @Test fun financialMigrationKeepsIdAndSkipsAlreadyMigratedRecord() {
+        val finance = unlockedFinance()
+        val file = legacyFinanceRecord(finance)
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            assertTrue(migrateFinance(finance))
+            val migrated = file.readBytes()
+            assertEquals(2, migrated.first().toInt())
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == file.name }.lastFour)
+            assertFalse(keyStore.containsAlias(legacyFinanceAlias))
+            assertTrue(migrateFinance(finance))
+            assertArrayEquals(migrated, file.readBytes())
+        } finally {
+            finance.delete(file.name)
+        }
+    }
+
+    @Test fun financialMigrationIsolatesCorruptionAndRetriesWithoutRewritingHealthyRecords() {
+        val finance = unlockedFinance()
+        val healthy = legacyFinanceRecord(finance)
+        val damaged = legacyFinanceRecord(finance)
+        val original = damaged.readBytes()
+        val truncated = original.copyOf(4)
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            damaged.writeBytes(truncated)
+
+            assertFalse(migrateFinance(finance))
+            assertTrue(keyStore.containsAlias(legacyFinanceAlias))
+            assertArrayEquals(truncated, damaged.readBytes())
+            val migrated = healthy.readBytes()
+            assertEquals(2, migrated.first().toInt())
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == healthy.name }.lastFour)
+            assertFalse(finance.listFinanceRecords().any { it.id == damaged.name })
+
+            damaged.writeBytes(original)
+            assertTrue(migrateFinance(finance))
+            assertFalse(keyStore.containsAlias(legacyFinanceAlias))
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == damaged.name }.lastFour)
+            assertArrayEquals(migrated, healthy.readBytes())
+        } finally {
+            finance.delete(healthy.name)
+            finance.delete(damaged.name)
+        }
+    }
+
+    private val legacyFinanceAlias = "omnidev.omnivault.finance.v1"
+
+    private fun migrateFinance(finance: OmniVault): Boolean =
+        OmniVault::class.java.getDeclaredMethod("migrateFinanceRecords")
+            .apply { isAccessible = true }.invoke(finance) as Boolean
+
+    private fun legacyFinanceRecord(finance: OmniVault): File {
+        val keyMethod = OmniVault::class.java.getDeclaredMethod(
+            "keystoreKey", String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
+        ).apply { isAccessible = true }
+        val oldKey = keyMethod.invoke(finance, legacyFinanceAlias, true, false) as SecretKey
+        val id = UUID.randomUUID().toString()
+        val file = File(context.noBackupFilesDir, "omni-finance-vault-v1/$id")
+        val directory = checkNotNull(file.parentFile)
+        check(directory.isDirectory || directory.mkdirs())
+        val buffer = ByteArrayOutputStream()
+        DataOutputStream(buffer).use {
+            it.writeByte(1)
+            it.writeUTF("Migration test bank")
+            it.writeUTF("BANK_ACCOUNT")
+            it.writeInt(4)
+            it.writeBytes("1234")
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, oldKey)
+        cipher.updateAAD(id.toByteArray(Charsets.US_ASCII))
+        val sealed = cipher.doFinal(buffer.toByteArray())
+        file.writeBytes(byteArrayOf(1, 12) + cipher.iv + sealed)
+        return file
+    }
+
+    @Test fun missingWrappingKeyIsNotRecreatedAndCiphertextIsPreserved() {
+        val finance = unlockedFinance()
+        val prior = finance.listFinanceRecords().map { it.id }.toSet()
+        finance.storeFinanceRecord("Example Bank", FinanceVaultRecord.Kind.BANK_ACCOUNT, "0042")
+        val id = finance.listFinanceRecords().single { it.id !in prior }.id
+        val file = File(context.noBackupFilesDir, "omni-finance-vault-v1/$id")
+        val bytes = file.readBytes()
+        val alias = "omnidev.omnivault.finance.test.${UUID.randomUUID()}"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val keyMethod = OmniVault::class.java.getDeclaredMethod(
+            "keystoreKey", String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
+        ).apply { isAccessible = true }
+        try {
+            keyMethod.invoke(finance, alias, true, false)
+            keyStore.deleteEntry(alias)
+            val error = assertThrows(java.lang.reflect.InvocationTargetException::class.java) {
+                keyMethod.invoke(finance, alias, false, true)
+            }
+            assertTrue(error.cause is IllegalStateException)
+            assertFalse(keyStore.containsAlias(alias))
+            assertArrayEquals(bytes, file.readBytes())
+        } finally {
+            keyStore.deleteEntry(alias)
+            finance.delete(id)
+        }
+    }
+
     @Test fun financialRecordsUseTheirOwnEncryptedVault() {
-        val finance = OmniVault.finance(context)
+        val finance = unlockedFinance()
         val previousIds = finance.listFinanceRecords().map { it.id }.toSet()
         finance.storeFinanceRecord("Example Bank", FinanceVaultRecord.Kind.PAYMENT_CARD, "0042")
-        val saved = OmniVault.finance(context).listFinanceRecords().single { it.id !in previousIds }
+        val saved = unlockedFinance().listFinanceRecords().single { it.id !in previousIds }
         try {
             assertEquals("0042", saved.lastFour)
             assertEquals(FinanceVaultRecord.Kind.PAYMENT_CARD, saved.kind)
@@ -38,7 +176,7 @@ class OmniVaultTest {
     }
 
     @Test fun fullCardRoundTripsThroughOnlyTheFinancialVault() {
-        val finance = OmniVault.finance(context)
+        val finance = unlockedFinance()
         val previousIds = finance.listFinanceRecords().map { it.id }.toSet()
         val card = FinanceCardDetails("4111111111111111", "Test Cardholder", "09/30", "731")
         finance.storeFinanceCard("Example Bank", card)
@@ -46,7 +184,7 @@ class OmniVaultTest {
         try {
             assertEquals("1111", summary.lastFour)
             assertTrue(summary.hasCardDetails)
-            val reopened = OmniVault.finance(context).readFinanceCard(summary.id)
+            val reopened = unlockedFinance().readFinanceCard(summary.id)
             assertEquals(card.number, reopened.number)
             assertEquals(card.holder, reopened.holder)
             assertEquals(card.expiry, reopened.expiry)
@@ -70,18 +208,18 @@ class OmniVaultTest {
         )
 
     @Test fun localPersonalFieldsRoundTripWithoutExposingTheirValuesInTheList() {
-        val finance = OmniVault.finance(context)
+        val finance = unlockedFinance()
         val original = finance.listFinanceRecords().map { it.id }.toSet()
         val fields = listOf(FinanceVaultField("Account holder", "Test Person"), FinanceVaultField("Account number", "12349876"),
             FinanceVaultField("IBAN", "GB29NWBK60161331926819"))
         finance.storeFinanceFields("Test bank", FinanceVaultRecord.Kind.BANK_ACCOUNT, fields)
-        val record = OmniVault.finance(context).listFinanceRecords().single { it.id !in original }
+        val record = unlockedFinance().listFinanceRecords().single { it.id !in original }
         try {
             assertEquals("9876", record.lastFour)
             assertTrue(record.hasFields)
             assertFalse(record.toString().contains(fields[2].value))
             assertEquals(fields.map { it.name to it.value },
-                OmniVault.finance(context).readFinanceFields(record.id).map { it.name to it.value })
+                unlockedFinance().readFinanceFields(record.id).map { it.name to it.value })
             val bytes = File(context.noBackupFilesDir, "omni-finance-vault-v1/${record.id}").readBytes()
             assertFalse(String(bytes, Charsets.ISO_8859_1).contains(fields[2].value))
         } finally {

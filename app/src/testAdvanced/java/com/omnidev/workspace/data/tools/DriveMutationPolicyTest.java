@@ -7,6 +7,7 @@ public class DriveMutationPolicyTest {
     @Test public void separatesWriteTrashAndShare() {
         assertEquals("write", DriveMutationPolicy.grant("rename"));
         assertEquals("trash", DriveMutationPolicy.grant("trash"));
+        assertEquals("restore", DriveMutationPolicy.grant("restore"));
         assertEquals("share", DriveMutationPolicy.grant("share"));
         assertNull(DriveMutationPolicy.grant("delete"));
         assertNull(DriveMutationPolicy.grant("share_public"));

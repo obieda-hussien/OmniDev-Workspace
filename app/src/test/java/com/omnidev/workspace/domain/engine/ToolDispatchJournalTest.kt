@@ -18,6 +18,12 @@ class ToolDispatchJournalTest {
         assertEquals(setOf("safe"), journal.notDispatched(listOf("", "dup", "dup", "safe")))
     }
 
+    @Test fun previousUnresolvedOrSuccessfulWriteIsNotClearedByANewBlockedCall() {
+        val journal = ToolDispatchJournal()
+        journal.blockedByPriorEffect("prior-write")
+        assertEquals(setOf("new-write"), journal.notDispatched(listOf("prior-write", "new-write")))
+    }
+
     @Test fun concurrentReadsDoNotLoseDispatchObservations() {
         val journal = ToolDispatchJournal()
         val pool = Executors.newFixedThreadPool(4)

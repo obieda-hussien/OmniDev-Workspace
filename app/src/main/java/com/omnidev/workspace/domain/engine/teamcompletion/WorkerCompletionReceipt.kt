@@ -46,9 +46,11 @@ class WorkerCompletionObserver(private val assignment: WorkerAssignment) {
         if (event.classification in setOf("USER_ACTION_REQUIRED", "CONFIRMATION_REQUIRED")) terminal = FinishStatus.AWAITING_APPROVAL
         if (event.classification in setOf("GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED", "PERMISSION_DENIED", "TIER_DENIED", "USER_DENIED", "USER_ACTION_DENIED") ||
             event.classification == "TOOL_POLICY_DENIED" && !event.output.startsWith("READ_ONLY_WORKER:")) terminal = FinishStatus.BLOCKED
-        val knownNotDispatched = event.isError && event.knownNotDispatched &&
+        val knownNotDispatched = event.isError && event.knownNotDispatched == true &&
             e.outcome in setOf(RunEvidenceLedger.Outcome.ERROR, RunEvidenceLedger.Outcome.SKIPPED)
         val hadEffectIntent = pendingEffects.remove(e.callId)
+        // A provider error is not proof of non-execution, even with a preflight-looking label.
+        if (hadEffectIntent && event.isError && event.knownNotDispatched == false) uncertain = true
         if (hadEffectIntent && !knownNotDispatched && e.outcome != RunEvidenceLedger.Outcome.SKIPPED && event.classification !in SAFE_DENIALS) effectObserved = true
         if (!knownNotDispatched && e.kind in setOf(EvidenceKinds.Kind.MUTATION, EvidenceKinds.Kind.ACTION) &&
             e.outcome != RunEvidenceLedger.Outcome.OK && e.outcome != RunEvidenceLedger.Outcome.SKIPPED &&
