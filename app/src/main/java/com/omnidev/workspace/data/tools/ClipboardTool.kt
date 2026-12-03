@@ -12,9 +12,8 @@ import kotlinx.coroutines.withContext
  * LLM-callable tool that provides read/write/clear access to the Android system clipboard.
  *
  * * HACKER UPGRADES:
- * 1. Background Bypass: Android 10+ blocks background apps from reading the clipboard.
- * This tool gracefully falls back to Shizuku (`cmd clipboard`) to read/write 
- * clipboard data even if the app is not in the foreground.
+ * 1. Reads require native clipboard access and verified non-sensitive metadata.
+ * Privileged writes may be available, but privileged reads cannot verify clip sensitivity.
  * 2. Token Protection: Automatically truncates massively large clipboard items 
  * (e.g., copied base64 strings or books) to prevent LLM context overflow.
  * 3. Safe Coercion: Properly handles non-text clipboard items (URIs, Intents).
@@ -30,7 +29,7 @@ class ClipboardTool(private val context: Context) {
         ToolDefinition(
             name = "clipboard",
             description = "Read, write, or inspect the Android system clipboard. " +
-                "Bypasses Android 10+ background restrictions using Shizuku if needed. " +
+                "Reads require native access to non-sensitive clips. Privileged writes may use Shizuku. " +
                 "Actions: " +
                 "'read' — returns the current clipboard text; " +
                 "'write' — writes text to the clipboard (requires 'text' param); " +
@@ -80,13 +79,7 @@ class ClipboardTool(private val context: Context) {
     // ──────────────────────────────────────────────────────────────────────
 
     private suspend fun read(): ToolExecutionResult {
-        // Attempt native read first (Works if app is in foreground)
-        var text = readNativeClipboard()
-
-        // Fallback to Shizuku if native read was blocked by Android 10+ background restrictions
-        if (text.isNullOrEmpty() && (PrivilegedExecutionManager.isShizukuReady() || PrivilegedExecutionManager.isRootAvailable())) {
-            text = readPrivilegedClipboard()
-        }
+        val text = readNativeClipboard()
 
         if (text.isNullOrEmpty()) {
             return ToolExecutionResult("Clipboard is empty or inaccessible.")
@@ -141,7 +134,7 @@ class ClipboardTool(private val context: Context) {
     }
 
     private suspend fun hasContent(): ToolExecutionResult {
-        val text = readNativeClipboard() ?: readPrivilegedClipboard()
+        val text = readNativeClipboard()
         
         if (text.isNullOrEmpty()) {
             return ToolExecutionResult("Clipboard is empty.")
@@ -155,16 +148,8 @@ class ClipboardTool(private val context: Context) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = clipboard.primaryClip
         
-        // If native clipboard is empty, check privileged as it might just be background-blocked
-        if (clip == null || clip.itemCount == 0) {
-            val privText = readPrivilegedClipboard()
-            if (!privText.isNullOrEmpty()) {
-                val preview = privText.take(150).replace("\n", " ")
-                return@withContext ToolExecutionResult(
-                    "Clipboard items (1 via Shizuku bypass):\n  [0] $preview..."
-                )
-            }
-            return@withContext ToolExecutionResult("Clipboard is empty.")
+        if (!ClipboardReadPolicy.canRead(clip) || clip == null || clip.itemCount == 0) {
+            return@withContext ToolExecutionResult("Clipboard is empty, protected, or inaccessible.")
         }
 
         val sb = StringBuilder("Clipboard items (${clip.itemCount}):\n")
@@ -186,7 +171,7 @@ class ClipboardTool(private val context: Context) {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = clipboard.primaryClip
-            if (clip != null && clip.itemCount > 0) {
+            if (ClipboardReadPolicy.canRead(clip) && clip != null && clip.itemCount > 0) {
                 clip.getItemAt(0).coerceToText(context)?.toString()
             } else null
         } catch (e: Exception) {
@@ -202,21 +187,6 @@ class ClipboardTool(private val context: Context) {
             true
         } catch (e: Exception) {
             false
-        }
-    }
-
-    private suspend fun readPrivilegedClipboard(): String? = withContext(Dispatchers.IO) {
-        try {
-            val result = PrivilegedExecutionManager.executeCommand("cmd clipboard get")
-            if (result.isSuccess) {
-                val text = result.getOrDefault("")
-                if (text.isNotBlank() && !text.contains("Error:", ignoreCase = true)) {
-                    return@withContext text
-                }
-            }
-            null
-        } catch (e: Exception) {
-            null
         }
     }
 

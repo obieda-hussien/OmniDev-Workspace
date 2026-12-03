@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import com.omnidev.workspace.data.vault.VaultCardRequests
+import com.omnidev.workspace.data.vault.VaultCardSelector
 import android.view.autofill.AutofillManager
 import com.omnidev.workspace.data.accessibility.OmniAccessibilityService
 import com.omnidev.workspace.data.input.OmniInputMethodService
@@ -45,6 +48,7 @@ Actions:
 - fill_focused: fill a focused NON-SENSITIVE field from profile|clipboard|custom.
 - status: report Accessibility/IME/system Autofill availability.
 - open_autofill_settings: open Android Autofill provider settings.
+- request_vault_card_field: request local user review of a named card and last four digits, for one field (card_number, cardholder, expiry, cvv). No secret is returned; stop automation for user takeover.
 - request_user_handoff: notify the user and switch to Browser Viewer for a password, passkey, OTP/recovery code, CAPTCHA, biometric prompt, account consent, payment confirmation, or any other secret/high-trust browser step.
 
 CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model and never place it in tool arguments, logs, memory, clipboard automation, or notifications. When a sensitive input is encountered, call request_user_handoff, tell the user to enter it directly in Browser Viewer/system UI, then STOP automation until the user confirms completion.
@@ -53,11 +57,13 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
                 ToolParameter(
                     name = "action",
                     type = "string",
-                    description = "save_profile | get_profile | fill_focused | status | open_autofill_settings | request_user_handoff",
+                    description = "save_profile | get_profile | fill_focused | status | open_autofill_settings | request_user_handoff | request_vault_card_field",
                     required = true
                 ),
                 ToolParameter("source", "string", "fill_focused: profile | clipboard | custom", false),
-                ToolParameter("field", "string", "profile field: full_name | email | phone | address", false),
+                ToolParameter("field", "string", "Profile field: full_name | email | phone | address. Vault handoff field: card_number | cardholder | expiry | cvv.", false),
+                ToolParameter("card_label", "string", "Vault handoff: user-provided card label; never include a credential.", false),
+                ToolParameter("last_four", "string", "Vault handoff: exactly four final digits, not the full card number.", false),
                 ToolParameter("text", "string", "fill_focused custom text. Never use for secrets.", false),
                 ToolParameter("backend", "string", "accessibility | ime", false),
                 ToolParameter("full_name", "string", "save_profile full name", false),
@@ -81,12 +87,28 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
             "status" -> status(context)
             "open_autofill_settings" -> openAutofillSettings(context)
             "request_user_handoff" -> requestUserHandoff(context)
+            "request_vault_card_field" -> requestVaultCardField(context, args)
             else -> ToolExecutionResult(
                 "Unknown autofill_assist action '$action'. Valid actions: save_profile, get_profile, " +
-                    "fill_focused, status, open_autofill_settings, request_user_handoff",
+                    "fill_focused, status, open_autofill_settings, request_user_handoff, request_vault_card_field",
                 isError = true
             )
         }
+    }
+
+    private suspend fun requestVaultCardField(context: Context, args: Map<String, String>): ToolExecutionResult {
+        val selector = VaultCardSelector.parse(args["card_label"], args["last_four"], args["field"])
+            ?: return ToolExecutionResult("INVALID_TOOL_ARGUMENTS: Provide the card label, exactly four final digits and one supported field. Never provide a credential.", true)
+        if (!VaultCardRequests.queue.offer(selector, SystemClock.elapsedRealtime())) {
+            return ToolExecutionResult("USER_ACTION_REQUIRED: A local vault review is already pending.", true)
+        }
+        NotificationCaptureTool.initialize(context)
+        NotificationCaptureTool.executeTool("read_notifications", mapOf(
+            "operation" to "post", "category" to "handoff",
+            "title" to "OmniVault review requested",
+            "text" to "Open OmniVault personal records and authenticate to review the requested field locally."
+        ))
+        return ToolExecutionResult("USER_ACTION_REQUIRED: Local card-field review requested. No credential was read or filled. Stop automation until the user completes the sensitive step.", true)
     }
 
     private suspend fun requestUserHandoff(context: Context): ToolExecutionResult {
@@ -270,7 +292,7 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
     private suspend fun getClipboardText(context: Context): String? = withContext(Dispatchers.Main) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip: ClipData = clipboard.primaryClip ?: return@withContext null
-        if (clip.itemCount <= 0) return@withContext null
+        if (!ClipboardReadPolicy.canRead(clip) || clip.itemCount <= 0) return@withContext null
         clip.getItemAt(0).coerceToText(context)?.toString()
     }
 }
