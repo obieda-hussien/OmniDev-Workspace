@@ -8,6 +8,37 @@ import org.junit.Test
 
 class TextToolCallAdapterTest {
     private val envelope = """{"omni_tool_call":{"name":"read_file","arguments":{"path":"a.kt"}}}"""
+    private val loggedCall = """<omni_tool_call>{"name":"brain_recall_episodes","arguments":{"query":"git clone github repository","prefer_success":"true"}}</omni_tool_call>"""
+
+    @Test fun `logged tagged envelope becomes a proposed call and stays out of final answers`() {
+        val adapted = TextToolCallAdapter.adapt(CompletionResponse(loggedCall))
+        val call = adapted.toolCalls.single()
+        assertEquals("brain_recall_episodes", call.name)
+        assertEquals("git clone github repository", call.arguments["query"])
+        assertEquals("true", call.arguments["prefer_success"])
+        assertNull(call.argumentError)
+        assertTrue(call.textProtocol)
+        assertEquals("", adapted.content)
+        assertEquals("Before After", FinalAnswerSanitizer.clean("Before ${loggedCall}After"))
+    }
+
+    @Test fun `nested tagged envelope uses the existing validation`() {
+        val call = TextToolCallAdapter.adapt(CompletionResponse("<omni_tool_call>$envelope</omni_tool_call>"))
+            .toolCalls.single()
+        assertEquals("read_file", call.name)
+        assertNull(call.argumentError)
+    }
+
+    @Test fun `broken tag requests correction while prose never becomes a call`() {
+        val broken = loggedCall.removeSuffix("</omni_tool_call>")
+        val call = TextToolCallAdapter.adapt(CompletionResponse(broken)).toolCalls.single()
+        assertEquals(TextToolCallAdapter.MALFORMED_ENVELOPE, call.argumentError)
+        assertEquals("", FinalAnswerSanitizer.clean(broken))
+        for (prose in listOf("The omni_tool_call word is reserved.", "Example: $loggedCall", "$loggedCall is an example.")) {
+            assertTrue(TextToolCallAdapter.adapt(CompletionResponse(prose)).toolCalls.isEmpty())
+        }
+    }
+
     @Test fun `exact whole response envelope becomes a proposed call`() {
         val adapted = TextToolCallAdapter.adapt(CompletionResponse(envelope))
         assertEquals("read_file", adapted.toolCalls.single().name)

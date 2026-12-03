@@ -259,7 +259,8 @@ internal fun ChatInputBar(inputText: String, onInputChanged: (String) -> Unit, o
     focusRequester: FocusRequester = remember { FocusRequester() }, scopeLabel: String? = null,
     onChooseScope: () -> Unit = {}, compact: Boolean = false, showScopeChooser: Boolean = true,
     allowSteering: Boolean = false, submittedRevision: Long = 0L, appliedRevision: Long = 0L,
-    mentionLoader: suspend () -> List<com.omnidev.workspace.domain.engine.MentionCandidate> = { emptyList() }) {
+    mentionLoader: suspend () -> List<com.omnidev.workspace.domain.engine.MentionCandidate> = { emptyList() },
+    onChoosePhoto: (() -> Unit)? = null) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showTools by rememberSaveable { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -269,6 +270,12 @@ internal fun ChatInputBar(inputText: String, onInputChanged: (String) -> Unit, o
     if (showTools) ModalBottomSheet(onDismissRequest = { showTools = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding()) {
             Text("Add to your conversation", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(12.dp))
+            onChoosePhoto?.let { choosePhoto ->
+                ChatToolRow("Choose photos", "Choose an image with the Android photo picker", Icons.Default.Image) {
+                    showTools = false
+                    choosePhoto()
+                }
+            }
             ChatToolRow("Attach files", "Images, documents or code", Icons.Default.AttachFile) { showTools = false; onAttachClick() }
             if (showScopeChooser) ChatToolRow("Project scope", scopeLabel ?: "Choose a folder for file work", Icons.Default.FolderOpen) { showTools = false; onChooseScope() }
             ChatToolRow("Chat tools and skills", "Choose available tools and capabilities", Icons.Default.Tune) { showTools = false; showSettings = true }

@@ -1,5 +1,6 @@
 package com.omnidev.workspace.data.vault
 
+import android.os.SystemClock
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -65,9 +66,13 @@ internal object VaultAccessPolicy {
     ) {
         private val spent = AtomicBoolean(false)
 
-        fun matches(candidate: Scope, nowMillis: Long): Boolean =
-            !spent.get() && scope == candidate &&
-                nowMillis >= issuedAtMillis && nowMillis < expiresAtMillis
+        fun matches(candidate: Scope, nowMillis: Long): Boolean {
+            if (nowMillis >= expiresAtMillis) {
+                revoke()
+                return false
+            }
+            return !spent.get() && scope == candidate && nowMillis >= issuedAtMillis
+        }
 
         /** A confirmed action cannot be replayed, even concurrently. */
         fun consume(candidate: Scope, nowMillis: Long): Boolean =
@@ -87,7 +92,7 @@ internal object VaultAccessPolicy {
      */
     fun issueAfterUserConfirmation(
         scope: Scope,
-        issuedAtMillis: Long,
+        issuedAtMillis: Long = SystemClock.elapsedRealtime(),
         validForMillis: Long = 60_000L
     ): Grant {
         require(scope.referenceId.matches(REFERENCE_ID))

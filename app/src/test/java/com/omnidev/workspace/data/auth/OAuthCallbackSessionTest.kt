@@ -1,6 +1,11 @@
 package com.omnidev.workspace.data.auth
 
 import java.net.URI
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,6 +60,50 @@ class OAuthCallbackSessionTest {
 
         assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Exchange must not start") })
         assertEquals("example-code", session.accept(replacement, 1003L)?.exchangeOnce(1003L) { code, _ -> code })
+    }
+
+    @Test
+    fun cancellationAndReplacementDiscardAnExchangeAlreadyInFlight() = runTest {
+        for (replace in listOf(false, true)) {
+            val callback = callbackFor(session.begin("client", 1000L))
+            val accepted = requireNotNull(session.accept(callback, 1001L))
+            val started = CompletableDeferred<Unit>()
+            val allowResponse = CompletableDeferred<Unit>()
+            val result = async {
+                accepted.exchangeOnce(1002L) { _, _ ->
+                    started.complete(Unit)
+                    allowResponse.await()
+                    "fixture-response"
+                }
+            }
+            started.await()
+            assertNull(accepted.exchangeOnce(1002L) { _, _ -> error("Second exchange must not start") })
+            val replacement = if (replace) callbackFor(session.begin("client", 1003L)) else null
+            if (!replace) session.cancel()
+            allowResponse.complete(Unit)
+            assertNull(result.await())
+            if (replacement != null) {
+                assertEquals("fixture-response", session.accept(replacement, 1004L)?.exchangeOnce(1004L) { _, _ ->
+                    "fixture-response"
+                })
+            }
+        }
+    }
+
+    @Test
+    fun cancelledCoroutineCannotPublishAResponseFromAProviderThatReturnsAnyway() = runTest {
+        val callback = callbackFor(session.begin("client", 1000L))
+        val accepted = requireNotNull(session.accept(callback, 1001L))
+        var delivered: String? = null
+        val caller = launch {
+            delivered = accepted.exchangeOnce(1002L) { _, _ ->
+                currentCoroutineContext().cancel()
+                "fixture-response"
+            }
+        }
+        caller.join()
+        assertNull(delivered)
+        assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Second exchange must not start") })
     }
 
     private fun callbackFor(url: String): String {

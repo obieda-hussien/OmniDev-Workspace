@@ -223,7 +223,7 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
         return executeFillBackend(backend, textToFill, source)
     }
 
-    private fun executeFillBackend(backend: String, text: String, source: String): ToolExecutionResult {
+    private suspend fun executeFillBackend(backend: String, text: String, source: String): ToolExecutionResult {
         return when (backend) {
             "accessibility" -> {
                 val service = OmniAccessibilityService.instance
@@ -240,12 +240,12 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
                     )
                 }
             }
-            "ime" -> {
+            "ime" -> withContext(Dispatchers.Main.immediate) {
                 if (OmniInputMethodService.commitText(text)) {
                     ToolExecutionResult("✅ Successfully filled focused field via IME from '$source' (${text.length} chars).")
                 } else {
                     ToolExecutionResult(
-                        "IME backend unavailable. Switch current keyboard to OmniDev IME.",
+                        "IME could not fill this field. Complete protected fields directly in the app.",
                         isError = true
                     )
                 }

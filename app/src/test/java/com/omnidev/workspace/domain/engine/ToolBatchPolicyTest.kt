@@ -3,6 +3,7 @@ package com.omnidev.workspace.domain.engine
 import com.omnidev.workspace.data.model.ToolCall
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ToolBatchPolicyTest {
@@ -130,4 +131,15 @@ class ToolBatchPolicyTest {
     }
 
 
+    @Test fun browserInventoryCanBeReadWithoutTreatingNavigationAsReadOnly() {
+        fun browser(action: String) = call("headless_browser", mapOf("action" to action))
+        assertTrue(ToolBatchPolicy.isReadOnly(browser("list_sessions")))
+        assertFalse(ToolBatchPolicy.isReadOnly(browser("navigate")))
+        assertFalse(ToolBatchPolicy.isReadOnly(browser("new_incognito_session")))
+        val kinds = com.omnidev.workspace.domain.engine.completion.EvidenceKinds
+        assertEquals(com.omnidev.workspace.domain.engine.completion.EvidenceKinds.Kind.ACTION,
+            kinds.classify("headless_browser", mapOf("action" to "navigate")))
+        assertEquals(com.omnidev.workspace.domain.engine.completion.EvidenceKinds.Kind.OTHER,
+            kinds.classify("headless_browser", mapOf("action" to "new_incognito_session")))
+    }
 }

@@ -19,7 +19,9 @@ import com.omnidev.workspace.data.tools.monitoring.ToolMonitoringSystem
 import com.omnidev.workspace.data.tools.prediction.PredictiveAnalyticsEngine
 import com.omnidev.workspace.data.tools.security.AdvancedSecurityAnalyzer
 import com.omnidev.workspace.data.tools.security.AndroidSecurityResearchTool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.net.URI
 import java.util.Date
@@ -181,6 +183,13 @@ class CompositeToolManager(
         addAll(VisualInspectorTool.getToolDefinitions())
         addAll(UIReplicaPipelineTool.getToolDefinitions())
         addAll(TelegramBotTool.getToolDefinitions())
+        addAll(GmailTool.definitions())
+        addAll(GoogleDriveTool.definitions())
+        addAll(CalendarTool.definitions())
+        addAll(TasksTool.definitions())
+        addAll(ContactsTool.definitions())
+        addAll(GoogleEditorsTool.definitions())
+        addAll(GoogleInfoTool.definitions())
         addAll(DiscordBotTool.getToolDefinitions())
         addAll(SlackTool.getToolDefinitions())
         addAll(SendGridEmailTool.getToolDefinitions())
@@ -679,7 +688,54 @@ class CompositeToolManager(
             // ── Telegram publisher tool ──
 
             // ── Telegram bot tool ──
+            "google_tasks", "google_contacts", "google_editors", "google_forms", "google_youtube", "google_chat" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                when (name) {
+                    "google_tasks" -> TasksTool.execute(ctx, arguments)
+                    "google_contacts" -> ContactsTool.execute(ctx, arguments)
+                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments)
+                    else -> GoogleInfoTool.execute(ctx, name, arguments)
+                }
+            }
+            "google_calendar" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                CalendarTool.execute(ctx, arguments)
+            }
+            "google_drive" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                GoogleDriveTool.execute(ctx, arguments)
+            }
+            "gmail" -> {
+                val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
+                GmailTool.execute(ctx, arguments, confirmationGate, scopePath)
+            }
             "telegram_bot" -> {
+                val action = arguments["action"]?.trim()?.lowercase()
+                val upload = kotlinx.coroutines.currentCoroutineContext()[com.omnidev.workspace.data.integration.TelegramMediaUpload]
+                if (action in setOf("upload_photo", "upload_video", "upload_document", "upload_screenshot")) {
+                    if (upload == null) return ToolExecutionResult("Local upload requires a paired Telegram Agent session.", true)
+                    if (arguments.containsKey("chat_id")) {
+                        return ToolExecutionResult("Local uploads go to the paired chat. Omit chat_id.", true)
+                    }
+                    if (action == "upload_screenshot") {
+                        val capture = executeTool("visual_inspector", emptyMap(), scopePath)
+                        if (capture.isError) return capture
+                        val jpeg = capture.output.lineSequence()
+                            .firstOrNull { it.startsWith("data:image/jpeg;base64,") }
+                            ?.substringAfter(',')
+                            ?.let { runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull() }
+                            ?: return ToolExecutionResult("No screenshot image was returned.", true)
+                        return upload.screenshot(jpeg, arguments["caption"])
+                    }
+                    return upload.file(scopePath, arguments)
+                }
+                if (action == "get_updates" && com.omnidev.workspace.data.integration.TelegramPollingService.isRunning) {
+                    return ToolExecutionResult("The Telegram listener is already receiving updates. Use /contact to wait for a peer reply.", true)
+                }
+                if (upload != null && (!upload.isAuthorized() || !upload.permitsBotAction(action, arguments))) {
+                    return ToolExecutionResult("This Telegram run can only use the paired chat. Use /contact for an external recipient.", true)
+                }
+
                 val botToken = settingsRepository?.observeTelegramBotToken()?.first()
                 TelegramBotTool.execute(botToken = botToken, args = arguments)
             }
@@ -711,7 +767,7 @@ class CompositeToolManager(
                 val accessToken   = settingsRepository?.observeWhatsAppAccessToken()?.first()
                 val bridgeUrl = settingsRepository?.observeWhatsAppBridgeUrl()?.first()
                 val bridgeKey = settingsRepository?.observeWhatsAppBridgeApiKey()?.first()
-                WhatsAppTool.execute(phoneNumberId, accessToken, bridgeUrl, bridgeKey, arguments)
+                WhatsAppTool.execute(phoneNumberId, accessToken, bridgeUrl, bridgeKey, arguments, scopePath, confirmationGate)
             }
 
             // ── Slack tool ──
@@ -1151,30 +1207,30 @@ class CompositeToolManager(
             }
 
             // ── Input Method (IME) tool (Updated with switch_back) ──
-            "ime_tool" -> {
-                val action = arguments["action"] ?: return missingArg("action")
+            "ime_tool" -> withContext(Dispatchers.Main.immediate) {
+                val action = arguments["action"] ?: return@withContext missingArg("action")
                 when (action.lowercase()) {
                     "commit_text" -> {
                         val text = arguments["text"]
-                            ?: return ToolExecutionResult("Missing 'text' argument for commit_text.", isError = true)
+                            ?: return@withContext ToolExecutionResult("Missing 'text' argument for commit_text.", isError = true)
                         val success = OmniInputMethodService.commitText(text)
                         if (success) ToolExecutionResult("✅ Committed ${text.length} chars to input field.")
-                        else ToolExecutionResult("OmniDev IME is not active. User must enable and switch to it in Settings → Languages & Input.", isError = true)
+                        else ToolExecutionResult("IME could not write to this field. Complete protected fields directly in the app.", isError = true)
                     }
                     "delete" -> {
                         val len = arguments["length"]?.toIntOrNull() ?: 1
                         val success = OmniInputMethodService.deleteSurrounding(len)
                         if (success) ToolExecutionResult("✅ Deleted $len char(s).")
-                        else ToolExecutionResult("OmniDev IME is not active.", isError = true)
+                        else ToolExecutionResult("IME could not edit this field. Complete protected fields directly in the app.", isError = true)
                     }
                     "get_selected" -> {
                         val text = OmniInputMethodService.getSelectedText()
-                        ToolExecutionResult(text ?: "(no text selected or IME not active)")
+                        ToolExecutionResult(text ?: "(no selected text available to the IME tool)")
                     }
                     "get_before_cursor" -> {
                         val len = arguments["length"]?.toIntOrNull() ?: 100
                         val text = OmniInputMethodService.getTextBeforeCursor(len)
-                        ToolExecutionResult(text ?: "(no text or IME not active)")
+                        ToolExecutionResult(text ?: "(no text available to the IME tool)")
                     }
                     "switch_back" -> {
                         val success = OmniInputMethodService.switchToPreviousKeyboard()

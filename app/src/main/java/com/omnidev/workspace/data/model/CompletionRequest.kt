@@ -43,7 +43,9 @@ data class ToolCall(
     /** Text-envelope proposals are replayed as text, never forged native calls/signatures. */
     val textProtocol: Boolean = false,
     /** Runtime-owned exact model provenance; survives call-ID normalization. Not a provider argument. */
-    val originModelId: String? = null
+    val originModelId: String? = null,
+    /** Runtime-owned description of a deterministic repair, excluding argument values. */
+    val correctionOrigin: String? = null
 )
 
 @Serializable

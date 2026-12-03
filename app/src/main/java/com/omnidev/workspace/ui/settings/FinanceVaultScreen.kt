@@ -96,13 +96,19 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         val alreadySecure = (window?.attributes?.flags ?: 0) and flag != 0
         window?.addFlags(flag)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) unlocked = false
+            if (event == Lifecycle.Event.ON_STOP) {
+                unlocked = false
+                val interrupted = request
+                request = null
+                interrupted?.cancel()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            request?.cancel()
+            val interrupted = request
             request = null
+            interrupted?.cancel()
             if (!alreadySecure) window?.clearFlags(flag)
             if (ownsGate) {
                 AccessibilityStateManager.updateRootNode(null)

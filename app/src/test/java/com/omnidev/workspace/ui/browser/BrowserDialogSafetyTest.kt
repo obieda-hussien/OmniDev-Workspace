@@ -41,4 +41,13 @@ class BrowserDialogSafetyTest {
     @Test fun `callback from detached webview cannot show a dialog`() {
         assertFalse(eligible(anchorAttached = false))
     }
+
+    @Test fun `handoff applies only to its original visible page`() {
+        val login = "https://example.com/login?step=1"
+        assertTrue(BrowserDialogSafety.matchesHandoffPage(login, login, true))
+        assertFalse(BrowserDialogSafety.matchesHandoffPage(login, "https://example.com/login?step=2", true))
+        assertFalse(BrowserDialogSafety.matchesHandoffPage(login, null, true))
+        assertFalse(BrowserDialogSafety.matchesHandoffPage(login, login, false))
+        assertFalse(BrowserDialogSafety.matchesHandoffPage("", "", true))
+    }
 }

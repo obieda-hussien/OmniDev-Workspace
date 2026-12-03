@@ -53,25 +53,19 @@ class OmniInputMethodService : InputMethodService() {
             moveCursorToEnd: Boolean = true,
             replaceSelection: Boolean = false
         ): Boolean {
-            val service = activeService ?: return false
+            val ic = agentInputConnection() ?: return false
             return try {
-                val ic = service.currentInputConnection ?: return false
 
-                if (replaceSelection) {
-                    // Replace selected text.
-                    ic.beginBatchEdit()
+                if (replaceSelection) ic.beginBatchEdit()
+                val committed = try {
                     ic.commitText(text, if (moveCursorToEnd) 1 else 0)
-                    ic.endBatchEdit()
-                } else {
-                    ic.commitText(text, if (moveCursorToEnd) 1 else 0)
+                } finally {
+                    if (replaceSelection) ic.endBatchEdit()
                 }
-
-                // Update analytics.
-                updateAnalyticsOnCommit(text)
-                Log.d(TAG, "✅ commitText: ${text.take(30)}")
-                true
-            } catch (e: Exception) {
-                Log.e(TAG, "❌ commitText failed: ${e.message}")
+                if (committed) updateAnalyticsOnCommit(text)
+                committed
+            } catch (_: Exception) {
+                Log.e(TAG, "IME commit failed")
                 false
             }
         }
@@ -87,16 +81,15 @@ class OmniInputMethodService : InputMethodService() {
 
         /** Insert a template containing a $cursor marker and move the caret to that marker, for example inside a fenced code block. */
         fun insertTemplate(template: String, cursorPlaceholder: String = "\$cursor"): Boolean {
-            val service = activeService ?: return false
-            val ic = service.currentInputConnection ?: return false
+            val ic = agentInputConnection() ?: return false
             val cursorIndex = template.indexOf(cursorPlaceholder)
             return try {
                 if (cursorIndex == -1) {
-                    ic.commitText(template, 1)
+                    if (!ic.commitText(template, 1)) return false
                 } else {
                     val before = template.substring(0, cursorIndex)
                     val after = template.substring(cursorIndex + cursorPlaceholder.length)
-                    ic.commitText(before + after, 1)
+                    if (!ic.commitText(before + after, 1)) return false
                     // Move the caret back to the $cursor marker.
                     if (after.isNotEmpty()) {
                         ic.setSelection(
@@ -106,36 +99,36 @@ class OmniInputMethodService : InputMethodService() {
                     }
                 }
                 true
-            } catch (e: Exception) {
-                Log.e(TAG, "insertTemplate failed: ${e.message}")
+            } catch (_: Exception) {
+                Log.e(TAG, "IME template insertion failed")
                 false
             }
         }
 
-        fun deleteSurrounding(beforeLength: Int = 1, afterLength: Int = 0): Boolean {
-            val service = activeService ?: return false
-            return try {
-                service.currentInputConnection?.deleteSurroundingText(beforeLength, afterLength)
-                true
-            } catch (e: Exception) { false }
-        }
+        fun deleteSurrounding(beforeLength: Int = 1, afterLength: Int = 0): Boolean =
+            runCatching { agentInputConnection()?.deleteSurroundingText(beforeLength, afterLength) == true }
+                .getOrDefault(false)
 
-        fun selectAll(): Boolean {
-            val service = activeService ?: return false
-            return try {
-                service.currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-                true
-            } catch (e: Exception) { false }
-        }
+        fun selectAll(): Boolean =
+            runCatching { agentInputConnection()?.performContextMenuAction(android.R.id.selectAll) == true }
+                .getOrDefault(false)
 
         fun getSelectedText(): String? =
-            activeService?.currentInputConnection?.getSelectedText(0)?.toString()
+            agentInputConnection()?.getSelectedText(0)?.toString()
 
         fun getTextBeforeCursor(length: Int = 100): String? =
-            activeService?.currentInputConnection?.getTextBeforeCursor(length, 0)?.toString()
+            agentInputConnection()?.getTextBeforeCursor(length, 0)?.toString()
 
         fun getTextAfterCursor(length: Int = 100): String? =
-            activeService?.currentInputConnection?.getTextAfterCursor(length, 0)?.toString()
+            agentInputConnection()?.getTextAfterCursor(length, 0)?.toString()
+
+        private fun agentInputConnection(): InputConnection? {
+            val service = activeService ?: return null
+            val connection = service.currentInputConnection ?: return null
+            val editor = service.currentInputEditorInfo ?: return null
+            if (!ImeInputPolicy.allowsAgentText(editor.inputType, editor.imeOptions)) return null
+            return connection.takeIf { it === service.currentInputConnection }
+        }
 
         /** Return the complete context of the current input field. */
         fun getFullFieldContext(): String = buildString {
@@ -218,7 +211,10 @@ class OmniInputMethodService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        attribute ?: return
+        if (attribute == null) {
+            _currentFieldContext.value = null
+            return
+        }
 
         // Build complete field context.
         val context = buildFieldContext(attribute)
@@ -265,12 +261,10 @@ class OmniInputMethodService : InputMethodService() {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
 
         val context = _currentFieldContext.value ?: return
-        // Do not send events for password fields.
-        if (context.isPassword) return
+        val ic = agentInputConnection() ?: return
 
         if (newSelStart > oldSelStart) {
             try {
-                val ic = currentInputConnection ?: return
                 val length = newSelStart - oldSelStart
                 if (length in 1..500) {
                     val newText = ic.getTextBeforeCursor(length, 0)?.toString()
@@ -299,12 +293,8 @@ class OmniInputMethodService : InputMethodService() {
 
     private fun buildFieldContext(attribute: EditorInfo): FieldContext {
         val inputType = attribute.inputType
-        val isPassword = inputType and android.text.InputType.TYPE_MASK_VARIATION in listOf(
-            android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-            android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        )
+        val isPassword = ImeInputPolicy.isPassword(inputType)
+        val allowsText = ImeInputPolicy.allowsAgentText(inputType, attribute.imeOptions)
 
         val fieldType = when {
             isPassword -> FieldType.PASSWORD
@@ -320,7 +310,7 @@ class OmniInputMethodService : InputMethodService() {
         return FieldContext(
             fieldType = fieldType,
             packageName = attribute.packageName ?: "unknown",
-            hint = attribute.hintText?.toString(),
+            hint = attribute.hintText?.toString()?.takeIf { allowsText },
             isPassword = isPassword,
             isMultiline = inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
             imeAction = attribute.imeOptions and EditorInfo.IME_MASK_ACTION,

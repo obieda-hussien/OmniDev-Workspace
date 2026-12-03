@@ -19,8 +19,11 @@ class AgentDraftStream {
         if (decided) return if (hidden) "" else chunk
         val combined = prefix + chunk
         prefix = combined.take(64)
-        val first = combined.trimStart().firstOrNull() ?: return ""
-        hidden = first == '{' || first == '[' || first == '`'
+        val trimmed = combined.trimStart()
+        val first = trimmed.firstOrNull() ?: return ""
+        val tagged = WholeResponseEnvelope.OPEN_TAG.removeSuffix(">")
+        if (tagged.startsWith(trimmed, ignoreCase = true) && trimmed.length < tagged.length) return ""
+        hidden = first == '{' || first == '[' || first == '`' || trimmed.startsWith(tagged, ignoreCase = true)
         decided = true
         prefix = ""
         return if (hidden) "" else combined

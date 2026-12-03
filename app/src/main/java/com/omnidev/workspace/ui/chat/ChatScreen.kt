@@ -2,6 +2,7 @@ package com.omnidev.workspace.ui.chat
 
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -101,6 +102,15 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
             viewModel.addAttachments(uris, names)
         }
     }
+    // Keep the result scoped to the conversation which opened the picker, even across recreation.
+    var photoPickerSession by rememberSaveable { mutableStateOf<Long?>(null) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val origin = photoPickerSession
+        photoPickerSession = null
+        if (uri != null && origin != null && origin == (viewModel.uiState.value.currentSessionId ?: -1L)) {
+            viewModel.addPhotoAttachment(uri)
+        }
+    }
     exportSessionId?.let { id ->
         SessionExportSheet(
             sessionId = id,
@@ -138,6 +148,15 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 onBrowser = onOpenBrowser,
                 onExportConversation = { state.currentSessionId?.let { exportSessionId = it } },
                 onAttach = { attachments.launch(arrayOf("*/*")) }, onRemoveAttachment = viewModel::removeAttachment,
+                onChoosePhoto = {
+                    photoPickerSession = sessionKey
+                    try {
+                        photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        photoPickerSession = null
+                        android.widget.Toast.makeText(context, "No photo picker available.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onReply = viewModel::setReplyingTo, onDismissReply = viewModel::clearReplyingTo,
                 onEditLastUser = viewModel::editLastUserMessage, onRegenerateLast = viewModel::regenerateLastResponse,
                 onUpdateChatSettings = viewModel::updateChatSettings, onClearError = viewModel::clearError,
@@ -182,7 +201,8 @@ internal fun ChatConversation(
     onResumeTeam: (String) -> Unit = {}, onCancelTeam: (String) -> Unit = {},
     onReconcileTeam: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRefreshTeams: () -> Unit = {},
-    onReviewTeamIntervention: (String, String) -> Unit = { _, _ -> }
+    onReviewTeamIntervention: (String, String) -> Unit = { _, _ -> },
+    onChoosePhoto: (() -> Unit)? = null
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -251,7 +271,7 @@ internal fun ChatConversation(
                         onChooseScope = onChooseScope, compact = compactComposer,
                         showScopeChooser = (state.activeMode != OmniMode.CHAT || !com.omnidev.workspace.BuildConfig.ALLOW_AGENT) && !state.isGodModeEnabled,
                         allowSteering = state.canSteer, submittedRevision = state.submittedSteeringRevision,
-                        appliedRevision = state.appliedSteeringRevision, mentionLoader = mentionLoader)
+                        appliedRevision = state.appliedSteeringRevision, mentionLoader = mentionLoader, onChoosePhoto = onChoosePhoto)
                 }
             }
         }

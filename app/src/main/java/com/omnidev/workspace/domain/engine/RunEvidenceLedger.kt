@@ -34,7 +34,8 @@ class RunEvidenceLedger(
         val evidence: String,
         // Added for the finish protocol. Defaults keep every existing constructor call valid.
         val callId: String = "",
-        val kind: EvidenceKinds.Kind = EvidenceKinds.Kind.OTHER
+        val kind: EvidenceKinds.Kind = EvidenceKinds.Kind.OTHER,
+        val correctionOrigin: String? = null
     )
 
     private val entries = ArrayList<Entry>()
@@ -94,7 +95,8 @@ class RunEvidenceLedger(
             outcome = outcome,
             evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
             callId = call.id,
-            kind = EvidenceKinds.classify(call.name, call.arguments)
+            kind = EvidenceKinds.classify(call.name, call.arguments),
+            correctionOrigin = call.correctionOrigin
         )
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
@@ -126,6 +128,7 @@ class RunEvidenceLedger(
             shown.forEach { e ->
                 append(e.callId.ifBlank { "#" + e.seq }).append(' ').append(e.tool)
                 if (e.target.isNotBlank()) append(' ').append(e.target)
+                e.correctionOrigin?.let { append(" [corrected from ").append(it).append(']') }
                 append(" -> ").append(e.outcome.name)
                 if (e.evidence.isNotBlank()) append(": ").append(e.evidence.take(90))
                 appendLine()
@@ -153,6 +156,7 @@ class RunEvidenceLedger(
             shown.forEach { e ->
                 append('#').append(e.seq).append(' ').append(e.tool)
                 if (e.target.isNotBlank()) append(' ').append(e.target)
+                e.correctionOrigin?.let { append(" [corrected from ").append(it).append(']') }
                 append(" → ").append(e.outcome.name)
                 if (e.evidence.isNotBlank()) append(": ").append(e.evidence)
                 appendLine()

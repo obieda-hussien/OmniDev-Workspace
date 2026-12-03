@@ -2,6 +2,13 @@ package com.omnidev.workspace.data.tools
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.omnidev.workspace.core.policy.ConfirmationGate
+import com.omnidev.workspace.core.policy.ConfirmationKind
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -11,7 +18,7 @@ import com.omnidev.workspace.data.integration.WhatsAppBridgeClient
 /**
  * AI-callable WhatsApp Business Cloud API tool.
  *
- * Uses Meta's official WhatsApp Business Cloud API (v20.0) to send and manage messages.
+ * Uses Meta's official WhatsApp Business Cloud API (v26.0) to send and manage messages.
  *
  * Actions:
  *   send_message, send_image, send_document, send_location, send_contact,
@@ -25,14 +32,16 @@ import com.omnidev.workspace.data.integration.WhatsAppBridgeClient
  */
 object WhatsAppTool {
 
-    private const val API_VERSION = "v20.0"
+    private const val API_VERSION = "v26.0"
     private const val BASE = "https://graph.facebook.com/$API_VERSION"
+    private val mediaClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).build()
 
     fun getToolDefinitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
             name = "whatsapp",
             description = "WhatsApp Business Cloud API or local Termux Baileys bridge. Actions: send_message, " +
-                "send_image, send_document, send_location, send_contact, send_template, " +
+                "send_image, send_document, send_file, send_location, send_contact, send_template, " +
                 "send_reaction, mark_read, get_profile. " +
                 "Requires WhatsApp Phone Number ID and Access Token in Settings → Integrations.",
             parameters = listOf(
@@ -42,6 +51,7 @@ object WhatsAppTool {
                         "send_contact, send_template, send_reaction, mark_read, get_profile.",
                     required = true
                 ),
+                ToolParameter("file_path", "string", "Local workspace photo, video, or document for send_file.", required = false),
                 ToolParameter("transport", "string", "auto, cloud or bridge. Bridge supports own-chat send_message only.", required = false),
                 ToolParameter("to", "string", "Recipient's WhatsApp number in international format e.g. 201012345678.", required = false),
                 ToolParameter("message", "string", "Text body for send_message.", required = false),
@@ -65,10 +75,19 @@ object WhatsAppTool {
         )
     )
 
-    suspend fun execute(phoneNumberId: String?, accessToken: String?, bridgeUrl: String?, bridgeApiKey: String?, args: Map<String, String>): ToolExecutionResult = withContext(Dispatchers.IO) {
+    suspend fun execute(
+        phoneNumberId: String?, accessToken: String?, bridgeUrl: String?, bridgeApiKey: String?, args: Map<String, String>,
+        scopePath: String? = null, gate: ConfirmationGate? = null
+    ): ToolExecutionResult = withContext(Dispatchers.IO) {
         val action = args["action"] ?: return@withContext ToolExecutionResult("action is required.", isError = true)
         val transport = args["transport"] ?: "auto"
         if (transport !in setOf("auto", "cloud", "bridge")) return@withContext ToolExecutionResult("Unknown transport.", isError = true)
+
+        if (action == "send_file") {
+            if (transport == "bridge" || phoneNumberId.isNullOrBlank() || accessToken.isNullOrBlank())
+                return@withContext ToolExecutionResult("Configure WhatsApp Business Cloud API for local attachments.", true)
+            return@withContext sendLocalFile(phoneNumberId, accessToken, args, scopePath, gate)
+        }
 
         // 1. Primary Path: Cloud API
         if (transport != "bridge" && !phoneNumberId.isNullOrBlank() && !accessToken.isNullOrBlank()) {
@@ -84,6 +103,48 @@ object WhatsAppTool {
 
         // 3. Fallback 2: OmniAccessibilityService UI Automation
         return@withContext executeAccessibility(action, args)
+    }
+
+    private suspend fun sendLocalFile(
+        phoneNumberId: String, token: String, args: Map<String, String>, scope: String?, gate: ConfirmationGate?
+    ): ToolExecutionResult {
+        val to = args["to"].orEmpty().trim().removePrefix("+")
+        if (!phoneNumberId.matches(Regex("[0-9]{5,30}")) || !to.matches(Regex("[1-9][0-9]{6,14}")))
+            return ToolExecutionResult("Provide a WhatsApp recipient in international format and a valid phone number ID.", true)
+        val file = WorkspaceAttachment.read(scope, args["file_path"].orEmpty(), 16_000_000)
+            ?: return ToolExecutionResult("Choose a readable workspace attachment up to 16 MB.", true)
+        val type = when (file.mime) {
+            "image/jpeg", "image/png" -> "image"
+            "video/mp4", "video/3gpp" -> "video"
+            "application/pdf", "text/plain", "application/msword", "application/vnd.ms-excel",
+            "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "document"
+            else -> return ToolExecutionResult("WhatsApp does not support this attachment type.", true)
+        }
+        if (type == "image" && file.bytes.size > 5_000_000) return ToolExecutionResult("WhatsApp photos must be at most 5 MB.", true)
+        val preview = "WhatsApp attachment\nSender ID: $phoneNumberId\nRecipient: +$to\n${file.summary}"
+        if (gate?.request(ConfirmationKind.CONNECTED_APP_ACTION, preview, null) != true)
+            return ToolExecutionResult("WhatsApp attachment was not approved.", true, retryable = false)
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("messaging_product", "whatsapp")
+            .addFormDataPart("file", file.name, file.bytes.toRequestBody(file.mime.toMediaType()))
+            .build()
+        val request = Request.Builder().url("$BASE/$phoneNumberId/media")
+            .header("Authorization", "Bearer $token").post(form).build()
+        val mediaId = try {
+            mediaClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return ToolExecutionResult("WhatsApp rejected the media upload (HTTP ${response.code}).", true)
+                JSONObject(response.body?.string().orEmpty()).optString("id")
+            }
+        } catch (_: Exception) {
+            return ToolExecutionResult("WhatsApp did not confirm the upload. No message was submitted.", true, retryable = false)
+        }
+        if (!mediaId.matches(Regex("[0-9]{5,30}")))
+            return ToolExecutionResult("WhatsApp did not return a usable media ID. No message was submitted.", true)
+        val media = JSONObject().put("id", mediaId).apply { if (type == "document") put("filename", file.name) }
+        return postMessage(phoneNumberId, token, JSONObject().put("messaging_product", "whatsapp")
+            .put("to", to).put("type", type).put(type, media))
     }
 
     private fun executeCloud(phoneNumberId: String, token: String, action: String, args: Map<String, String>): ToolExecutionResult {
@@ -311,14 +372,15 @@ object WhatsAppTool {
     private fun postMessage(phoneNumberId: String, token: String, payload: JSONObject): ToolExecutionResult {
         val (code, body) = waPost("$BASE/$phoneNumberId/messages", token, payload)
         if (code in 200..299) {
-            return try {
-                val obj = JSONObject(body ?: "{}")
-                val msgId = obj.optJSONArray("messages")?.optJSONObject(0)?.optString("id", "") ?: ""
-                ToolExecutionResult("✅ Message sent." + if (msgId.isNotBlank()) " ID: $msgId" else "")
-            } catch (_: Exception) {
-                ToolExecutionResult("✅ Message sent.")
-            }
+            val id = runCatching { JSONObject(body.orEmpty()).optJSONArray("messages")
+                ?.optJSONObject(0)?.optString("id") }.getOrNull()
+            return if (id?.startsWith("wamid.") == true) {
+                ToolExecutionResult("WhatsApp accepted the message. ID: $id", verification = "WhatsApp message id=$id")
+            } else ToolExecutionResult("WhatsApp did not confirm the outcome. Check the conversation before retrying.",
+                true, retryable = false)
         }
+        if (code == 0) return ToolExecutionResult("WhatsApp did not confirm the outcome. Check the conversation before retrying.",
+            true, retryable = false)
         return try {
             val err = JSONObject(body ?: "{}").optJSONObject("error")
             ToolExecutionResult(
@@ -331,20 +393,10 @@ object WhatsAppTool {
     }
 
     private fun waPost(url: String, token: String, payload: JSONObject): Pair<Int, String?> = try {
-        val body = payload.toString().toByteArray()
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", "application/json")
-            doOutput = true
-            outputStream.write(body)
-        }
-        val responseBody = runCatching {
-            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText()
-            else conn.errorStream?.bufferedReader()?.readText()
-        }.getOrNull()
-        Pair(conn.responseCode, responseBody)
-    } catch (e: Exception) {
-        Pair(0, e.message)
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $token").post(body).build()
+        mediaClient.newCall(request).execute().use { response -> response.code to response.body?.string() }
+    } catch (_: Exception) {
+        0 to null
     }
 }

@@ -39,7 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * must exist first, then the user still gets an origin-level prompt.
  */
 internal class BrowserChromeClient(
-    private val activity: Activity
+    private val activity: Activity,
+    private val isIncognito: Boolean = false
 ) : WebChromeClient() {
 
     companion object {
@@ -205,6 +206,11 @@ internal class BrowserChromeClient(
         val parent = view ?: return false
         val message = resultMsg ?: return false
         if (!isUserGesture || !BrowserDialogSafety.isUsable(activity, parent)) return false
+        // A transient popup must never fall back to the regular cookie profile.
+        if (isIncognito) {
+            Toast.makeText(activity, "Open the link directly in the private tab.", Toast.LENGTH_SHORT).show()
+            return false
+        }
 
         val transport = message.obj as? WebView.WebViewTransport ?: return false
         val popup = WebView(activity)
@@ -325,7 +331,12 @@ internal class BrowserChromeClient(
                 .setMessage("${request.origin.host ?: request.origin} wants to use your $labels.")
                 .setPositiveButton("Allow") { _, _ ->
                     if (finishPermissionRequest(request)) {
-                        runCatching { request.grant(allowedResources.toTypedArray()) }
+                        if (BrowserDialogSafety.isUsable(activity)) {
+                            val delivered = runCatching { request.grant(allowedResources.toTypedArray()) }.isSuccess
+                            reportPermissionDecision(delivered)
+                        } else {
+                            denyPermissionRequest(request)
+                        }
                     }
                 }
                 .setNegativeButton("Block") { _, _ ->
@@ -355,7 +366,11 @@ internal class BrowserChromeClient(
         if (callback == null) return
         val settled = AtomicBoolean(false)
         val allow = {
-            if (settled.compareAndSet(false, true)) runCatching { callback.invoke(origin, true, false) }
+            if (settled.compareAndSet(false, true)) {
+                val usable = BrowserDialogSafety.isUsable(activity)
+                val delivered = runCatching { callback.invoke(origin, usable, false) }.isSuccess
+                if (usable) reportPermissionDecision(delivered)
+            }
         }
         val deny = {
             if (settled.compareAndSet(false, true)) runCatching { callback.invoke(origin, false, false) }
@@ -412,6 +427,34 @@ internal class BrowserChromeClient(
         }
         BrowserDialogSafety.dismiss(dialog)
         return true
+    }
+
+    /** Report delivery of the permission callback, not success of the site's operation. */
+    private fun reportPermissionDecision(delivered: Boolean) {
+        val message = if (delivered) "Website permission approved. The site may now continue."
+            else "Permission approval could not be delivered. Try again."
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+        runCatching {
+            val manager = activity.getSystemService(android.app.NotificationManager::class.java) ?: return
+            if (!manager.areNotificationsEnabled()) return
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                !hasPermission("android.permission.POST_NOTIFICATIONS")) return
+            val channelId = "browser_permission_receipts"
+            val builder = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(android.app.NotificationChannel(
+                    channelId, "Browser permission receipts", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+                android.app.Notification.Builder(activity, channelId)
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(activity)
+            }
+            manager.notify(0x4F52, builder
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Omni browser")
+                .setContentText(message)
+                .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+                .setAutoCancel(true).build())
+        }
     }
 
     private fun denyPermissionRequest(request: PermissionRequest) {

@@ -15,6 +15,22 @@
     "sha256": "bc8eb9d88abe8296430fc9fabd807f18b031327c3a76e4a4351d26506e76434d",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramConversationPolicy.kt": {
+    "sha256": "1aa9b45b80a2f9446989b258011db447bfa259e9579adfd13c2a17ace74852b5",
+    "purpose": "Match device and sticker requests in Telegram."
+  },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramDelegation.kt": {
+    "sha256": "71fcd1f9564eab7fc13834a014d9efd6c00068344113705dc2712ce2a4f73c62",
+    "purpose": "Match Telegram owner requests and conversation ending phrases."
+  },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramRunControl.kt": {
+    "sha256": "a948b45578570c395750fe25e2ae58f91c6c957c7d43def945289dcc03693335",
+    "purpose": "Input-only Arabic browser directives."
+  },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramTaskContinuity.kt": {
+    "sha256": "cc7067f58c4ac2a198b3d9b0e3c985cd332b2257ad05c634b1e9ffc4c692eff9",
+    "purpose": "Input-only Arabic continuation and conversational markers."
+  },
   "app/src/main/java/com/omnidev/workspace/data/model/ToolSchemaCompactor.kt": {
     "sha256": "fcd8a6e72d6901eee6f8b21dd5158be5d29b1470fee6ff704be1707f796d408d",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -75,10 +91,6 @@
     "sha256": "e169326c07e98035ca996e087bffceb1782184e9b2cdb131a9ee38546172d66e",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
-  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramConversationPolicy.kt": {
-    "sha256": "ea597682474ae9fda7a1b93629c1925e9aa5aac1e69f676d7a5236dd0ebf55e2",
-    "purpose": "Match user requests for current device information in Telegram Chat."
-  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/AutomaticToolRouter.kt": {
     "sha256": "5528d59883f8d754e5b79443d6443fc546bcfd4119c57e660b6d88dec1e248fc",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -89,11 +101,15 @@
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/DeviceWorkflow.kt": {
     "purpose": "Multilingual input matching for ordered device requests.",
-    "sha256": "b2db679c8425a3594d567ee98e85b9d970239e7209c6cdb8f33e53eddaa26600"
+    "sha256": "6118490f8e7bdad6d68e9b7032ab3b0cb8ea3963dcbc67b8815457fb09678a12"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/ExecutionEnvironmentContext.kt": {
     "sha256": "618eb4b6255bf9f76325aa5a758a4159963dece10c460971e2ee7f50f8c1d723",
     "purpose": "Functional GitHub repository input matching; never display prose."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/GoogleServiceIntent.kt": {
+    "sha256": "4e45a3f2e821fe150e4442a7c83ab88319466dcc52c456b31409b934564ee890",
+    "purpose": "Functional multilingual input matching for explicit Drive and Calendar reads; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/GroundedContinuation.kt": {
     "purpose": "Functional multilingual input matching and localized fixed responses.",

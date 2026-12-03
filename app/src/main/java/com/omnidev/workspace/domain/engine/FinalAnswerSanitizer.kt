@@ -8,6 +8,9 @@ object FinalAnswerSanitizer {
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
     private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"omni_tool_call\".*?```\\s*")
+    private val tagStart = Regex("""(?i)(\x60\x60\x60[a-z]*\s*)?<omni_tool_call\b[^>]*(?:>|\z)""")
+    private val tagEnd = Regex("""(?i)</omni_tool_call\s*>""")
+    private val fenceEnd = Regex("""\s*\x60\x60\x60\s*""")
     private val foreignScripts = Regex("[\\u0590-\\u05FF\\u0E00-\\u0E7F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]+")
     private val manyBlankLines = Regex("\\n{3,}")
     private val fenceOpenGlued = Regex("(?m)([^\\n])\\n(```[a-zA-Z]*\\n)")
@@ -18,7 +21,7 @@ object FinalAnswerSanitizer {
 
     fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
         if (text.isBlank()) return text
-        var out = text.replace(fencedEnvelope, "")
+        var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
         out = stripBareEnvelopes(out)
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
@@ -40,6 +43,45 @@ object FinalAnswerSanitizer {
         out = out.replace(fenceOpenGlued) { "${it.groupValues[1]}\n\n${it.groupValues[2]}" }
         if (Regex("```").findAll(out).count() % 2 == 1) out = out.trimEnd() + "\n```"
         return out.replace(manyBlankLines, "\n\n").trim()
+    }
+
+    private fun stripTaggedEnvelopes(text: String): String {
+        var start = tagStart.find(text) ?: return text.replace(tagEnd, "")
+        return buildString {
+            var cursor = 0
+            while (true) {
+                append(text.substring(cursor, start.range.first).replace(tagEnd, ""))
+                val fenced = start.groups[1] != null
+                var inString = false
+                var escaped = false
+                cursor = text.length
+                for (index in start.range.last + 1 until text.length) {
+                    val char = text[index]
+                    if (inString) {
+                        when {
+                            escaped -> escaped = false
+                            char == '\\' -> escaped = true
+                            char == '"' -> inString = false
+                        }
+                    } else if (char == '"') {
+                        inString = true
+                    } else if (char == '<') {
+                        val end = tagEnd.matchAt(text, index) ?: continue
+                        cursor = end.range.last + 1
+                        if (fenced) {
+                            cursor = fenceEnd.matchAt(text, cursor)?.let { it.range.last + 1 } ?: cursor
+                        }
+                        break
+                    } else if (fenced && char == '`') {
+                        val end = fenceEnd.matchAt(text, index) ?: continue
+                        cursor = end.range.last + 1
+                        break
+                    }
+                }
+                start = tagStart.find(text, cursor) ?: break
+            }
+            append(text.substring(cursor).replace(tagEnd, ""))
+        }
     }
 
     /** Removes `{"omni_tool_call": ...}` objects by brace matching (strings and escapes respected). */

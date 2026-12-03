@@ -35,22 +35,13 @@ class BrowserViewerViewModel(
     fun clearBrowserError() = manager.clearBrowserError()
     fun requestPasswordAutofill(sessionId: String, url: String) = manager.requestPasswordAutofill(sessionId, url)
 
+    fun setSiteAdBlocking(sessionId: String, url: String, enabled: Boolean): Boolean =
+        manager.setSiteAdBlocking(sessionId, url, enabled)
+
     // ─── WebView access ───────────────────────────────────────────────────────
 
-    /**
-     * Returns the live WebView for the requested session and applies the runtime
-     * browser compatibility layer before Compose attaches it. This keeps feature
-     * negotiation (WebAuthn, BFCache, Safe Browsing, SSO cookies) in one place
-     * and detects auth flows that cannot legitimately run inside an embedded
-     * WebView, such as Google embedded sign-in and GitHub third-party passkeys.
-     */
-    fun getWebView(sessionId: String? = null): WebView? {
-        val webView = manager.getWebViewForSession(sessionId) ?: return null
-        val resolvedId = sessionId ?: manager.getActiveSessionId()
-        val isIncognito = sessions.value.firstOrNull { it.id == resolvedId }?.isIncognito == true
-        BrowserRuntimeOptimizer.configureAndCheck(webView, isIncognito)
-        return webView
-    }
+    /** Obtain the renderer without posting work from recomposition. */
+    fun getWebView(sessionId: String? = null): WebView? = manager.getWebViewForSession(sessionId)
 
     /** Returns the currently active session ID. */
     fun getActiveSessionId(): String? = manager.getActiveSessionId()

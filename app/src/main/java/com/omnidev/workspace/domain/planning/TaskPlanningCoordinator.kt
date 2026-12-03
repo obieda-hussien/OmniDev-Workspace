@@ -29,6 +29,12 @@ class TaskPlanningCoordinator(
     val active get() = snapshot?.let { it.latestPlan?.metadataJson?.isNotBlank() == true || it.currentSteps.size > 1 || it.latestPlan == null } ?: false
 
     fun redirect(objective: String) { redirect = PlanningPrivacy.safe(objective); discovery = "User redirected the objective" }
+    fun decomposeStalledStep(): Boolean {
+        val focus = toolSurfaceFocus() ?: return false
+        discovery = "Decompose stalled step ${focus.stepKey} into smaller verifiable operations; preserve completed steps."
+        return true
+    }
+
     suspend fun refresh() { snapshot = store.snapshot(taskId) }
 
     /** Use only the runtime-selected step of the latest revision, including after P2 resume. */

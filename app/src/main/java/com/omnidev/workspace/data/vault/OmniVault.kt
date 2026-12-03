@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.vault
 
 import android.content.Context
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -256,7 +257,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         operation: VaultAccessPolicy.Operation,
         requestId: String,
         grant: VaultAccessPolicy.Grant,
-        nowMillis: Long = System.currentTimeMillis(),
+        elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
         use: (CharArray) -> Unit
     ) {
         check(!finance)
@@ -264,14 +265,14 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         val requestedOrigin = VaultAccessPolicy.canonicalOrigin(targetUrl)
             ?: throw SecurityException("A valid HTTPS origin is required")
         val scope = VaultAccessPolicy.Scope(referenceId, requestedOrigin, operation, requestId)
-        if (!grant.matches(scope, nowMillis)) throw SecurityException("Credential approval missing or expired")
+        if (!grant.matches(scope, elapsedRealtime())) throw SecurityException("Credential approval missing or expired")
 
         val entry = readEntry(referenceId)
         try {
             if (entry.reference.origin != requestedOrigin) {
                 throw SecurityException("Credential origin mismatch")
             }
-            if (!grant.consume(scope, nowMillis)) throw SecurityException("Credential approval already used")
+            if (!grant.consume(scope, elapsedRealtime())) throw SecurityException("Credential approval expired or was already used")
             use(entry.secret)
         } finally {
             entry.clear()

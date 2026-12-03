@@ -120,7 +120,7 @@ class OmniVaultTest {
         var borrowed: CharArray? = null
         vault.withApprovedSecret(
             ref.id, "https://login.example.com/signin",
-            VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), 1001L
+            VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), { 1001L }
         ) {
             borrowed = it
             assertEquals("test-عربي-🔒", String(it))
@@ -134,25 +134,39 @@ class OmniVaultTest {
         assertThrows(SecurityException::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://login.example.com.evil.test",
-                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, 1001L
+                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, { 1001L }
             ) { fail("Must not receive secret") }
         }
         assertThrows(SecurityException::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://login.example.com",
-                VaultAccessPolicy.Operation.SEND_MESSAGE, "request-12345", grant, 1001L
+                VaultAccessPolicy.Operation.SEND_MESSAGE, "request-12345", grant, { 1001L }
             ) { fail("Must not receive secret") }
         }
         vault.withApprovedSecret(
             ref.id, "https://login.example.com",
-            VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, 1001L
+            VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, { 1001L }
         ) { assertEquals("secret", String(it)) }
         assertThrows(SecurityException::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://login.example.com",
-                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, 1002L
+                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant, { 1002L }
             ) { fail("One-use approval cannot replay") }
         }
+    }
+
+    @Test fun credentialApprovalCanExpireWhileReadingTheRecord() {
+        val ref = vault.storeFromUserInput("Site", "https://site.example", "fixture".toCharArray())
+        val grant = approved(ref)
+        val times = listOf(60_999L, 61_000L).iterator()
+
+        assertThrows(SecurityException::class.java) {
+            vault.withApprovedSecret(
+                ref.id, ref.origin, VaultAccessPolicy.Operation.SIGN_IN, "request-12345", grant,
+                { times.next() }
+            ) { fail("Expired approval must not release the credential") }
+        }
+        assertFalse(times.hasNext())
     }
 
     @Test fun modifiedEncryptedRecordIsRejectedWithoutInvokingCaller() {
@@ -165,7 +179,7 @@ class OmniVaultTest {
         assertThrows(Exception::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://site.example",
-                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), 1001L
+                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), { 1001L }
             ) { invoked = true }
         }
         assertFalse(invoked)
@@ -183,12 +197,12 @@ class OmniVaultTest {
         assertThrows(Exception::class.java) {
             vault.withApprovedSecret(
                 damaged.id, damaged.origin, VaultAccessPolicy.Operation.SIGN_IN,
-                "request-12345", approved(damaged), 1001L
+                "request-12345", approved(damaged), { 1001L }
             ) { fail("Corrupted credential must never be exposed") }
         }
         vault.withApprovedSecret(
             healthy.id, healthy.origin, VaultAccessPolicy.Operation.SIGN_IN,
-            "request-12345", approved(healthy), 1001L
+            "request-12345", approved(healthy), { 1001L }
         ) { assertEquals("safe", String(it)) }
     }
 
@@ -208,12 +222,12 @@ class OmniVaultTest {
         assertThrows(IllegalArgumentException::class.java) {
             vault.withApprovedSecret(
                 oversized.id, oversized.origin, VaultAccessPolicy.Operation.SIGN_IN,
-                "request-12345", approved(oversized), 1001L
+                "request-12345", approved(oversized), { 1001L }
             ) { fail("Oversized credential must never be exposed") }
         }
         vault.withApprovedSecret(
             healthy.id, healthy.origin, VaultAccessPolicy.Operation.SIGN_IN,
-            "request-12345", approved(healthy), 1001L
+            "request-12345", approved(healthy), { 1001L }
         ) { assertEquals("safe", String(it)) }
     }
 
@@ -223,7 +237,7 @@ class OmniVaultTest {
         assertThrows(IllegalStateException::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://site.example",
-                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), 1001L
+                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), { 1001L }
             ) { borrowed = it; error("Failed consumer") }
         }
         assertTrue(borrowed!!.all { it == '\u0000' })
@@ -237,7 +251,7 @@ class OmniVaultTest {
         assertThrows(Exception::class.java) {
             vault.withApprovedSecret(
                 ref.id, "https://site.example",
-                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), 1001L
+                VaultAccessPolicy.Operation.SIGN_IN, "request-12345", approved(ref), { 1001L }
             ) { fail("Deleted credential must not be recovered") }
         }
         assertThrows(IllegalArgumentException::class.java) {
