@@ -36,25 +36,23 @@ internal object GoogleToolInventory {
     private val retry = Regex("""(?:يعم )?(?:دور(?: تاني)?|ابحث تاني|check again|look again)(?: و بطل غباء)?""")
     private val greeting = Regex("""^(?:عا+ش|شطور)(?: شطور)?[،,]? +""")
     private val serviceSeparator = Regex("""(?:\s+و\s*|\s+and\s+|\s*[,،]\s*)""")
-    private val arabic = Regex("[\u0600-\u06FF]")
     private fun normalize(text: String) = text.trim().lowercase(Locale.ROOT)
         .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي')
         .replace(Regex("""[؟?!.]+$"""), "").replace(Regex("""\s+"""), " ").trim()
-    internal data class Request(val services: Set<String>?, val isArabic: Boolean)
+    internal data class Request(val services: Set<String>?)
     private fun requestedGroups(value: String): Set<String>? {
         val names = value.split(serviceSeparator).map { it.trim().removePrefix("google ").removePrefix("جوجل ") }
         return names.map { services[it] ?: return null }.toSet()
     }
     private fun direct(input: String): Request? {
         val text = normalize(input).replaceFirst(greeting, "")
-        val ar = arabic.containsMatchIn(text)
-        if (broadArabic.matches(text) || broadEnglish.matches(text)) return Request(null, ar)
+        if (broadArabic.matches(text) || broadEnglish.matches(text)) return Request(null)
         inventoryPrefix.matchEntire(text)?.let {
             val rest = it.groupValues[1]
-            return Request(if (rest.isBlank()) null else requestedGroups(rest) ?: return null, ar)
+            return Request(if (rest.isBlank()) null else requestedGroups(rest) ?: return null)
         }
         namedFollowup.matchEntire(text)?.let {
-            return Request(requestedGroups(it.groupValues[1]) ?: return null, ar)
+            return Request(requestedGroups(it.groupValues[1]) ?: return null)
         }
         return null
     }
@@ -66,7 +64,7 @@ internal object GoogleToolInventory {
         if (!retry.matches(normalize(input))) return null
         val target = history.asReversed().take(5).firstOrNull { !retry.matches(normalize(it)) } ?: return null
         if (target.length > 300) return null
-        return direct(target)?.copy(isArabic = arabic.containsMatchIn(input))
+        return direct(target)
     }
 
     fun available(request: Request, permittedNames: Collection<String>): List<String> =
@@ -74,13 +72,11 @@ internal object GoogleToolInventory {
 
     fun reply(request: Request, permittedNames: Collection<String>): String {
         val names = available(request, permittedNames)
-        if (names.isEmpty()) return if (request.isArabic) "مفيش أدوات مطابقة متاحة في الجلسة دي."
-            else "No matching Google tools are available in this session."
+        if (names.isEmpty()) return "No matching Google tools are available in this session."
         val lines = groups.mapNotNull { (service, toolNames) ->
             val tools = toolNames.filter { it in names }.joinToString(", ") { "`$it`" }
             if (tools.isEmpty()) null else "- $service: $tools"
         }
-        return if (request.isArabic) "دي أدوات Google المسموح بيها في الجلسة دي:\n${lines.joinToString("\n")}\n\nده جرد للأدوات، مش تأكيد إن الحساب مربوط أو إن صلاحياته اتفحصت."
-        else "Google tools available in this session:\n${lines.joinToString("\n")}\n\nAccount connection and granted scopes were not checked."
+        return "Google tools available in this session:\n${lines.joinToString("\n")}\n\nAccount connection and granted scopes were not checked."
     }
 }
