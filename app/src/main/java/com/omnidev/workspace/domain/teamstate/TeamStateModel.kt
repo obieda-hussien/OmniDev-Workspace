@@ -1,10 +1,10 @@
 package com.omnidev.workspace.domain.teamstate
 
+import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import com.omnidev.workspace.domain.engine.SwarmTask
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.teamcompletion.*
 import com.omnidev.workspace.domain.taskstate.TaskStatus
-import com.omnidev.workspace.domain.taskstate.TaskRunRecorder
 import kotlinx.serialization.Serializable
 
 /** A bounded aggregate: one small DAG, its immutable revisions, and attempt-specific P0/P5 checkpoints. */
@@ -18,9 +18,18 @@ internal data class TeamOperation(val callId: String, val tool: String, val read
     val reconciliation: String = "", val classification: String = "",
     val evidence: com.omnidev.workspace.domain.engine.completion.EvidenceRef? = null, val observation: String = "",
     val intentSummary: String = "") {
-    // Older snapshots recorded the classification but did not set notExecuted.
-    val blocksRetry: Boolean get() = !readOnly && !notExecuted &&
-        !(returned && !succeeded && classification in TaskRunRecorder.NEVER_RAN)
+    // Older snapshots may set notExecuted from a generic provider error.
+    val blocksRetry: Boolean get() {
+        val reconciled = notExecuted && reconciliation.isNotBlank()
+        val rejectedBeforeDispatch = returned && isBatchPreflightRejection(classification, evidence?.outcome)
+        return !readOnly && (succeeded || (!reconciled && !rejectedBeforeDispatch))
+    }
+
+    companion object {
+        // Batch preflight emits this outcome before any tool in that batch is dispatched.
+        fun isBatchPreflightRejection(classification: String?, outcome: RunEvidenceLedger.Outcome?): Boolean =
+            classification == "BATCH_PREFLIGHT_BLOCKED" && outcome == RunEvidenceLedger.Outcome.SKIPPED
+    }
 }
 
 @Serializable
