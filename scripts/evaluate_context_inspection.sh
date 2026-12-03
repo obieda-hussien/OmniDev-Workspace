@@ -37,4 +37,4 @@ if command -v javac >/dev/null; then compiler=(javac); else compiler=(java -m jd
 "${compiler[@]}" -source 8 -target 8 -Xlint:-options -encoding UTF-8 -d "$out" \
     neural-core/src/main/java/com/omnidev/workspace/domain/neural/*.java \
     app/src/main/java/com/omnidev/workspace/domain/engine/BundledDecisionModels.java "$out"/*.java
-java -cp "$out" com.omnidev.workspace.domain.engine.Evaluate neural-core/fixtures/context-inspection/examples.tsv
+java -cp "$out" com.omnidev.workspace.domain.engine.Evaluate "${1:-neural-core/fixtures/context-inspection/examples.tsv}"
