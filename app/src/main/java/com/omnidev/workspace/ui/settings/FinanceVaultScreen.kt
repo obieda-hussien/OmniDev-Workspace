@@ -126,7 +126,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
             vault.lockFinance()
             unlocked = false
         }
-        FinanceVaultRecords(vault, onBack)
+        FinanceVaultRecords(vault, feedback, onBack)
         return
     }
     Scaffold(topBar = {
@@ -167,7 +167,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FinanceVaultRecords(vault: OmniVault, onBack: () -> Unit) {
+private fun FinanceVaultRecords(vault: OmniVault, migrationNotice: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var records by remember { mutableStateOf(emptyList<FinanceVaultRecord>()) }
@@ -218,6 +218,7 @@ private fun FinanceVaultRecords(vault: OmniVault, onBack: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (migrationNotice.isNotEmpty()) item { Text(migrationNotice) }
             pendingRequest?.let { request ->
                 item {
                     val selector = request.selector

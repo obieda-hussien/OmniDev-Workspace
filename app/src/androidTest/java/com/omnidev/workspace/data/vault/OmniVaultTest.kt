@@ -54,14 +54,65 @@ class OmniVaultTest {
 
     @Test fun financialMigrationKeepsIdAndSkipsAlreadyMigratedRecord() {
         val finance = unlockedFinance()
-        val keyAlias = "omnidev.omnivault.finance.v1"
+        val file = legacyFinanceRecord(finance)
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            assertTrue(migrateFinance(finance))
+            val migrated = file.readBytes()
+            assertEquals(2, migrated.first().toInt())
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == file.name }.lastFour)
+            assertFalse(keyStore.containsAlias(legacyFinanceAlias))
+            assertTrue(migrateFinance(finance))
+            assertArrayEquals(migrated, file.readBytes())
+        } finally {
+            finance.delete(file.name)
+        }
+    }
+
+    @Test fun financialMigrationIsolatesCorruptionAndRetriesWithoutRewritingHealthyRecords() {
+        val finance = unlockedFinance()
+        val healthy = legacyFinanceRecord(finance)
+        val damaged = legacyFinanceRecord(finance)
+        val original = damaged.readBytes()
+        val truncated = original.copyOf(4)
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            damaged.writeBytes(truncated)
+
+            assertFalse(migrateFinance(finance))
+            assertTrue(keyStore.containsAlias(legacyFinanceAlias))
+            assertArrayEquals(truncated, damaged.readBytes())
+            val migrated = healthy.readBytes()
+            assertEquals(2, migrated.first().toInt())
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == healthy.name }.lastFour)
+            assertFalse(finance.listFinanceRecords().any { it.id == damaged.name })
+
+            damaged.writeBytes(original)
+            assertTrue(migrateFinance(finance))
+            assertFalse(keyStore.containsAlias(legacyFinanceAlias))
+            assertEquals("1234", finance.listFinanceRecords().single { it.id == damaged.name }.lastFour)
+            assertArrayEquals(migrated, healthy.readBytes())
+        } finally {
+            finance.delete(healthy.name)
+            finance.delete(damaged.name)
+        }
+    }
+
+    private val legacyFinanceAlias = "omnidev.omnivault.finance.v1"
+
+    private fun migrateFinance(finance: OmniVault): Boolean =
+        OmniVault::class.java.getDeclaredMethod("migrateFinanceRecords")
+            .apply { isAccessible = true }.invoke(finance) as Boolean
+
+    private fun legacyFinanceRecord(finance: OmniVault): File {
         val keyMethod = OmniVault::class.java.getDeclaredMethod(
             "keystoreKey", String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
         ).apply { isAccessible = true }
-        val oldKey = keyMethod.invoke(finance, keyAlias, true, false) as SecretKey
+        val oldKey = keyMethod.invoke(finance, legacyFinanceAlias, true, false) as SecretKey
         val id = UUID.randomUUID().toString()
         val file = File(context.noBackupFilesDir, "omni-finance-vault-v1/$id")
-        check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+        val directory = checkNotNull(file.parentFile)
+        check(directory.isDirectory || directory.mkdirs())
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use {
             it.writeByte(1)
@@ -75,18 +126,7 @@ class OmniVaultTest {
         cipher.updateAAD(id.toByteArray(Charsets.US_ASCII))
         val sealed = cipher.doFinal(buffer.toByteArray())
         file.writeBytes(byteArrayOf(1, 12) + cipher.iv + sealed)
-        val migrate = OmniVault::class.java.getDeclaredMethod("migrateFinanceRecords").apply { isAccessible = true }
-        try {
-            migrate.invoke(finance)
-            val migrated = file.readBytes()
-            assertEquals(2, migrated.first().toInt())
-            assertEquals("1234", finance.listFinanceRecords().single { it.id == id }.lastFour)
-            assertFalse(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(keyAlias))
-            migrate.invoke(finance)
-            assertArrayEquals(migrated, file.readBytes())
-        } finally {
-            finance.delete(id)
-        }
+        return file
     }
 
     @Test fun missingWrappingKeyIsNotRecreatedAndCiphertextIsPreserved() {

@@ -94,7 +94,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
                         if (signal.isCanceled) return
                         try {
                             check(auth.cryptoObject?.cipher === cipher)
-                            synchronized(this@OmniVault) {
+                            val migrationComplete = synchronized(this@OmniVault) {
                                 synchronized(financeStorageLock) {
                                     val secret = if (data == null) {
                                         check(!envelope.baseFile.exists()) { "Vault initialized concurrently" }
@@ -114,15 +114,15 @@ class OmniVault private constructor(context: Context, private val finance: Boole
                                     financeSession = secret
                                     financeDeadline = SystemClock.elapsedRealtime() + FINANCE_SESSION_MS
                                     try {
-                                        migrateFinanceRecords()
-                                        key()
+                                        migrateFinanceRecords().also { key() }
                                     } catch (failure: Exception) {
                                         lockFinance()
                                         throw failure
                                     }
                                 }
                             }
-                            result(true, "")
+                            result(true, if (migrationComplete) "" else
+                                "Some records could not be migrated. Their encrypted data was kept.")
                         } catch (_: Exception) {
                             result(false, "Could not unlock personal records. Existing encrypted records were kept.")
                         }
@@ -142,22 +142,29 @@ class OmniVault private constructor(context: Context, private val finance: Boole
     private fun readRecordVersion(id: String): Int =
         AtomicFile(File(folder, id)).openRead().use { it.read() }
 
-    private fun migrateFinanceRecords() {
+    private fun migrateFinanceRecords(): Boolean {
+        var complete = true
         for (id in recordIds()) {
-            when (readRecordVersion(id)) {
-                FINANCE_RECORD_VERSION -> continue
-                RECORD_VERSION -> {
-                    val entry = readEntry(id, legacyFinance = true)
-                    try {
-                        store(entry.reference.label, entry.reference.origin, entry.secret, id)
-                    } finally {
-                        entry.clear()
+            try {
+                when (readRecordVersion(id)) {
+                    FINANCE_RECORD_VERSION -> continue
+                    RECORD_VERSION -> {
+                        val entry = readEntry(id, legacyFinance = true)
+                        try {
+                            store(entry.reference.label, entry.reference.origin, entry.secret, id)
+                        } finally {
+                            entry.clear()
+                        }
                     }
+                    else -> error("Unsupported financial record version")
                 }
-                else -> error("Unsupported financial record version")
+            } catch (_: Exception) {
+                // Leave unreadable ciphertext and its key available for a later retry.
+                complete = false
             }
         }
-        androidKeystore().deleteEntry(FINANCE_KEY_ALIAS)
+        if (complete) androidKeystore().deleteEntry(FINANCE_KEY_ALIAS)
+        return complete
     }
 
     private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {
