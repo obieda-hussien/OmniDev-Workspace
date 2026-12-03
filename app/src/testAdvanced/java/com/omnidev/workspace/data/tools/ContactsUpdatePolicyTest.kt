@@ -17,7 +17,7 @@ class ContactsUpdatePolicyTest {
         assertNull(ContactsUpdatePolicy.parse(args + ("delete" to "true")))
         val original = checkNotNull(ContactsUpdatePolicy.snapshot(person(), id))
         val request = ContactsUpdatePolicy.payload(update, original)
-        assertEquals(setOf("resourceName", "metadata", "names", "emailAddresses"), request.keySet())
+        assertEquals(setOf("resourceName", "metadata", "names", "emailAddresses"), request.keys().asSequence().toSet())
         val source = request.getJSONObject("metadata").getJSONArray("sources").getJSONObject(0)
         assertEquals("old-v1", source.getString("etag"))
         assertEquals("12", source.getString("id"))

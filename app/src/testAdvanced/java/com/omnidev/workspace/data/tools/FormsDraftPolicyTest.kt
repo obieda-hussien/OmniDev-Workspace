@@ -9,7 +9,7 @@ class FormsDraftPolicyTest {
     @Test fun exactIntentUsesExplicitUnpublishedAndTitleOnly() {
         assertTrue(FormsDraftPolicy.createUrl.toString().endsWith("/v1/forms?unpublished=true"))
         assertEquals("Example form", FormsDraftPolicy.body("Example form").getJSONObject("info").getString("title"))
-        assertEquals(setOf("info"), FormsDraftPolicy.body("Example form").keySet())
+        assertEquals(setOf("info"), FormsDraftPolicy.body("Example form").keys().asSequence().toSet())
         assertNull(FormsDraftPolicy.title("A\nFake line"))
         assertNull(FormsDraftPolicy.title("hidden\u202e"))
         assertNull(FormsDraftPolicy.title(" leading whitespace"))
