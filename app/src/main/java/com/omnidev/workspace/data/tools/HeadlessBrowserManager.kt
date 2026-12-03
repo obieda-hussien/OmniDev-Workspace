@@ -237,10 +237,12 @@ class HeadlessBrowserManager(context: Context) {
 
     fun requestPasswordAutofill(visibleSessionId: String, visibleUrl: String): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 26) return false
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
         val session = activeSessionId?.let { sessions[it] } ?: return false
         val view = session.webView ?: return false
-        if (!view.isAttachedToWindow || !PasswordAutofillTarget.matches(
-                visibleSessionId, visibleUrl, session.id, view.url, session.isIncognito, session.isPageLoading
+        if (!PasswordAutofillTarget.matches(
+                visibleSessionId, visibleUrl, session.id, view.url, session.isIncognito, session.isPageLoading,
+                rendererVisible = view.isAttachedToWindow && view.isShown && view.windowVisibility == View.VISIBLE
             )) return false
         val manager = view.context.getSystemService(android.view.autofill.AutofillManager::class.java) ?: return false
         if (!manager.isEnabled) return false
