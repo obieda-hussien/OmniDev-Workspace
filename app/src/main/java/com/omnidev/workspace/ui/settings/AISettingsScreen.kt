@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.data.model.ModelProvider
+import com.omnidev.workspace.domain.engine.TeamPerformanceSettings
 import com.omnidev.workspace.registry.ModelRegistry
 import com.omnidev.workspace.ui.motion.OmniIconButton
 import com.omnidev.workspace.ui.providers.ProvidersViewModel
@@ -221,7 +222,10 @@ fun AISettingsScreen(
                         )
                         when (page) {
                             SettingsDestination.REASONING -> DeepThinkingCard(uiState.deepThinkingEnabled, viewModel::toggleDeepThinking)
-                            SettingsDestination.EXECUTION_MODES -> ExecutionModeCard(uiState, viewModel)
+                            SettingsDestination.EXECUTION_MODES -> {
+                                ExecutionModeCard(uiState, viewModel)
+                                if (com.omnidev.workspace.BuildConfig.ALLOW_TEAM) TeamPerformanceCard()
+                            }
                             SettingsDestination.FILE_ACCESS -> GodModeCard(uiState.godModeEnabled, viewModel::toggleGodMode)
                             SettingsDestination.WORKSPACE_LOCK -> WorkspaceLockSettings()
                             SettingsDestination.ACCESSIBILITY -> AccessibilityServiceCard(viewModel::showStatusMessage)
@@ -277,6 +281,22 @@ private fun ExecutionModeCard(state: AISettingsUiState, viewModel: AISettingsVie
             }
         }
     }
+}
+
+@Composable
+private fun TeamPerformanceCard() {
+    val app = LocalContext.current.applicationContext
+    var forced by remember(app) { mutableStateOf(TeamPerformanceSettings.forceSerial(app)) }
+    SettingsToggleCard(
+        icon = Icons.Filled.Psychology,
+        title = "One Team worker at a time",
+        description = "Force serial starts. With this off, Android memory pressure and devices with 4 GB RAM or less can still limit new workers. Work already running is not stopped.",
+        enabled = forced,
+        onToggle = {
+            TeamPerformanceSettings.setForceSerial(app, it)
+            forced = it
+        }
+    )
 }
 
 @Composable
