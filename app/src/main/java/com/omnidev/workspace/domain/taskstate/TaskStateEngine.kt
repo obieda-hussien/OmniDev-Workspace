@@ -183,6 +183,16 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         if (hasEvent(i.taskId, eventKey)) return@atomic TransitionResult.Duplicate
         val r = TaskStateRules.invocationTransition(i.status, to)
         if (r != TransitionResult.Applied) return@atomic r
+        if (to == InvocationStatus.RUNNING && i.effect == Effect.SIDE_EFFECT) {
+            // Match existing rows by tool and canonical input hash, including rows written
+            // before cross-task deduplication. The lookup and RUNNING mark share a transaction.
+            when (priorSideEffect(i)) {
+                InvocationStatus.SUCCEEDED -> return@atomic TransitionResult.Rejected("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
+                InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN ->
+                    return@atomic TransitionResult.Rejected("PRIOR_MUTATION_OUTCOME_UNKNOWN")
+                else -> Unit
+            }
+        }
         updateInvocation(i.copy(status = to,
             startedAt = patch.startedAt ?: i.startedAt, completedAt = patch.completedAt ?: i.completedAt,
             resultSummary = patch.resultSummary ?: i.resultSummary, resultHash = patch.resultHash ?: i.resultHash,

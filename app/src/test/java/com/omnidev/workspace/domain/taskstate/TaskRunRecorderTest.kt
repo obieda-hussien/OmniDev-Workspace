@@ -20,8 +20,8 @@ class TaskRunRecorderTest {
     private val store = InMemoryTaskStateStore(backend)
     private var clock = 1_000L
     private val effect: (ToolCall) -> Effect = { if (it.name.startsWith("read")) Effect.READ_ONLY else Effect.SIDE_EFFECT }
-    private fun recorder(acceptance: List<String> = emptyList()) =
-        TaskRunRecorder(store, "t1", 7L, "edit Foo.kt", null, null, acceptance, false, effect, SensitiveObservationRedactor::redact, { ++clock })
+    private fun recorder(acceptance: List<String> = emptyList(), taskId: String = "t1") =
+        TaskRunRecorder(store, taskId, 7L, "edit Foo.kt", null, null, acceptance, false, effect, SensitiveObservationRedactor::redact, { ++clock })
     private fun read(id: String) = ToolCall(id, "read_file", mapOf("path" to "/p/Foo.kt"))
     private fun patch(id: String, content: String = "x") = ToolCall(id, "patch_file_content", mapOf("path" to "/p/Foo.kt", "content" to content))
 
@@ -77,6 +77,22 @@ class TaskRunRecorderTest {
         assertTrue(blocked is RunGate.Blocked)
         assertEquals("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED", (blocked as RunGate.Blocked).classification)
         assertEquals(InvocationStatus.PENDING, store.snapshot("t1")!!.invocations.last().status)
+    }
+
+    @Test fun `a successful side effect blocks the same action in a different task`() = runBlocking {
+        val first = recorder(taskId = "A")
+        val second = recorder(taskId = "B")
+        val original = patch("first")
+        val repeat = patch("repeat")
+        first.start("edit Foo.kt"); first.beginTurn(); first.requested(listOf(original))
+        assertEquals(RunGate.Proceed, first.gateRunning(original))
+        first.completed(original, "written", false, null)
+        second.start("edit Foo.kt"); second.beginTurn(); second.requested(listOf(repeat))
+        assertEquals("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED", (second.gateRunning(repeat) as RunGate.Blocked).classification)
+        assertEquals(InvocationStatus.PENDING, store.snapshot("B")!!.invocations.single().status)
+        val changed = patch("changed", "new content")
+        second.requested(listOf(changed))
+        assertEquals(RunGate.Proceed, second.gateRunning(changed))
     }
 
     @Test fun `a side effect without a persisted task or invocation fails closed`() = runBlocking {

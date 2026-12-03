@@ -203,30 +203,22 @@ class TaskRunRecorder(
             if (snapshot.invocations.any { it.invocationId != invocationId && it.effect == Effect.SIDE_EFFECT && it.status in setOf(InvocationStatus.RUNNING, InvocationStatus.UNKNOWN, InvocationStatus.INTERRUPTED) })
                 return@withLock RunGate.Blocked("An unresolved operation requires exact P2 reconciliation. Nothing was executed.", "PRIOR_MUTATION_OUTCOME_UNKNOWN")
         }
-        if (effect == Effect.SIDE_EFFECT) {
-            val key = sha("$taskId|${call.name}|${canonical(call.arguments)}")
-            val snapshot = safely { store.snapshot(taskId) } ?: return@withLock RunGate.Blocked(
-                "The action was not executed because its task state could not be read safely. Nothing was executed.",
-                "PERSISTENCE_UNAVAILABLE")
-            val previous = snapshot.invocations.filter {
-                it.invocationId != invocationId && it.effect == Effect.SIDE_EFFECT && it.idempotencyKey == key
-            }
-            if (previous.any { it.status == InvocationStatus.SUCCEEDED && !it.isError }) return@withLock RunGate.Blocked(
-                "An identical ${call.name} side effect is already recorded as successful for this task. Verify the current state and do not repeat it as a duplicate.",
-                "DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
-            val unresolved = previous.firstOrNull {
-                it.status == InvocationStatus.RUNNING || it.status == InvocationStatus.INTERRUPTED || it.status == InvocationStatus.UNKNOWN
-            }
-            if (unresolved != null) return@withLock RunGate.Blocked(
-                "An earlier identical ${call.name} side effect (${unresolved.invocationId}) has no reconciled outcome. A later read alone is not proof. Reconcile that exact invocation before retrying. Nothing was executed.",
-                "PRIOR_MUTATION_OUTCOME_UNKNOWN")
-        }
         val marked = safely {
             store.transitionInvocation(invocationId, InvocationStatus.RUNNING, InvocationPatch(startedAt = clock()), clock(), "run:$invocationId", call.name)
         }
-        if (effect == Effect.SIDE_EFFECT && marked != TransitionResult.Applied) return@withLock RunGate.Blocked(
-            "The action was not executed because its RUNNING transition was not durably applied. Nothing was executed.",
-            "PERSISTENCE_UNAVAILABLE")
+        if (effect == Effect.SIDE_EFFECT && marked != TransitionResult.Applied) {
+            return@withLock when ((marked as? TransitionResult.Rejected)?.reason) {
+                "DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED" -> RunGate.Blocked(
+                    "An identical ${call.name} side effect is already recorded as successful. Verify the current state before requesting a different action.",
+                    "DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
+                "PRIOR_MUTATION_OUTCOME_UNKNOWN" -> RunGate.Blocked(
+                    "An earlier identical ${call.name} side effect has no reconciled outcome. Reconcile the prior invocation before retrying. Nothing was executed.",
+                    "PRIOR_MUTATION_OUTCOME_UNKNOWN")
+                else -> RunGate.Blocked(
+                    "The action was not executed because its RUNNING transition was not durably applied. Nothing was executed.",
+                    "PERSISTENCE_UNAVAILABLE")
+            }
+        }
         running += call.id
         stepByCall[call.id]?.let { sid ->
             if (stepStarted.add(sid)) safely { store.transitionStep(sid, StepStatus.RUNNING, "first action started", clock(), "stepstart:$runToken:$sid") }
