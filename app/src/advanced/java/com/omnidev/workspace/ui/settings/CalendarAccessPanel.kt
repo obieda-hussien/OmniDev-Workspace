@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.omnidev.workspace.data.auth.CalendarAccess
+import com.omnidev.workspace.data.auth.CalendarPermission
 import com.omnidev.workspace.data.tools.CalendarReadPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,21 +37,27 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun CalendarAccessPanel() {
     val context = LocalContext.current
-    val access = remember(context) { CalendarAccess(context) }
+    var permissionName by rememberSaveable { mutableStateOf(CalendarPermission.READ.name) }
+    val permission = CalendarPermission.valueOf(permissionName)
+    val access = remember(context, permission) { CalendarAccess(context, permission) }
     val scope = rememberCoroutineScope()
-    var enabled by remember { mutableStateOf(access.enabled()) }
+    var enabled by remember(permission) { mutableStateOf<Boolean?>(null) }
     var email by rememberSaveable { mutableStateOf("") }
     // Only the selected account for result matching survives recreation.
     var pendingEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    val busy = working || pendingEmail != null
+    val busy = working || pendingEmail != null || enabled == null
     val selected = CalendarReadPolicy.address(email)
+
+    LaunchedEffect(access) {
+        enabled = withContext(Dispatchers.IO) { access.enabled() }
+    }
 
     suspend fun finish(account: String, result: AuthorizationResult) {
         withContext(Dispatchers.IO) { access.connect(account, result) }
         enabled = true
-        status = "Calendar read access is on for the selected account."
+        status = "${permission.label} is on for the selected account."
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
@@ -83,8 +91,21 @@ internal fun CalendarAccessPanel() {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text("Google Calendar")
-        Text(if (enabled) "Calendar access is on." else "Calendar access is off.")
-        Text("Authorize an account already on this device. Omni can read up to 10 upcoming events on the primary calendar. It cannot create events, invite anyone, or edit the calendar.")
+        CalendarPermission.entries.forEach { option ->
+            TextButton(enabled = !busy && option != permission, onClick = {
+                status = ""
+                permissionName = option.name
+            }) { Text(if (option == permission) "Selected: ${option.label}" else option.label) }
+        }
+        Text(when (enabled) {
+            true -> "This permission is on."
+            false -> "This permission is off."
+            null -> "Checking local permission."
+        })
+        Text(if (permission == CalendarPermission.READ)
+            "Read up to 10 upcoming events on the primary calendar. Read access does not permit creating events."
+        else "Create one private timed event on your primary calendar after reviewing the exact title and time. " +
+            "This does not permit reading upcoming events in Omni, inviting guests, editing or deleting events.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {
@@ -109,20 +130,21 @@ internal fun CalendarAccessPanel() {
                     working = false
                 }
             }
-        }) { Text("Authorize Calendar read access") }
-        TextButton(enabled = !busy && enabled, onClick = {
+        }) { Text("Authorize: ${permission.label}") }
+        TextButton(enabled = !busy && enabled == true, onClick = {
             working = true
             scope.launch {
                 try {
                     val removed = withContext(Dispatchers.IO) { access.disconnect() }
                     enabled = !removed
-                    status = if (removed) "Calendar access is off in Omni. Manage Google consent in your Google account."
+                    status = if (removed) "This permission is off in Omni. Other permissions did not change."
                         else "Could not turn off Calendar access."
                 } finally {
                     working = false
                 }
             }
-        }) { Text("Turn Calendar access off") }
+        }) { Text("Turn off: ${permission.label}") }
+        Text("This controls Omni. To revoke Google consent itself, manage connected apps in your Google account.")
         if (status.isNotBlank()) Text(status)
     }
 }

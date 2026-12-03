@@ -693,13 +693,13 @@ class CompositeToolManager(
                 when (name) {
                     "google_tasks" -> TasksTool.execute(ctx, arguments)
                     "google_contacts" -> ContactsTool.execute(ctx, arguments)
-                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments)
+                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments, confirmationGate)
                     else -> GoogleInfoTool.execute(ctx, name, arguments)
                 }
             }
             "google_calendar" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
-                CalendarTool.execute(ctx, arguments)
+                CalendarTool.execute(ctx, arguments, confirmationGate)
             }
             "google_drive" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)

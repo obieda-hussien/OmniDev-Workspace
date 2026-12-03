@@ -18,7 +18,9 @@ import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -162,8 +164,16 @@ internal class DriveAccess(context: Context, private val grant: DriveGrant = Dri
             url: HttpUrl, token: String, limit: Int, method: String = "GET",
             payload: JSONObject? = null, beforeRequest: () -> Unit = {}
         ): Reply = withContext(Dispatchers.IO) {
+            val once = payload?.toString()?.toRequestBody("application/json".toMediaType())?.let { body ->
+                object : RequestBody() {
+                    override fun contentType() = body.contentType()
+                    override fun contentLength() = body.contentLength()
+                    override fun isOneShot() = true
+                    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+                }
+            }
             val request = Request.Builder().url(url).header("Authorization", "Bearer $token")
-                .method(method, payload?.toString()?.toRequestBody("application/json".toMediaType())).build()
+                .method(method, once).build()
             currentCoroutineContext().ensureActive()
             beforeRequest()
             client.newCall(request).execute().use { response ->
