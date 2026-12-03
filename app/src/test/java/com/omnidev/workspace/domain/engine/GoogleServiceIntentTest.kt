@@ -12,7 +12,7 @@ class GoogleServiceIntentTest {
     }
 
     @Test fun discussionAndWritesDoNotBecomePrivateReads() {
-        for (request in listOf("What is Google Drive?", "Google Calendar help", "Delete a Google Calendar event",
+        for (request in listOf("What is Google Drive?", "Google Calendar help", "Explain how to delete a Google Calendar event",
             "Publish a video to my YouTube channel", "اشرح إزاي أشارك ملف من الدرايف")) {
             assertEquals(emptyList<String>(), GoogleServiceIntent.preferredTools(request))
         }
@@ -22,6 +22,8 @@ class GoogleServiceIntentTest {
         assertEquals(listOf("google_calendar"), GoogleServiceIntent.preferredTools("Create a private event in Google Calendar"))
         assertEquals(listOf("google_editors"), GoogleServiceIntent.preferredTools("أضف نص في Google Docs"))
         assertEquals(listOf("google_tasks"), GoogleServiceIntent.preferredTools("Complete a task in Google Tasks"))
+        assertEquals(listOf("google_tasks"), GoogleServiceIntent.preferredTools("Delete a personal task in Google Tasks"))
+        assertEquals(listOf("google_calendar"), GoogleServiceIntent.preferredTools("احذف الموعد الخاص في تقويم جوجل"))
         assertEquals(listOf("google_forms_write"), GoogleServiceIntent.preferredTools("Create a draft in Google Forms"))
         assertEquals(listOf("google_editors"), GoogleServiceIntent.preferredTools("Update cells in Google Sheets"))
         assertEquals(listOf("google_contacts"), GoogleServiceIntent.preferredTools("Add a contact in Google Contacts"))

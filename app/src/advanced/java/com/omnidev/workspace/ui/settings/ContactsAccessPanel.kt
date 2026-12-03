@@ -103,9 +103,9 @@ internal fun ContactsAccessPanel() {
             null -> "Checking local permission."
         })
         Text(if (permission == ContactsPermission.READ)
-            "Search saved Google contacts and see up to five matches. Search does not permit creating contacts."
-        else "Create one saved contact with a name and an email after reviewing both. " +
-            "Omni checks for the same email without displaying other contacts. No editing, deleting, or sending messages.")
+            "Search saved Google contacts and see up to five matches. Search does not permit writing contacts."
+        else "Create or update one saved contact with a name and an email after review. " +
+            "Omni checks for the same email without displaying other contacts. No deleting or sending messages.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {

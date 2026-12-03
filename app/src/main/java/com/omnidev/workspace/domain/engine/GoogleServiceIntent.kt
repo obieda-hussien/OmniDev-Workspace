@@ -17,8 +17,10 @@ internal object GoogleServiceIntent {
     private fun leadingAction(verbs: String) = Regex(
         """(?i)^\s*(?:(?:طب|طيب|ممكن|please)\s+)?(?:$verbs)(?=\s|$)"""
     )
+    private val delete = leadingAction("delete|احذف|إحذف|امسح")
     private val driveChange = leadingAction("create|rename|share|trash|move|اعمل|أنشئ|انشئ|غيّر|غير|شارك|انقل")
     private val calendarChange = leadingAction("create|add|اعمل|ضيف|أضف|اضف|أنشئ|انشئ")
+    private val contactChange = leadingAction("create|add|update|edit|اعمل|ضيف|أضف|اضف|أنشئ|انشئ|عدّل|عدل")
     private val editorChange = leadingAction("create|append|add|update|اكتب|عدّل|عدل|اعمل|ضيف|أضف|اضف|أنشئ|انشئ")
     private val taskChange = leadingAction("create|add|complete|mark|اعمل|ضيف|أضف|اضف|كمّل|كمل")
     private val slides = Regex("""(?i)\bgoogle[\s_-]+slides\b|عروض\s+جوجل|جوجل\s+سلايدز""")
@@ -29,10 +31,10 @@ internal object GoogleServiceIntent {
     fun preferredTools(objective: String): List<String> {
         if (!read.containsMatchIn(objective)) return buildList {
             if (drive.containsMatchIn(objective) && driveChange.containsMatchIn(objective)) add("google_drive")
-            if (calendar.containsMatchIn(objective) && calendarChange.containsMatchIn(objective)) add("google_calendar")
+            if (calendar.containsMatchIn(objective) && (calendarChange.containsMatchIn(objective) || delete.containsMatchIn(objective))) add("google_calendar")
             if (editorChange.containsMatchIn(objective) && (docs.containsMatchIn(objective) || sheets.containsMatchIn(objective))) add("google_editors")
-            if (tasks.containsMatchIn(objective) && taskChange.containsMatchIn(objective)) add("google_tasks")
-            if (contacts.containsMatchIn(objective) && calendarChange.containsMatchIn(objective)) add("google_contacts")
+            if (tasks.containsMatchIn(objective) && (taskChange.containsMatchIn(objective) || delete.containsMatchIn(objective))) add("google_tasks")
+            if (contacts.containsMatchIn(objective) && contactChange.containsMatchIn(objective)) add("google_contacts")
             if (forms.containsMatchIn(objective) && calendarChange.containsMatchIn(objective)) add("google_forms_write")
             if (slides.containsMatchIn(objective) && calendarChange.containsMatchIn(objective)) add("google_slides_write")
             if (chat.containsMatchIn(objective) && chatSend.containsMatchIn(objective)) add("google_chat_send")

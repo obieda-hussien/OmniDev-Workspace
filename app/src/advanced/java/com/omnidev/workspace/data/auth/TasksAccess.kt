@@ -8,6 +8,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
+import com.omnidev.workspace.data.tools.TasksDeletePolicy
 import com.omnidev.workspace.data.tools.TasksReadPolicy
 import com.omnidev.workspace.data.tools.TasksWritePolicy
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,8 @@ import kotlin.coroutines.resumeWithException
 
 internal enum class TasksPermission(val scope: String, val filename: String, val label: String) {
     READ("https://www.googleapis.com/auth/tasks.readonly", "omni-tasks-grant-v1", "Read tasks"),
-    WRITE("https://www.googleapis.com/auth/tasks", "omni-tasks-write-grant-v1", "Create and complete tasks")
+    WRITE("https://www.googleapis.com/auth/tasks", "omni-tasks-write-grant-v1", "Create and complete tasks"),
+    DELETE("https://www.googleapis.com/auth/tasks", "omni-tasks-delete-grant-v1", "Permanently delete one task")
 }
 
 /** Each permission stores an account digest and a random generation, never OAuth tokens or task data. */
@@ -93,6 +95,100 @@ internal class TasksAccess(context: Context, private val permission: TasksPermis
             val response = get(TasksWritePolicy.writeTargetsUrl(id).toString(), token, valid)
             TasksWritePolicy.writeTargets(response, id)
         }
+    }
+
+    suspend fun deleteTargets(email: String, listTitle: String): String {
+        check(permission == TasksPermission.DELETE)
+        return authorized(email) { token, valid, _ ->
+            val lists = get(TasksReadPolicy.listsUrl(), token, valid)
+            val id = TasksReadPolicy.listId(lists, listTitle)
+                ?: return@authorized TasksReadPolicy.unavailableList(lists)
+            val response = get(TasksDeletePolicy.candidatesUrl(id).toString(), token, valid)
+            TasksDeletePolicy.candidates(response, id)
+        }
+    }
+
+    data class DeletePreview(val listTitle: String, val task: TasksDeletePolicy.Task, val generation: String)
+
+    suspend fun previewDelete(target: TasksDeletePolicy.Target): DeletePreview {
+        check(permission == TasksPermission.DELETE)
+        return authorized(target.email) { token, valid, generation ->
+            describeDelete(target, token, valid, generation)
+        }
+    }
+
+    suspend fun delete(target: TasksDeletePolicy.Target, approved: DeletePreview) {
+        check(permission == TasksPermission.DELETE)
+        authorized(target.email, approved.generation) { token, valid, generation ->
+            // The API does not document an atomic server-side conditional delete.
+            // Recheck the entire bounded hierarchy and then the target's exact ETag immediately before dispatch.
+            check(describeDelete(target, token, valid, generation) == approved) {
+                "Tasks deletion target changed after preview."
+            }
+            val emptyBody = object : RequestBody() {
+                override fun contentType(): okhttp3.MediaType? = null
+                override fun contentLength() = 0L
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) = Unit
+            }
+            val request = Request.Builder().url(TasksDeletePolicy.deleteUrl(target))
+                .header("Authorization", "Bearer $token").method("DELETE", emptyBody).build()
+            currentCoroutineContext().ensureActive()
+            valid()
+            http.newCall(request).execute().use { reply ->
+                check(TasksDeletePolicy.emptySuccess(reply.code, reply.peekBody(1).bytes().size)) {
+                    "Google Tasks did not confirm the expected deletion response."
+                }
+            }
+            valid()
+            currentCoroutineContext().ensureActive()
+            val verify = Request.Builder().url(TasksDeletePolicy.verifyUrl(target))
+                .header("Authorization", "Bearer $token").header("Cache-Control", "no-cache").get().build()
+            valid()
+            http.newCall(verify).execute().use { reply ->
+                if (reply.code != 404) {
+                    check(reply.isSuccessful)
+                    val body = reply.peekBody(RESPONSE_LIMIT + 1)
+                    check(body.contentLength() <= RESPONSE_LIMIT)
+                    check(TasksDeletePolicy.tombstone(JSONObject(body.string()), target.taskId)) {
+                        "Google Tasks could not verify that the exact task was gone."
+                    }
+                }
+            }
+            valid()
+        }
+    }
+
+    private suspend fun describeDelete(
+        target: TasksDeletePolicy.Target, token: String, valid: () -> Unit, generation: String
+    ): DeletePreview {
+        val list = get(TasksWritePolicy.listUrl(target.listId).toString(), token, valid)
+        check(list.optString("id") == target.listId)
+        val title = list.optString("title").takeIf { TasksWritePolicy.visible(it) }
+            ?: error("Unsafe or missing task list title.")
+        requireLeaf(target, token, valid)
+        val current = get(TasksDeletePolicy.metadataUrl(target).toString(), token, valid)
+        val task = TasksDeletePolicy.eligibleTask(current, target.taskId)
+            ?: error("Only an exact personal unlinked task can be deleted.")
+        return DeletePreview(title, task, generation)
+    }
+
+    private suspend fun requireLeaf(target: TasksDeletePolicy.Target, token: String, valid: () -> Unit) {
+        var page: String? = null
+        var present = false
+        val seen = HashSet<String>()
+        repeat(TasksDeletePolicy.MAX_HIERARCHY_PAGES) {
+            val reply = get(TasksDeletePolicy.hierarchyUrl(target.listId, page).toString(), token, valid)
+            check(TasksDeletePolicy.childrenPageSafe(reply, target.taskId)) { "Task hierarchy is not eligible." }
+            present = present || TasksDeletePolicy.containsTarget(reply, target.taskId)
+            page = reply.optString("nextPageToken").takeIf { token -> token.isNotBlank() }
+            if (page == null) {
+                check(present) { "Task was not verified in the selected list." }
+                return
+            }
+            check(seen.add(requireNotNull(page))) { "Task hierarchy could not be verified." }
+        }
+        error("Task hierarchy exceeds the verification limit.")
     }
 
     data class Preview(val listTitle: String, val task: TasksWritePolicy.Task?, val generation: String)

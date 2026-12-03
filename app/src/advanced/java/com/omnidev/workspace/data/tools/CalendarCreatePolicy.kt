@@ -69,7 +69,7 @@ internal object CalendarCreatePolicy {
     private fun utc(value: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(value))
 
-    private fun instant(value: String): Long? {
+    fun instant(value: String): Long? {
         val m = dateTime.matchEntire(value) ?: return null
         val (year, month, day, hour, minute, second, zone) = m.destructured
         val offset = if (zone == "Z") 0 else {

@@ -9,6 +9,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import com.omnidev.workspace.data.tools.CalendarCreatePolicy
+import com.omnidev.workspace.data.tools.CalendarDeletePolicy
 import com.omnidev.workspace.data.tools.CalendarReadPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -23,16 +24,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.File
+import java.net.ProtocolException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal enum class CalendarPermission(val scope: String, val fileName: String, val label: String) {
     READ("https://www.googleapis.com/auth/calendar.events.owned.readonly", "omni-calendar-grant-v1", "Read upcoming events"),
-    CREATE("https://www.googleapis.com/auth/calendar.events.owned", "omni-calendar-create-grant-v1", "Create private events")
+    CREATE("https://www.googleapis.com/auth/calendar.events.owned", "omni-calendar-create-grant-v1", "Create private events"),
+    DELETE("https://www.googleapis.com/auth/calendar.events.owned", "omni-calendar-delete-grant-v1", "Delete private events")
 }
 
 /** Independent local grants. Stored values are only a hash of the account and a version (no tokens/events). */
@@ -122,6 +126,64 @@ internal class CalendarAccess(context: Context, private val permission: Calendar
         }
     }
 
+    suspend fun deleteGrantVersion(email: String): String = withContext(Dispatchers.IO) {
+        check(permission == CalendarPermission.DELETE)
+        grantFor(email)
+    }
+
+    suspend fun listDeletionTargets(account: String): String {
+        check(permission == CalendarPermission.DELETE)
+        val initial = deleteGrantVersion(account)
+        fun checkCurrent() = check(grantFor(account) == initial) { "Calendar delete access changed." }
+        val result = authorize(account)
+        checkCurrent()
+        val token = verifiedToken(account, result, ::checkCurrent)
+        val payload = get(CalendarDeletePolicy.listingUrl(System.currentTimeMillis()).toString(), token, ::checkCurrent)
+        checkCurrent()
+        return CalendarDeletePolicy.targets(account, payload)
+    }
+
+    suspend fun inspectDelete(target: CalendarDeletePolicy.Target, expectedGrant: String): CalendarDeletePolicy.Snapshot? {
+        check(permission == CalendarPermission.DELETE)
+        fun requireCurrentGrant() = check(grantFor(target.account) == expectedGrant) { "Calendar delete access changed." }
+        requireCurrentGrant()
+        val result = authorize(target.account)
+        requireCurrentGrant()
+        val token = verifiedToken(target.account, result, ::requireCurrentGrant)
+        val url = CalendarDeletePolicy.url(target, deleting = false).toString()
+        val resource = get(url, token, ::requireCurrentGrant)
+        return CalendarDeletePolicy.inspect(target, resource)
+    }
+
+    suspend fun delete(snapshot: CalendarDeletePolicy.Snapshot, expectedGrant: String): CalendarDeletePolicy.Result {
+        check(permission == CalendarPermission.DELETE)
+        val account = snapshot.target.account
+        fun requireCurrentGrant() = check(grantFor(account) == expectedGrant) { "Calendar delete access changed." }
+        requireCurrentGrant()
+        val result = authorize(account)
+        requireCurrentGrant()
+        val token = verifiedToken(account, result, ::requireCurrentGrant)
+        val request = Request.Builder().url(CalendarDeletePolicy.url(snapshot.target, deleting = true))
+            .header("Authorization", "Bearer $token").header("If-Match", snapshot.etag)
+            .tag(DeleteDispatch::class.java, DeleteDispatch(::requireCurrentGrant))
+            .delete().build()
+        return withContext(Dispatchers.IO) {
+            currentCoroutineContext().ensureActive()
+            requireCurrentGrant()
+            try {
+                http.newCall(request).execute().use { response -> CalendarDeletePolicy.response(response.code) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                CalendarDeletePolicy.Result.UNKNOWN
+            }
+        }
+    }
+
+    private class DeleteDispatch(val verifyGrant: () -> Unit) {
+        val started = AtomicBoolean(false)
+    }
+
     private fun grantFor(email: String): String {
         require(CalendarReadPolicy.address(email) == email)
         return readGrant()?.takeIf { it.startsWith(digest(email) + ":") }
@@ -168,7 +230,15 @@ internal class CalendarAccess(context: Context, private val permission: Calendar
         private val grantLock = Any()
         private val grantPattern = Regex("[a-f0-9]{64}:[a-f0-9-]{36}")
         private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
+            .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS)
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                request.tag(DeleteDispatch::class.java)?.let { attempt ->
+                    if (!attempt.started.compareAndSet(false, true)) throw ProtocolException("No DELETE replay.")
+                    attempt.verifyGrant()
+                }
+                chain.proceed(request)
+            }.build()
 
         private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))
