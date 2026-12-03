@@ -9,6 +9,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import com.omnidev.workspace.data.tools.ContactsReadPolicy
+import com.omnidev.workspace.data.tools.ContactsUpdatePolicy
 import com.omnidev.workspace.data.tools.ContactsCreateOutcome
 import com.omnidev.workspace.data.tools.ContactsCreatePolicy
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,7 @@ import kotlin.coroutines.resumeWithException
 /** A Contacts-specific local grant. Never stores OAuth credentials or contact contents. */
 internal enum class ContactsPermission(val scope: String, val grantFile: String, val label: String) {
     READ("https://www.googleapis.com/auth/contacts.readonly", "omni-contacts-grant-v1", "Search saved contacts"),
-    CREATE("https://www.googleapis.com/auth/contacts", "omni-contacts-create-grant-v1", "Create a contact")
+    CREATE("https://www.googleapis.com/auth/contacts", "omni-contacts-create-grant-v1", "Create or update contacts")
 }
 
 internal class ContactsAccess(context: Context, private val permission: ContactsPermission = ContactsPermission.READ) {
@@ -123,15 +124,9 @@ internal class ContactsAccess(context: Context, private val permission: Contacts
             val found = get(ContactsCreatePolicy.duplicateUrl(draft.email), token, ::requireCurrentGrant)
             if (!ContactsCreatePolicy.clearToCreate(found, draft)) return ContactsCreateOutcome.DUPLICATE_OR_INCONCLUSIVE
             return withContext(Dispatchers.IO) {
-                val bytes = ContactsCreatePolicy.payload(draft).toString().toRequestBody("application/json".toMediaType())
-                val body = object : RequestBody() {
-                    override fun contentType() = bytes.contentType()
-                    override fun contentLength() = bytes.contentLength()
-                    override fun isOneShot() = true
-                    override fun writeTo(sink: BufferedSink) = bytes.writeTo(sink)
-                }
                 val request = Request.Builder().url(ContactsCreatePolicy.endpoint)
-                    .header("Authorization", "Bearer $token").post(body).build()
+                    .header("Authorization", "Bearer $token")
+                    .post(oneShot(ContactsCreatePolicy.payload(draft))).build()
                 currentCoroutineContext().ensureActive()
                 requireCurrentGrant()
                 http.newCall(request).execute().use { response ->
@@ -139,6 +134,57 @@ internal class ContactsAccess(context: Context, private val permission: Contacts
                     val answer = response.peekBody(RESPONSE_LIMIT + 1)
                     if (answer.contentLength() <= RESPONSE_LIMIT &&
                         ContactsCreatePolicy.confirmed(JSONObject(answer.string()), draft)) {
+                        ContactsCreateOutcome.CONFIRMED
+                    } else ContactsCreateOutcome.UNVERIFIED
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ContactsCreateOutcome.UNVERIFIED
+        } finally {
+            createMutex.unlock()
+        }
+    }
+
+    suspend fun inspect(update: ContactsUpdatePolicy.Update, expectedGrant: String): ContactsUpdatePolicy.Snapshot? {
+        check(permission == ContactsPermission.CREATE)
+        val account = update.draft.account
+        fun checkGrant() { check(grantVersion(account) == expectedGrant) { "Contacts access changed." } }
+        checkGrant()
+        val token = verifiedToken(account, authorize(account), ::checkGrant)
+        val person = get(ContactsUpdatePolicy.getUrl(update.resourceName), token, ::checkGrant)
+        return ContactsUpdatePolicy.snapshot(person, update.resourceName)
+    }
+
+    suspend fun update(
+        update: ContactsUpdatePolicy.Update, before: ContactsUpdatePolicy.Snapshot, expectedGrant: String
+    ): ContactsCreateOutcome {
+        check(permission == ContactsPermission.CREATE && before.resourceName == update.resourceName)
+        if (!createMutex.tryLock()) return ContactsCreateOutcome.UNVERIFIED
+        try {
+            val account = update.draft.account
+            fun checkGrant() { check(grantVersion(account) == expectedGrant) { "Contacts access changed." } }
+            checkGrant()
+            val token = verifiedToken(account, authorize(account), ::checkGrant)
+            if (before.email != update.draft.email) {
+                get(ContactsCreatePolicy.duplicateUrl(""), token, ::checkGrant, discardBody = true)
+                delay(5_000)
+                val found = get(ContactsCreatePolicy.duplicateUrl(update.draft.email), token, ::checkGrant)
+                if (!ContactsCreatePolicy.clearToCreate(found, update.draft)) return ContactsCreateOutcome.DUPLICATE_OR_INCONCLUSIVE
+            }
+            return withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(ContactsUpdatePolicy.updateUrl(update.resourceName))
+                    .header("Authorization", "Bearer $token")
+                    .patch(oneShot(ContactsUpdatePolicy.payload(update, before))).build()
+                currentCoroutineContext().ensureActive()
+                checkGrant()
+                http.newCall(request).execute().use { response ->
+                    // The provider rejects a stale CONTACT source etag rather than overwriting it.
+                    if (!response.isSuccessful) return@withContext ContactsCreateOutcome.UNVERIFIED
+                    val answer = response.peekBody(RESPONSE_LIMIT + 1)
+                    if (answer.contentLength() <= RESPONSE_LIMIT &&
+                        ContactsUpdatePolicy.confirmed(JSONObject(answer.string()), update, before)) {
                         ContactsCreateOutcome.CONFIRMED
                     } else ContactsCreateOutcome.UNVERIFIED
                 }
@@ -194,6 +240,16 @@ internal class ContactsAccess(context: Context, private val permission: Contacts
         private val grantPattern = Regex("[a-f0-9]{64}:[a-f0-9-]{36}")
         private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
+
+        private fun oneShot(payload: JSONObject): RequestBody {
+            val bytes = payload.toString().toRequestBody("application/json".toMediaType())
+            return object : RequestBody() {
+                override fun contentType() = bytes.contentType()
+                override fun contentLength() = bytes.contentLength()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) = bytes.writeTo(sink)
+            }
+        }
 
         private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))

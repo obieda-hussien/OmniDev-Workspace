@@ -8,7 +8,7 @@ import org.junit.Test
 class SlidesCreatePolicyTest {
     @Test fun fixedEndpointUsesOnlyExactTitle() {
         assertEquals("https://slides.googleapis.com/v1/presentations?fields=presentationId%2Ctitle", SlidesCreatePolicy.createUrl.toString())
-        assertEquals(setOf("title"), SlidesCreatePolicy.body("Quarterly review").keySet())
+        assertEquals(setOf("title"), SlidesCreatePolicy.body("Quarterly review").keys().asSequence().toSet())
         assertEquals("Quarterly review", SlidesCreatePolicy.body("Quarterly review").getString("title"))
         for (value in listOf("A\nB", "A\u202eB", " prefixed", "X".repeat(201), "")) {
             assertNull(value, SlidesCreatePolicy.title(value))

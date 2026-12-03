@@ -48,7 +48,6 @@ class SwarmOrchestrator(
 
     companion object {
         private const val MAX_SUBTASKS = 6
-        private const val MAX_PARALLEL_WORKERS = 3
         private const val MAX_HANDOFF_CHARS_PER_DEPENDENCY = 4_500
         private const val MAX_HANDOFF_CHARS_TOTAL = 10_000
         private const val MAX_SYNTHESIS_CHARS_PER_TASK = 6_500
@@ -630,26 +629,38 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
             }
             remaining.removeAll(ready)
 
-            val waves = TeamExecutionPolicy.buildExecutionWaves(ready, MAX_PARALLEL_WORKERS)
+            val waves = TeamExecutionPolicy.buildExecutionWaves(ready, TeamWorkerAdmission.NORMAL_CAP)
             for (wave in waves) {
-                if (wave.size == 1) {
-                    accept(runWorker(wave.first()))
-                } else {
-                    val dispatcher = Dispatchers.Default.limitedParallelism(MAX_PARALLEL_WORKERS)
-                    coroutineScope {
-                        wave.map { task -> async(dispatcher) { runWorker(task) } }.awaitAll()
-                    }.also { outcomes ->
-                        outcomes.filterNot { it.redirected }.forEach { accept(it) }
-                        if (outcomes.any { it.redirected }) throw RunRedirected()
+                var admitted = 0
+                while (admitted < wave.size) {
+                    steering?.check(steeringRevision)
+                    // Sample before admission only. A pressure change never cancels in-flight work.
+                    val count = withContext(Dispatchers.IO) {
+                        val app = try { com.omnidev.workspace.OmniDevApp.instance }
+                        catch (_: UninitializedPropertyAccessException) { null }
+                        TeamPerformanceSettings.nextBatchSize(app, wave.size - admitted)
                     }
-                }
-                // No mutation overlaps a read wave, even when the planner mislabeled a task.
-                val replans = serialReplans.toList()
-                serialReplans.clear()
-                for (task in replans) {
-                    if (observedTeamTokens.get() >= TEAM_TOTAL_TOKEN_HARD_LIMIT - SYNTHESIS_TOKEN_RESERVE) {
-                        accept(TaskOutcome(task, "[FAILED] Team budget exhausted before serial recovery.", "Team budget exhausted before serial recovery."))
-                    } else accept(runWorker(task))
+                    val batch = wave.subList(admitted, admitted + count)
+                    admitted += count
+                    if (batch.size == 1) {
+                        accept(runWorker(batch.first()))
+                    } else {
+                        val dispatcher = Dispatchers.Default.limitedParallelism(batch.size)
+                        coroutineScope {
+                            batch.map { task -> async(dispatcher) { runWorker(task) } }.awaitAll()
+                        }.also { outcomes ->
+                            outcomes.filterNot { it.redirected }.forEach { accept(it) }
+                            if (outcomes.any { it.redirected }) throw RunRedirected()
+                        }
+                    }
+                    // No mutation overlaps a read wave, even when the planner mislabeled a task.
+                    val replans = serialReplans.toList()
+                    serialReplans.clear()
+                    for (task in replans) {
+                        if (observedTeamTokens.get() >= TEAM_TOTAL_TOKEN_HARD_LIMIT - SYNTHESIS_TOKEN_RESERVE) {
+                            accept(TaskOutcome(task, "[FAILED] Team budget exhausted before serial recovery.", "Team budget exhausted before serial recovery."))
+                        } else accept(runWorker(task))
+                    }
                 }
             }
         }

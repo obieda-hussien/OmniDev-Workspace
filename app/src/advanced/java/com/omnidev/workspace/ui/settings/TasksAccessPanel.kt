@@ -102,9 +102,13 @@ internal fun TasksAccessPanel() {
             false -> "This permission is off."
             null -> "Checking local permission."
         })
-        Text(if (permission == TasksPermission.READ)
-            "List task lists and read incomplete task titles and due dates in one selected list. No writes."
-        else "Find targets in one selected list, then create or complete one personal task after review. No deletions or assigned task edits.")
+        Text(when (permission) {
+            TasksPermission.READ -> "List task lists and read incomplete tasks in one selected list. No writes."
+            TasksPermission.WRITE -> "Find targets in one selected list, then create or complete one personal task after review. " +
+                "No deletions or assigned task edits."
+            TasksPermission.DELETE -> "Allows permanent deletion only after approving the exact account, list and one personal task. " +
+                "Tasks with links or subtasks and tasks assigned by Docs or Chat cannot be deleted. No bulk deletions."
+        })
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {

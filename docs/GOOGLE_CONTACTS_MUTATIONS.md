@@ -1,0 +1,8 @@
+# Google Contacts permissions in Omni
+
+Search and write are separate default-off local grants. Enable the appropriate permission for the exact Google account in Linked accounts. Disabling a grant stops the corresponding Omni operations; manage broader Google OAuth consent in the Google account.
+
+- Search returns up to five matching saved contacts, with one name/email and the stable People resource name when present. A resource name alone never authorizes any write.
+- Create proposes one name and one email and requires preview approval. Omni checks for an existing exact email in Google's bounded, cache-backed search without exposing other matches. This is a best-effort check, not global uniqueness.
+- Update targets one selected saved contact by exact account and resource name. The preview shows the old and replacement name and email. Omni refuses linked/ambiguous records and contacts with more than one saved email. Only the name and email fields are patched. The selected CONTACT source's version is sent with the PATCH, so Google rejects a contact changed after review. For uncertain outcomes, inspect Google Contacts before requesting another write. Omni never resubmits automatically.
+- Delete is not exposed. Google's [updateContact](https://developers.google.com/people/api/rest/v1/people/updateContact) documents the CONTACT source ETag and stale-write rejection. The [deleteContact](https://developers.google.com/people/api/rest/v1/people/deleteContact) contract only documents a resource name and empty body; it does not document an atomic ETag precondition or the ability to delete only the reviewed version. A fresh read alone does not close that race.

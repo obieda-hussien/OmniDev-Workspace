@@ -10,7 +10,7 @@ import java.util.Locale
 
 internal object SlidesCreateTool {
     fun definitions(): List<ToolDefinition> = listOf(ToolDefinition(
-        name = SlidesCreatePolicy.TOOL,
+        name = "google_slides_write",
         description = "Create one blank Google Slides presentation in the linked account's My Drive after exact owner approval. No edits or sharing.",
         parameters = listOf(
             ToolParameter("account", "string", "Exact account with Slides creation permission enabled.", required = true),

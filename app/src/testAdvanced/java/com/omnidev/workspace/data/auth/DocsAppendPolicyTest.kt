@@ -66,7 +66,7 @@ class DocsAppendPolicyTest {
         assertEquals(0, count)
         val created = DocsAppendPolicy.create(title, { it.endsWith(title) }) { body ->
             count++
-            assertEquals(setOf("title"), body.keySet())
+            assertEquals(setOf("title"), body.keys().asSequence().toSet())
             assertEquals(title, body.getString("title"))
             JSONObject().put("title", title).put("documentId", "New_doc")
         }

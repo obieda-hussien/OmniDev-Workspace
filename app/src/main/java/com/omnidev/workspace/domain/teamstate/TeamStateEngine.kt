@@ -5,6 +5,7 @@ import com.omnidev.workspace.domain.engine.*
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.teamcompletion.*
 import com.omnidev.workspace.domain.taskstate.TaskStatus
+import com.omnidev.workspace.domain.taskstate.TaskRunRecorder
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -71,7 +72,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             if (existing != null) { check(existing.tasks == tasks && existing.objective == objective); r }
             else {
                 check(r.plans.size < MAX_REVISIONS && (r.plan == null || revision > r.revision)) { "Invalid or excessive Team revision" }
-                check(r.attempts.none { a -> a.operations.any { !it.readOnly && !it.notExecuted } && a.checkpoint == null }) {
+                check(r.attempts.none { a -> a.operations.any { it.blocksRetry } && a.checkpoint == null }) {
                     "Resolve prior side effects before changing the Team plan"
                 }
                 // Only an unchanged objective and identical dependency-closed worker contracts permit carry-forward.
@@ -132,8 +133,10 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             val intervention = event.classification in setOf("USER_ACTION_REQUIRED", "CONFIRMATION_REQUIRED", "PERMISSION_DENIED",
                 "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED", "TIER_DENIED", "USER_DENIED", "USER_ACTION_DENIED")
             w.copy(stage = "TOOL_RETURNED", intervention = w.intervention || intervention,
-                operations = w.operations.map { op -> if (op.callId != ref.callId) op else op.copy(returned = true,
-                    succeeded = !event.isError, classification = event.classification.orEmpty().take(120),
+                operations = w.operations.map { op -> if (op.callId != ref.callId || op.tool != event.toolName || op.returned) op else op.copy(returned = true,
+                    succeeded = !event.isError,
+                    notExecuted = op.notExecuted || (event.isError && event.classification in TaskRunRecorder.NEVER_RAN),
+                    classification = event.classification.orEmpty().take(120),
                     evidence = ref, observation = TeamPrivacy.redact(event.output).take(600)) })
         }
     }
@@ -201,10 +204,10 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
                     else if (blocked.isNotEmpty()) "BLOCKED" else if (a?.status == TaskStatus.RUNNING) "INTERRUPTED" else a?.status?.name ?: "READY",
                     a?.assignment?.attempt ?: 0, task.dependencies, a?.operations?.lastOrNull()?.tool,
                     if (blocked.isNotEmpty()) "Waiting for verified dependencies: ${blocked.joinToString()}" else a?.failure?.takeIf { it.isNotBlank() },
-                    a?.operations.orEmpty().filter { !it.readOnly && !it.notExecuted && a?.checkpoint == null }.map { it.callId }, a?.assignment?.identity?.runId,
-                    a?.operations.orEmpty().filter { !it.readOnly && !it.notExecuted && !it.succeeded && a?.checkpoint == null }.map { it.callId }, a?.intervention == true,
+                    a?.operations.orEmpty().filter { it.blocksRetry && a?.checkpoint == null }.map { it.callId }, a?.assignment?.identity?.runId,
+                    a?.operations.orEmpty().filter { it.blocksRetry && !it.succeeded && a?.checkpoint == null }.map { it.callId }, a?.intervention == true,
                     a?.operations?.lastOrNull { it.succeeded && it.evidence?.outcome == RunEvidenceLedger.Outcome.OK }?.tool, task.description, task.acceptance,
-                    a?.operations.orEmpty().filter { !it.readOnly && !it.notExecuted && a?.checkpoint == null }.associate { it.callId to it.intentSummary })
+                    a?.operations.orEmpty().filter { it.blocksRetry && a?.checkpoint == null }.associate { it.callId to it.intentSummary })
             }, !active && blockers.isEmpty() && r.status !in setOf(TaskStatus.COMPLETED, TaskStatus.CANCELLED), blockers, r.scopePath, if (verifiedCompletion) r.verifiedSummary else "")
     }
 
@@ -228,7 +231,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             val r = requireNotNull(old)
             require(r.sessionId == sessionId && (r.owner == null || r.leaseUntil <= now()))
             val a = r.attempts.single { it.assignment.identity.runId == attemptRunId }
-            require(a.intervention && a.checkpoint == null && a.operations.none { !it.readOnly && !it.notExecuted }) {
+            require(a.intervention && a.checkpoint == null && a.operations.none { it.blocksRetry }) {
                 "Side effects must be reconciled before retrying"
             }
             r.copy(attempts = r.attempts.map { if (it != a) it else a.copy(intervention = false,
@@ -252,7 +255,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
         if (r.attempts.any { it.assignment.revision != r.revision && unsafe(it) }) add("A prior revision has unresolved effects")
         if (r.reservedTokens >= TOKEN_LIMIT - 40_000) add("Durable token ceiling reached")
     }
-    private fun unsafe(a: TeamWorkerAttempt) = a.checkpoint == null && (a.intervention || a.operations.any { !it.readOnly && !it.notExecuted })
+    private fun unsafe(a: TeamWorkerAttempt) = a.checkpoint == null && (a.intervention || a.operations.any { it.blocksRetry })
     internal fun checkpoints(r: TeamRecord): List<WorkerCheckpoint> {
         val current = r.currentAttempts.mapNotNull { it.checkpoint }
         val carried = r.plan?.carriedReceipts.orEmpty().map { (key, revision) ->

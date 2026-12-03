@@ -13,8 +13,8 @@ class OAuthCallbackValidatorTest {
         val verified = OAuthCallbackValidator.verify(callback, redirect, tx, 1001L)
         assertNotNull(verified)
         val accepted = checkNotNull(verified)
-        assertEquals("abc123", accepted.exchangeOnce(1001L) { code, _ -> code })
-        assertNull(accepted.exchangeOnce<String>(1001L) { _, _ -> error("Second exchange must not run") })
+        assertEquals("abc123", accepted.exchangeOnce({ 1001L }) { code, _ -> code })
+        assertNull(accepted.exchangeOnce<String>({ 1001L }) { _, _ -> error("Second exchange must not run") })
         assertEquals("VerifiedCode(redacted)", accepted.toString())
         assertNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1002L))
     }
@@ -24,11 +24,11 @@ class OAuthCallbackValidatorTest {
         val callback = "$redirect?code=abc123&state=${tx.state}"
         val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L))
         val failed = runCatching {
-            accepted.exchangeOnce<String>(1001L) { _, _ -> throw java.io.IOException("fixture failure") }
+            accepted.exchangeOnce<String>({ 1001L }) { _, _ -> throw java.io.IOException("fixture failure") }
         }
 
         assertTrue(failed.exceptionOrNull() is java.io.IOException)
-        assertNull(accepted.exchangeOnce(1001L) { _, _ -> "unexpected retry" })
+        assertNull(accepted.exchangeOnce({ 1001L }) { _, _ -> "unexpected retry" })
     }
 
     @Test fun verifiedCredentialsExpireAtTheOriginalTransactionDeadline() = runTest {
@@ -36,8 +36,8 @@ class OAuthCallbackValidatorTest {
         val callback = "$redirect?code=abc123&state=${tx.state}"
         val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1009L))
 
-        assertNull(accepted.exchangeOnce(1010L) { _, _ -> "unexpected exchange" })
-        assertNull(accepted.exchangeOnce(1009L) { _, _ -> "unexpected retry" })
+        assertNull(accepted.exchangeOnce({ 1010L }) { _, _ -> "unexpected exchange" })
+        assertNull(accepted.exchangeOnce({ 1009L }) { _, _ -> "unexpected retry" })
     }
 
     @Test fun wrongStateDoesNotConsumeValidAuthorization() {

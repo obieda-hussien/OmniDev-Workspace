@@ -69,7 +69,7 @@ class SheetsWritePolicyTest {
         assertEquals(0, requests)
         val created = SheetsWritePolicy.create("New book", { it.endsWith("New book") }) { request ->
             requests++
-            assertEquals(setOf("properties"), request.keySet())
+            assertEquals(setOf("properties"), request.keys().asSequence().toSet())
             assertEquals("New book", request.getJSONObject("properties").getString("title"))
             JSONObject("""{"spreadsheetId":"Book_12","properties":{"title":"New book"},"sheets":[{"properties":{"title":"Sheet1"}}]}""")
         }

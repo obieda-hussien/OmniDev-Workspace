@@ -102,10 +102,13 @@ internal fun CalendarAccessPanel() {
             false -> "This permission is off."
             null -> "Checking local permission."
         })
-        Text(if (permission == CalendarPermission.READ)
-            "Read up to 10 upcoming events on the primary calendar. Read access does not permit creating events."
-        else "Create one private timed event on your primary calendar after reviewing the exact title and time. " +
-            "This does not permit reading upcoming events in Omni, inviting guests, editing or deleting events.")
+        Text(when (permission) {
+            CalendarPermission.READ -> "Read up to 10 upcoming events. Read access does not permit creating or deleting events."
+            CalendarPermission.CREATE -> "Create one private timed event on your primary calendar after reviewing the exact title " +
+                "and time. This does not permit reading upcoming events, inviting guests, editing or deleting events."
+            CalendarPermission.DELETE -> "Delete one owned, private, non-recurring event without guests on your primary calendar. " +
+                "You must confirm its exact title, date and event ID. Read and create access are separate."
+        })
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {

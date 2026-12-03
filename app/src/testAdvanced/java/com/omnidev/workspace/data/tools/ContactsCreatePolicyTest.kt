@@ -17,7 +17,7 @@ class ContactsCreatePolicyTest {
         assertEquals("owner@example.com", draft.account)
         assertEquals("jane@example.net", draft.email)
         val body = ContactsCreatePolicy.payload(draft)
-        assertEquals(setOf("names", "emailAddresses"), body.keySet())
+        assertEquals(setOf("names", "emailAddresses"), body.keys().asSequence().toSet())
         assertEquals("Jane Doe", body.getJSONArray("names").getJSONObject(0).getString("givenName"))
     }
 

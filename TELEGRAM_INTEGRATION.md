@@ -14,3 +14,22 @@ Only the linked Telegram user in the matching private chat can use incoming mess
 The listener polls while the Android foreground service runs. It keeps a token-bound update cursor on the device and handles messages in order. Chat context and mode are in memory and reset when the service restarts; the in-app database separately stores processed user and assistant messages. Telegram delivery can still be uncertain if the app stops after processing an update but before persisting its cursor, or when a reply fails; do not use a Telegram command as a guarantee of exactly-once execution.
 
 Bot tokens and pairing state stay on the device. The pairing state uses Android encrypted preferences, while the cursor stores a token hash and update number. The command menu is only a convenience; every incoming update is checked against the linked owner before it is mirrored, stored, or sent to a model. Agent tools still follow their own capability and confirmation policies.
+
+### Interrupted paired Agent or Swarm text sends
+
+Paired Agent/Swarm `telegram_bot` text sends and replies acquire one durable
+attempt per incoming owner message before dispatch. Omni stores only a
+pair-scoped owner-request ID and delivery state, including Telegram's positive
+message ID when confirmed. It does not store the text, authorization token,
+or Telegram response in that checkpoint. An exact repeat is not sent again.
+This checkpoint is separate from conversation history and from general
+Agent/Team task persistence.
+
+If Omni exits after dispatch and cannot prove the outcome, a later “continue”
+reports that uncertainty. The Telegram Bot API does not provide an outgoing
+lookup by an application-generated key; an uncertain request is not retried.
+Check the paired chat, then send `/delivery_checked REQUEST_ID` to acknowledge
+it. That command sends no replacement message. It only permits a separately
+requested new text send. Repeated tasks with several outgoing messages must
+be split into separate owner requests. Media uploads, delegated `/contact`,
+business replies, and ordinary status messages are outside this text checkpoint.
