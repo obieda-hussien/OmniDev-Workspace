@@ -184,9 +184,9 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         val r = TaskStateRules.invocationTransition(i.status, to)
         if (r != TransitionResult.Applied) return@atomic r
         if (to == InvocationStatus.RUNNING && i.effect == Effect.SIDE_EFFECT) {
-            // Match existing rows by tool and canonical input hash, including rows written
-            // before cross-task deduplication. The lookup and RUNNING mark share a transaction.
-            when (priorSideEffect(i)) {
+            // Only operations with an explicit, stable target may match across tasks.
+            // Unrecognized tools and implicit targets keep their original same-task protection.
+            when (priorSideEffect(i, CrossTaskSideEffectScope.permits(i.toolName, i.inputSanitized))) {
                 InvocationStatus.SUCCEEDED -> return@atomic TransitionResult.Rejected("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
                 InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN ->
                     return@atomic TransitionResult.Rejected("PRIOR_MUTATION_OUTCOME_UNKNOWN")

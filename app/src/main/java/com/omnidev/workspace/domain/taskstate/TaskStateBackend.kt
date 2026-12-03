@@ -20,7 +20,7 @@ interface TaskStateAccess {
     suspend fun cycleCount(taskId: String): Int
 
     suspend fun invocation(id: String): InvocationRecord?
-    suspend fun priorSideEffect(invocation: InvocationRecord): InvocationStatus?
+    suspend fun priorSideEffect(invocation: InvocationRecord, crossTask: Boolean): InvocationStatus?
     suspend fun invocations(taskId: String): List<InvocationRecord>
     suspend fun invocationsPage(taskId: String, limit: Int, offset: Int): List<InvocationRecord>
     suspend fun invocationStatuses(taskId: String): Map<String, InvocationStatus>

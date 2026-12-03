@@ -23,7 +23,8 @@ class TaskRunRecorderTest {
     private fun recorder(acceptance: List<String> = emptyList(), taskId: String = "t1") =
         TaskRunRecorder(store, taskId, 7L, "edit Foo.kt", null, null, acceptance, false, effect, SensitiveObservationRedactor::redact, { ++clock })
     private fun read(id: String) = ToolCall(id, "read_file", mapOf("path" to "/p/Foo.kt"))
-    private fun patch(id: String, content: String = "x") = ToolCall(id, "patch_file_content", mapOf("path" to "/p/Foo.kt", "content" to content))
+    private fun patch(id: String, content: String = "x", path: String = "/p/Foo.kt") =
+        ToolCall(id, "patch_file_content", mapOf("filePath" to path, "searchSnippet" to "old", "replaceSnippet" to content))
 
     /** Runs the P0 gate over a ledger mirroring the recorder's calls, to obtain a genuine verdict. */
     private fun verdict(vararg steps: Pair<ToolCall, String>): GateResult.Publish {
@@ -93,6 +94,33 @@ class TaskRunRecorderTest {
         val changed = patch("changed", "new content")
         second.requested(listOf(changed))
         assertEquals(RunGate.Proceed, second.gateRunning(changed))
+    }
+
+    @Test fun `browser navigation and relative file paths stay task scoped`() = runBlocking {
+        val cases = listOf(
+            ToolCall("implicit", "headless_browser", mapOf("action" to "navigate", "url" to "https://example.com")),
+            ToolCall("explicit", "headless_browser", mapOf("action" to "navigate", "url" to "https://example.com", "session_id" to "session_1_12345")),
+            patch("relative", path = "Foo.kt"),
+            patch("parent", path = "/p/../p/Foo.kt")
+        )
+        val first = recorder(taskId = "A")
+        val second = recorder(taskId = "B")
+        first.start("first"); first.beginTurn()
+        second.start("second"); second.beginTurn()
+        cases.forEach { original ->
+            first.requested(listOf(original))
+            assertEquals(RunGate.Proceed, first.gateRunning(original))
+            first.completed(original, "done", false, null)
+
+            val local = original.copy(id = original.id + "-local")
+            first.requested(listOf(local))
+            assertEquals("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED", (first.gateRunning(local) as RunGate.Blocked).classification)
+
+            val next = original.copy(id = original.id + "-next")
+            second.requested(listOf(next))
+            assertEquals(RunGate.Proceed, second.gateRunning(next))
+            second.completed(next, "done", false, null)
+        }
     }
 
     @Test fun `a side effect without a persisted task or invocation fails closed`() = runBlocking {

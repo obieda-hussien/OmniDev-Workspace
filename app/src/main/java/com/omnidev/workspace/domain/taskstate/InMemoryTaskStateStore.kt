@@ -46,10 +46,12 @@ class MemoryTaskStateBackend : TaskStateBackend {
         override suspend fun saveCycle(c: CycleRecord) { write(); val i = s.cycles.indexOfFirst { it.cycleId == c.cycleId }; if (i >= 0) s.cycles[i] = c else s.cycles += c }
         override suspend fun cycleCount(taskId: String) = s.cycles.count { it.taskId == taskId }
         override suspend fun invocation(id: String) = s.invocations[id]
-        override suspend fun priorSideEffect(invocation: InvocationRecord): InvocationStatus? =
+        override suspend fun priorSideEffect(invocation: InvocationRecord, crossTask: Boolean): InvocationStatus? =
             s.invocations.values.asSequence()
                 .filter { it.invocationId != invocation.invocationId && it.effect == Effect.SIDE_EFFECT &&
-                    it.toolName == invocation.toolName && it.inputHash == invocation.inputHash }
+                    it.toolName == invocation.toolName &&
+                    ((it.taskId == invocation.taskId && it.idempotencyKey == invocation.idempotencyKey) ||
+                        (crossTask && it.inputHash == invocation.inputHash)) }
                 .mapNotNull { prior -> prior.status.takeIf {
                     (it == InvocationStatus.SUCCEEDED && !prior.isError) ||
                         it in setOf(InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN)
