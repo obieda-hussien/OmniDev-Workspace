@@ -3,15 +3,11 @@ package com.omnidev.workspace.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
-import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Column
 
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +62,7 @@ import com.omnidev.workspace.data.vault.VaultCardRequests
 import com.omnidev.workspace.data.vault.VaultCardSelector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,6 +74,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>().firstOrNull()
     }
+    val vault = remember(context) { OmniVault.finance(context) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var unlocked by remember(activity) { mutableStateOf(false) }
     var protectedInput by remember(activity) { mutableStateOf(false) }
@@ -97,6 +95,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         window?.addFlags(flag)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                vault.lockFinance()
                 unlocked = false
                 val interrupted = request
                 request = null
@@ -105,6 +104,7 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
         }
         lifecycle.addObserver(observer)
         onDispose {
+            vault.lockFinance()
             lifecycle.removeObserver(observer)
             val interrupted = request
             request = null
@@ -121,7 +121,12 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
 
     BackHandler(onBack = onBack)
     if (unlocked && protectedInput) {
-        FinanceVaultRecords(onBack)
+        LaunchedEffect(vault) {
+            delay(OmniVault.FINANCE_SESSION_MS)
+            vault.lockFinance()
+            unlocked = false
+        }
+        FinanceVaultRecords(vault, feedback, onBack)
         return
     }
     Scaffold(topBar = {
@@ -130,25 +135,25 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (Build.VERSION.SDK_INT >= 30 && activity != null) {
-                Text("Unlock with a supported biometric or your device screen lock.")
+                Text("Unlock with a strong biometric or your device screen lock. Records lock again after one minute.")
                 Button(enabled = request == null && protectedInput, onClick = {
                     val signal = CancellationSignal()
                     request = signal
                     feedback = ""
                     try {
-                        authenticateFinanceVault(activity, signal) { authorized, message ->
+                        vault.authenticateFinance(activity, signal, "Unlock personal records") { authorized, message ->
                             if (request === signal) {
                                 request = null
                                 unlocked = authorized && protectedInput && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                 feedback = if (authorized && !unlocked) "Unlock again while the app is open." else message
                             }
                         }
-                    } catch (_: IllegalStateException) {
+                    } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
                         request = null
-                        feedback = "Device authentication is unavailable."
-                    } catch (_: SecurityException) {
+                        feedback = "Android invalidated the vault key. Encrypted records were kept."
+                    } catch (_: Exception) {
                         request = null
-                        feedback = "Device authentication is unavailable."
+                        feedback = "Could not start vault authentication. Existing records were kept."
                     }
                 }) { Text("Unlock") }
                 if (!protectedInput) Text("Another protected input session is active. Close and reopen personal records.")
@@ -160,28 +165,10 @@ internal fun FinanceVaultScreen(onBack: () -> Unit) {
     }
 }
 
-@RequiresApi(30)
-private fun authenticateFinanceVault(
-    context: Context,
-    signal: CancellationSignal,
-    onResult: (Boolean, String) -> Unit
-) {
-    BiometricPrompt.Builder(context)
-        .setTitle("Unlock personal records")
-        .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
-        .build()
-        .authenticate(signal, context.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onResult(true, "")
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
-                onResult(false, "Unlock did not finish. Check your device screen lock and try again.")
-        })
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FinanceVaultRecords(onBack: () -> Unit) {
+private fun FinanceVaultRecords(vault: OmniVault, migrationNotice: String, onBack: () -> Unit) {
     val context = LocalContext.current
-    val vault = remember(context) { OmniVault.finance(context) }
     val scope = rememberCoroutineScope()
     var records by remember { mutableStateOf(emptyList<FinanceVaultRecord>()) }
     var kind by remember { mutableStateOf(FinanceVaultRecord.Kind.BANK_ACCOUNT) }
@@ -231,6 +218,7 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (migrationNotice.isNotEmpty()) item { Text(migrationNotice) }
             pendingRequest?.let { request ->
                 item {
                     val selector = request.selector
@@ -401,7 +389,7 @@ private fun FinanceVaultRecords(onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { chooseFill = null }) { Text("Cancel") } })
     }
     secureFill?.let { (record, field) ->
-        VaultSecureFillDialog(vault, record, field, onClose = { secureFill = null })
+        VaultSecureFillDialog(record, field, onClose = { secureFill = null })
     }
     revealedFields?.let { details ->
         AlertDialog(onDismissRequest = { revealedFields = null }, title = { Text("Record details") },

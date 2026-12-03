@@ -6,9 +6,6 @@ import android.os.CancellationSignal
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.hardware.biometrics.BiometricPrompt
-import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
-import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -47,7 +44,6 @@ import java.util.UUID
  */
 @Composable
 internal fun VaultSecureFillDialog(
-    vault: OmniVault,
     record: FinanceVaultRecord,
     initialField: VaultCardSelector.Field,
     onClose: () -> Unit
@@ -201,9 +197,10 @@ internal fun VaultSecureFillDialog(
                         val target = VaultFillPolicy.target(loadedUrl, "$session:$revision", approvedField) ?: return@Button
                         busy = true
                         scope.launch {
+                            val vault = OmniVault.finance(context)
                             var grant: VaultFillPolicy.Grant? = null
                             try {
-                                if (!authorizeVaultFill(context)) {
+                                if (!authorizeVaultFill(context, vault)) {
                                     status = "Authentication canceled or unavailable. Nothing was filled."
                                     return@launch
                                 }
@@ -260,6 +257,7 @@ internal fun VaultSecureFillDialog(
                             } catch (_: Exception) {
                                 status = "Secure fill failed. No credential was returned to the agent."
                             } finally {
+                                vault.lockFinance()
                                 grant?.revoke()
                                 busy = false
                             }
@@ -271,7 +269,7 @@ internal fun VaultSecureFillDialog(
 }
 
 /** Fresh native device authentication before reading each selected field. */
-private suspend fun authorizeVaultFill(context: Context): Boolean {
+private suspend fun authorizeVaultFill(context: Context, vault: OmniVault): Boolean {
     if (Build.VERSION.SDK_INT < 30) return false
     val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<Activity>().firstOrNull() ?: return false
@@ -281,18 +279,10 @@ private suspend fun authorizeVaultFill(context: Context): Boolean {
             val cancellation = CancellationSignal()
             continuation.invokeOnCancellation { cancellation.cancel() }
             try {
-                BiometricPrompt.Builder(activity)
-                    .setTitle("Approve one secure card field")
-                    .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
-                    .build()
-                    .authenticate(cancellation, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            if (continuation.isActive) continuation.resume(true)
-                        }
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                            if (continuation.isActive) continuation.resume(false)
-                        }
-                    })
+                vault.authenticateFinance(activity, cancellation, "Approve one secure card field") { authorized, _ ->
+                    if (continuation.isActive) continuation.resume(authorized)
+                    else vault.lockFinance()
+                }
             } catch (_: Exception) {
                 if (continuation.isActive) continuation.resume(false)
             }
