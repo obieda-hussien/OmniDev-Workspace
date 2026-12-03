@@ -187,6 +187,7 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            NotificationAutopilotEntry()
             // ── Filter tabs ───────────────────────────────────────────
             Row(
                 modifier = Modifier

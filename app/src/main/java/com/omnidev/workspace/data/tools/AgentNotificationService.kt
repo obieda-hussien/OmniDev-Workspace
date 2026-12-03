@@ -1,8 +1,10 @@
 package com.omnidev.workspace.data.tools
 
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 
 /**
  * System notification listener that captures incoming notifications for the AI agent.
@@ -18,6 +20,8 @@ import android.util.Log
  */
 class AgentNotificationService : NotificationListenerService() {
 
+    private val autopilotListenerToken = Any()
+
     companion object {
         private const val TAG = "AgentNotifService"
     }
@@ -29,6 +33,7 @@ class AgentNotificationService : NotificationListenerService() {
         super.onListenerConnected()
         NotificationCaptureTool.initialize(this)
         NotificationCaptureTool.setListenerConnected(true)
+        NotificationAutopilot.listenerConnected(this, autopilotListenerToken)
         Log.i(TAG, "Notification Listener Connected! AI Agent is now listening.")
         
         // Catch-up: Grab all currently active notifications on the device
@@ -50,19 +55,21 @@ class AgentNotificationService : NotificationListenerService() {
      */
     override fun onListenerDisconnected() {
         NotificationCaptureTool.setListenerConnected(false)
+        NotificationAutopilot.listenerDisconnected(autopilotListenerToken)
         super.onListenerDisconnected()
         Log.w(TAG, "Notification Listener Disconnected. AI Agent is now deaf.")
     }
 
     override fun onDestroy() {
         NotificationCaptureTool.setListenerConnected(false)
+        NotificationAutopilot.listenerDisconnected(autopilotListenerToken)
         super.onDestroy()
     }
 
     /**
      * Fired when a brand new notification pops up.
      */
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
         sbn ?: return
         try {
             // Delegate all the heavy lifting (BigText, App Name resolution, Deduplication)
@@ -70,6 +77,13 @@ class AgentNotificationService : NotificationListenerService() {
             NotificationCaptureTool.onNotificationPosted(this, sbn)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process posted notification from ${sbn.packageName}", e)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                NotificationAutopilot.posted(this, autopilotListenerToken, sbn, rankingMap)
+            } catch (_: Exception) {
+                // Invalid provider notification metadata must never wake a watcher.
+            }
         }
     }
 
