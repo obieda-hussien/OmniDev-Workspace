@@ -20,8 +20,16 @@
     "purpose": "Match device and sticker requests in Telegram."
   },
   "app/src/main/java/com/omnidev/workspace/data/integration/TelegramDelegation.kt": {
-    "sha256": "46ed7887a51e3abb8fdb545e9e4f5c7b625d5f19007fa73fe61c41308eb6dcd6",
+    "sha256": "71fcd1f9564eab7fc13834a014d9efd6c00068344113705dc2712ce2a4f73c62",
     "purpose": "Match Telegram owner requests and conversation ending phrases."
+  },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramRunControl.kt": {
+    "sha256": "a948b45578570c395750fe25e2ae58f91c6c957c7d43def945289dcc03693335",
+    "purpose": "Input-only Arabic browser directives."
+  },
+  "app/src/main/java/com/omnidev/workspace/data/integration/TelegramTaskContinuity.kt": {
+    "sha256": "cc7067f58c4ac2a198b3d9b0e3c985cd332b2257ad05c634b1e9ffc4c692eff9",
+    "purpose": "Input-only Arabic continuation and conversational markers."
   },
   "app/src/main/java/com/omnidev/workspace/data/model/ToolSchemaCompactor.kt": {
     "sha256": "fcd8a6e72d6901eee6f8b21dd5158be5d29b1470fee6ff704be1707f796d408d",

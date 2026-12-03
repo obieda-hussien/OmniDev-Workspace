@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Environment
 import android.os.Looper
 import android.view.View
-import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -380,13 +379,16 @@ internal object BrowserRuntimeOptimizer {
 
         runCatching {
             webView.evaluateJavascript(probe) { raw ->
+                if (!BrowserDialogSafety.matchesHandoffPage(currentUrl, webView.url, webView.isShown)) {
+                    return@evaluateJavascript
+                }
                 val kind = decodeJavascriptString(raw)?.trim().orEmpty()
                 if (kind.isBlank()) return@evaluateJavascript
                 val step = sensitiveStep(kind) ?: return@evaluateJavascript
                 val key = "${currentUrl.substringBefore('#')}|${step.kind}"
                 val prompted = sensitivePrompts.getOrPut(webView) { mutableSetOf() }
                 if (!prompted.add(key)) return@evaluateJavascript
-                showSensitiveStepDialog(webView, step) { prompted.remove(key) }
+                showSensitiveStepDialog(webView, currentUrl, step) { prompted.remove(key) }
             }
         }
     }
@@ -395,7 +397,7 @@ internal object BrowserRuntimeOptimizer {
         "password" -> SensitiveStep(
             "password",
             "Your input is needed to sign in",
-            "A password field was detected. Enter it directly on the page or use Android Password Manager. Omni does not need your password and you should not send it in chat."
+            "A password field was detected. Enter it directly on the page or choose Passwords & Autofill in Browser Viewer. Keep your password out of chat."
         )
         "otp" -> SensitiveStep(
             "otp",
@@ -417,15 +419,21 @@ internal object BrowserRuntimeOptimizer {
 
     private fun showSensitiveStepDialog(
         webView: WebView,
+        expectedUrl: String,
         step: SensitiveStep,
         onUnavailable: () -> Unit
     ) {
         val activity = webView.context.findActivity() ?: run { onUnavailable(); return }
+        val isCurrentPage = {
+            BrowserDialogSafety.isUsable(activity, webView) &&
+                BrowserDialogSafety.matchesHandoffPage(expectedUrl, webView.url, webView.isShown)
+        }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(step.title)
             .setMessage(step.message)
             .setPositiveButton("Take control") { _, _ ->
-                focusSensitiveField(webView, step.kind)
+                if (isCurrentPage()) focusSensitiveField(webView, step.kind, isCurrentPage)
+                else onUnavailable()
             }
             .setNegativeButton("Later", null)
             .setCancelable(true)
@@ -433,7 +441,7 @@ internal object BrowserRuntimeOptimizer {
         BrowserDialogSafety.show(activity, dialog, webView, onUnavailable)
     }
 
-    private fun focusSensitiveField(webView: WebView, kind: String) {
+    private fun focusSensitiveField(webView: WebView, kind: String, isCurrentPage: () -> Boolean) {
         val selector = when (kind) {
             "password" -> "input[type=password]"
             "otp" -> "input[autocomplete=one-time-code],input[name*=otp i],input[id*=otp i],input[name*=code i],input[id*=code i]"
@@ -452,12 +460,8 @@ internal object BrowserRuntimeOptimizer {
         webView.evaluateJavascript(js, null)
         webView.requestFocus(View.FOCUS_DOWN)
 
-        if (kind == "password" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching {
-                webView.context.getSystemService(AutofillManager::class.java)?.requestAutofill(webView)
-            }
-        }
         webView.postDelayed({
+            if (!isCurrentPage()) return@postDelayed
             val imm = webView.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
         }, 250L)

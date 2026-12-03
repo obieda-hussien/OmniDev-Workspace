@@ -60,6 +60,8 @@ object ToolBatchPolicy {
 
             "google_drive" -> return call.arguments["action"] in setOf("list_accounts", "search_files", "read_text")
 
+            "headless_browser" -> return call.arguments["action"]?.trim()?.lowercase() == "list_sessions"
+
             "github_manager" -> return call.arguments["action"] in setOf("policy_status", "whoami", "get_repo", "list_repos", "list_contents", "read_file")
 
             "git_manager" -> return call.arguments["action"] in setOf("status", "diff", "log", "remote_status")

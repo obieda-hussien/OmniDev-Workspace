@@ -15,6 +15,7 @@ import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
+import org.json.JSONObject
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
@@ -63,6 +64,41 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         check(finance)
         require(FinanceVaultRecord.isValid(issuer, lastFour))
         store(issuer, kind.name, lastFour.toCharArray())
+    }
+
+    @Synchronized
+    internal fun storeFinanceCard(issuer: String, card: FinanceCardDetails) {
+        check(finance)
+        require(card.isValid() && FinanceVaultRecord.isValid(issuer, card.number.takeLast(4)))
+        val secret = JSONObject()
+            .put("number", card.number)
+            .put("holder", card.holder)
+            .put("expiry", card.expiry)
+            .put("verificationCode", card.verificationCode)
+            .toString().toCharArray()
+        try {
+            store(issuer, FULL_CARD_ORIGIN, secret)
+        } finally {
+            secret.fill('\u0000')
+        }
+    }
+
+    @Synchronized
+    internal fun readFinanceCard(referenceId: String): FinanceCardDetails {
+        check(finance)
+        val entry = readEntry(referenceId)
+        return try {
+            require(entry.reference.origin == FULL_CARD_ORIGIN)
+            decodeFinanceCard(entry.secret)
+        } finally {
+            entry.clear()
+        }
+    }
+
+    private fun decodeFinanceCard(secret: CharArray): FinanceCardDetails {
+        val card = JSONObject(secret.concatToString())
+        return FinanceCardDetails(card.getString("number"), card.getString("holder"),
+            card.getString("expiry"), card.getString("verificationCode")).also { require(it.isValid()) }
     }
 
     private fun store(label: String, origin: String, secret: CharArray): Reference {
@@ -137,9 +173,11 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         check(finance)
         return listRecords { entry ->
             val reference = entry.reference
-            val lastFour = entry.secret.concatToString()
+            val fullCard = reference.origin == FULL_CARD_ORIGIN
+            val lastFour = if (fullCard) decodeFinanceCard(entry.secret).number.takeLast(4) else entry.secret.concatToString()
             require(FinanceVaultRecord.isValid(reference.label, lastFour))
-            FinanceVaultRecord(reference.id, reference.label, FinanceVaultRecord.Kind.valueOf(reference.origin), lastFour)
+            val kind = if (fullCard) FinanceVaultRecord.Kind.PAYMENT_CARD else FinanceVaultRecord.Kind.valueOf(reference.origin)
+            FinanceVaultRecord(reference.id, reference.label, kind, lastFour, hasCardDetails = fullCard)
         }
     }
 
@@ -304,6 +342,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         internal fun finance(context: Context): OmniVault = OmniVault(context, true)
 
         private const val KEY_ALIAS = "omnidev.omnivault.credential.v1"
+        private const val FULL_CARD_ORIGIN = "PAYMENT_CARD_V2"
         private const val FINANCE_KEY_ALIAS = "omnidev.omnivault.finance.v1"
         private const val CIPHER = "AES/GCM/NoPadding"
         private const val RECORD_VERSION = 1

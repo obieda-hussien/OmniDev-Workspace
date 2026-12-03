@@ -37,6 +37,30 @@ class OmniVaultTest {
         assertFalse(finance.listFinanceRecords().any { it.id == saved.id })
     }
 
+    @Test fun fullCardRoundTripsThroughOnlyTheFinancialVault() {
+        val finance = OmniVault.finance(context)
+        val previousIds = finance.listFinanceRecords().map { it.id }.toSet()
+        val card = FinanceCardDetails("4111111111111111", "Test Cardholder", "09/30", "731")
+        finance.storeFinanceCard("Example Bank", card)
+        val summary = finance.listFinanceRecords().single { it.id !in previousIds }
+        try {
+            assertEquals("1111", summary.lastFour)
+            assertTrue(summary.hasCardDetails)
+            val reopened = OmniVault.finance(context).readFinanceCard(summary.id)
+            assertEquals(card.number, reopened.number)
+            assertEquals(card.holder, reopened.holder)
+            assertEquals(card.expiry, reopened.expiry)
+            assertEquals(card.verificationCode, reopened.verificationCode)
+            val ciphertext = File(context.noBackupFilesDir, "omni-finance-vault-v1/${summary.id}").readBytes()
+            assertFalse(ciphertext.toString(Charsets.UTF_8).contains(card.number))
+            assertFalse(ciphertext.toString(Charsets.UTF_8).contains(card.holder))
+            assertFalse(vault.listReferences().any { it.id == summary.id })
+            assertThrows(IllegalStateException::class.java) { vault.readFinanceCard(summary.id) }
+        } finally {
+            finance.delete(summary.id)
+        }
+    }
+
     private fun approved(ref: OmniVault.Reference): VaultAccessPolicy.Grant =
         VaultAccessPolicy.issueAfterUserConfirmation(
             VaultAccessPolicy.Scope(

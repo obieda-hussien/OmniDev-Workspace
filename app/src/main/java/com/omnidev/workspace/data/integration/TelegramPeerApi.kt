@@ -17,7 +17,7 @@ internal object TelegramPeerApi {
 
     sealed interface Result {
         data class Accepted(val value: Any?) : Result
-        data class Rejected(val code: Int) : Result
+        data class Rejected(val code: Int, val description: String = "") : Result
         data object Uncertain : Result
     }
 
@@ -54,7 +54,8 @@ internal object TelegramPeerApi {
             val payload = response.body?.string()?.let { runCatching { JSONObject(it) }.getOrNull() }
             when {
                 payload?.optBoolean("ok") == true && response.isSuccessful -> Result.Accepted(payload.opt("result"))
-                payload?.has("ok") == true && !payload.optBoolean("ok") -> Result.Rejected(payload.optInt("error_code"))
+                payload?.has("ok") == true && !payload.optBoolean("ok") -> Result.Rejected(
+                    payload.optInt("error_code"), payload.optString("description").take(400))
                 else -> Result.Uncertain
             }
         }

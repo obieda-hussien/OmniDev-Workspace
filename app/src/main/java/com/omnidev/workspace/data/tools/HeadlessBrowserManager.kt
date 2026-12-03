@@ -1004,7 +1004,9 @@ ACTIONS:
         sessions.values.sortedBy { it.createdAt }.forEachIndexed { i, s ->
             val active = if (s.id == activeSessionId) " ← ACTIVE" else ""
             sb.appendLine("  [${i+1}] ${s.id}$active | ${s.label}")
-            sb.appendLine("       URL: ${s.currentUrl.ifBlank{"(not navigated)"}}")
+            sb.appendLine("       Mode: ${if (s.isIncognito) "INCOGNITO" else "REGULAR"}")
+            val origin = BrowserNetworkIsolation.diagnosticOrigin(s.currentUrl)
+            sb.appendLine("       Origin: ${origin ?: if (s.currentUrl.isBlank()) "(not navigated)" else "(unavailable)"}")
             sb.appendLine("       Readiness: ${s.lastReadiness.describe()}")
         }
         return ToolExecutionResult(sb.toString().trimEnd())
