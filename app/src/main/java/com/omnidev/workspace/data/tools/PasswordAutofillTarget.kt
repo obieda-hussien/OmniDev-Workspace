@@ -1,8 +1,14 @@
 package com.omnidev.workspace.data.tools
 
 import java.net.URI
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal object PasswordAutofillTarget {
+    suspend fun awaitWindowFocus(focus: Flow<Boolean>): Boolean =
+        withTimeoutOrNull(1_500L) { focus.first { it } } == true
+
     fun matches(
         visibleSessionId: String,
         visibleUrl: String,

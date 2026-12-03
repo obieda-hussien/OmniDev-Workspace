@@ -1,5 +1,9 @@
 package com.omnidev.workspace.data.tools
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +27,23 @@ class PasswordAutofillTargetTest {
         val login = "https://example.com/login"
         assertFalse(matches("a", login, "a", login, false, false, rendererVisible = true, windowFocused = false))
         assertFalse(matches("a", login, "a", login, false, false, rendererVisible = true, protectedInput = true))
+    }
+
+    @Test
+    fun waitsForTheBrowserWindowToRegainFocus() = runTest {
+        val focus = MutableStateFlow(false)
+        val ready = async { PasswordAutofillTarget.awaitWindowFocus(focus) }
+
+        yield()
+        assertFalse(ready.isCompleted)
+        focus.value = true
+
+        assertTrue(ready.await())
+    }
+
+    @Test
+    fun givesUpWhenTheBrowserWindowRemainsUnfocused() = runTest {
+        assertFalse(PasswordAutofillTarget.awaitWindowFocus(MutableStateFlow(false)))
     }
 
     @Test
