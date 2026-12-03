@@ -854,7 +854,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
             toolDefs = PipelineRecovery.loadOnDemand(response.toolCalls, toolDefs, runCatalog)
 
-            val rawResults = executeToolBatch(
+            val execution = executeToolBatch(
                 calls = response.toolCalls,
                 beforeAutoToolDispatch = response.beforeAutoToolDispatch,
                 scopePath = scopePath,
@@ -874,6 +874,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 requireRoutineReview = workerPersona != null || userMessage.contains("## Assigned Team Task")
             )
 
+            val rawResults = execution.results
             response.toolCalls.zip(rawResults).forEach { (call, result) ->
                 githubFailures.observe(call, result)
                 launcherEvidence.observe(call.name, call.arguments, result.output, result.isError)
@@ -894,7 +895,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 response.toolCalls.joinToString(" ") { it.name } + " " + failedResult?.output.orEmpty()) else null
             toolDefs = if (permittedDefinitions.isEmpty()) emptyList() else runCatalog.definitions()
             val observedBatch = recordToolResults(response.toolCalls, rawResults, model.supportsVision, brain,
-                userMessage, evidenceLedger, iteration) { send(it) }
+                userMessage, evidenceLedger, iteration, execution.notDispatched) { send(it) }
             val toolResults = observedBatch.toolResults
             val modelSafeResults = observedBatch.modelSafeResults
             val routineVideoImages = observedBatch.routineVideoImages
@@ -989,7 +990,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
     private suspend fun recordToolResults(calls: List<ToolCall>, rawResults: List<ToolExecutionResult>, supportsVision: Boolean,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?, userMessage: String, evidenceLedger: RunEvidenceLedger,
-        iteration: Int, onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
+        iteration: Int, notDispatched: Set<String>, onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
         var lastObservation: String? = null
         val toolResults = mutableListOf<ToolCallResult>()
         val modelSafeResults = mutableListOf<ToolExecutionResult>()
@@ -1009,7 +1010,8 @@ When improving: keep every other sentence, the structure, the language and the l
             evidenceLedger.record(call, toolResults.last(), modelSafe.classification)
             onEvent(AgentEvent.ToolResult(call.name, modelSafe.output, modelSafe.isError, iteration,
                 evidenceLedger.snapshot().last(), modelSafe.classification,
-                successfulCallMayHaveSideEffects = !modelSafe.isError && !ToolBatchPolicy.isReadOnly(call)))
+                successfulCallMayHaveSideEffects = !modelSafe.isError && !ToolBatchPolicy.isReadOnly(call),
+                knownNotDispatched = modelSafe.isError && call.id in notDispatched))
             brain?.onToolExecutionEnd(
                 toolName = call.name,
                 parameters = call.arguments,
@@ -1034,6 +1036,8 @@ When improving: keep every other sentence, the structure, the language and the l
             pendingUserAction.output.ifBlank { "USER_ACTION_REQUIRED: Android is waiting for user approval." }
     }
 
+    private data class DispatchBatch(val results: List<ToolExecutionResult>, val notDispatched: Set<String>)
+
     private suspend fun executeToolBatch(
         calls: List<ToolCall>,
         beforeAutoToolDispatch: (suspend () -> Unit)?,
@@ -1050,9 +1054,12 @@ When improving: keep every other sentence, the structure, the language and the l
         launcherEvidence: LauncherExecutionLedger? = null,
         runtimeBackends: RuntimeBackendLedger? = null,
         recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder? = null
-    ): List<ToolExecutionResult> {
+    ): DispatchBatch {
         beforeAutoToolDispatch?.invoke()
         recorder?.requested(calls)
+        // Intent can be persisted before a transport or steering guard rejects the action.
+        // Track entry into the actual tool, never infer it from provider-returned text/classification.
+        val dispatchJournal = ToolDispatchJournal()
         val inspectionOnly = currentCoroutineContext()[TelegramRecoveryInspection.Key] != null
         suspend fun executeOne(call: ToolCall): ToolExecutionResult {
             if (inspectionOnly && !ToolBatchPolicy.isReadOnly(call)) return ToolExecutionResult(
@@ -1118,6 +1125,10 @@ When improving: keep every other sentence, the structure, the language and the l
             runtimeBackends?.before(call)?.let { return it }
             // Write-ahead: the call is durably marked RUNNING before it executes; refused when that cannot be stored.
             (recorder?.gateRunning(call) as? com.omnidev.workspace.domain.taskstate.RunGate.Blocked)?.let {
+                if (it.classification == "PRIOR_MUTATION_OUTCOME_UNKNOWN" ||
+                    it.classification == "DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED") {
+                    dispatchJournal.blockedByPriorEffect(call.id)
+                }
                 return ToolExecutionResult(it.output, true, classification = it.classification, retryable = false)
             }
             beforeToolExecution?.invoke(call)
@@ -1135,6 +1146,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 if (steering?.changed(steeringRevision) == true) return@executeTool ToolExecutionResult(
                     "Skipped retry after user redirection. No new action executed.", true,
                     classification = "RUN_REDIRECTED", retryable = false)
+                dispatchJournal.entered(call.id)
                 val result = if (call.name.startsWith("mcp_")) {
                     val output = mcpRegistry?.executeMcpTool(call.name, call.arguments)
                         ?: "Error: MCP Registry not configured"
@@ -1209,7 +1221,7 @@ When improving: keep every other sentence, the structure, the language and the l
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
         calls.forEachIndexed { i, call -> results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
-        return results
+        return DispatchBatch(results, dispatchJournal.notDispatched(calls.map { it.id }))
     }
 
     private suspend fun maybeCritique(

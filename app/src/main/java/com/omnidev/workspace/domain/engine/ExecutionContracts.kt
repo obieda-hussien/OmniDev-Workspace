@@ -58,7 +58,9 @@ sealed class AgentEvent {
         val iteration: Int,
         val evidence: com.omnidev.workspace.domain.engine.completion.EvidenceRef? = null,
         val classification: String? = null,
-        val successfulCallMayHaveSideEffects: Boolean = false
+        val successfulCallMayHaveSideEffects: Boolean = false,
+        /** True means the exact call did not enter the tool; null marks a legacy/non-dispatcher event. */
+        val knownNotDispatched: Boolean? = null
     ) : AgentEvent()
     data class TokenUsageUpdate(
         val iterationTokens: Int,

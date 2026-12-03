@@ -17,15 +17,24 @@ internal data class TeamOperation(val callId: String, val tool: String, val read
     val returned: Boolean = false, val succeeded: Boolean = false, val notExecuted: Boolean = false,
     val reconciliation: String = "", val classification: String = "",
     val evidence: com.omnidev.workspace.domain.engine.completion.EvidenceRef? = null, val observation: String = "",
-    val intentSummary: String = "") {
+    val intentSummary: String = "",
+    /** Null preserves P5 snapshots saved before the runtime recorded dispatch provenance. */
+    val runtimeNeverEntered: Boolean? = null) {
     // Older snapshots may set notExecuted from a generic provider error.
     val blocksRetry: Boolean get() {
         val reconciled = notExecuted && reconciliation.isNotBlank()
-        val rejectedBeforeDispatch = returned && isBatchPreflightRejection(classification, evidence?.outcome)
+        val rejectedBeforeDispatch = returned && when (runtimeNeverEntered) {
+            true -> isNoDispatchOutcome(evidence?.outcome)
+            false -> false
+            null -> isBatchPreflightRejection(classification, evidence?.outcome)
+        }
         return !readOnly && (succeeded || (!reconciled && !rejectedBeforeDispatch))
     }
 
     companion object {
+        internal fun isNoDispatchOutcome(outcome: RunEvidenceLedger.Outcome?): Boolean =
+            outcome == RunEvidenceLedger.Outcome.ERROR || outcome == RunEvidenceLedger.Outcome.SKIPPED
+
         // Batch preflight emits this outcome before any tool in that batch is dispatched.
         fun isBatchPreflightRejection(classification: String?, outcome: RunEvidenceLedger.Outcome?): Boolean =
             classification == "BATCH_PREFLIGHT_BLOCKED" && outcome == RunEvidenceLedger.Outcome.SKIPPED

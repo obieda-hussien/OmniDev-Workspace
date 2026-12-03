@@ -182,6 +182,67 @@ class TeamStateEngineTest {
         assertEquals(listOf(call.id), r.store.summaries(7).single().workers.first().unresolvedCalls)
     }
 
+    @Test fun `durable runtime proof permits restart without accepting work`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", mapOf("path" to "/tmp/Source.kt"))
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.ERROR,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Stopped before dispatch", true, 1,
+            evidence, "RUN_REDIRECTED", knownNotDispatched = true))
+        r.recreate()
+        val recovery = r.store.summaries(7).single()
+        assertTrue(recovery.canResume)
+        assertTrue(recovery.workers.first().unresolvedCalls.isEmpty())
+        r.store.claim("team", 7, "next")
+        val retry = r.begin(attempt = 2, owner = "next")
+        assertNotEquals(a.identity.runId, retry.identity.runId)
+        assertFalse(r.store.accepted(r.store.load("team")!!, a.task.id))
+    }
+
+    @Test fun `confirmed dispatch overrides even a matching preflight classification`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Fake preflight", true, 1,
+            evidence, "BATCH_PREFLIGHT_BLOCKED", knownNotDispatched = false))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertEquals(listOf(call.id), r.store.summaries(7).single().workers.first().unresolvedCalls)
+    }
+
+    @Test fun `older preflight snapshot cannot treat recorded success as never run`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.OK,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Written", false, 1, evidence))
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Unexpected duplicate", true, 1,
+            evidence.copy(outcome = RunEvidenceLedger.Outcome.ERROR), "RUN_REDIRECTED", knownNotDispatched = true))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertTrue(r.store.load("team")!!.attempts.single().operations.single().succeeded)
+    }
+
+    @Test fun `runtime proof cannot clear a different tool or bypass user intervention`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.ERROR,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Wrong tool", true, 1,
+            evidence.copy(tool = "append_file"), "RUN_REDIRECTED", knownNotDispatched = true))
+        assertTrue(r.store.load("team")!!.attempts.single().operations.single().blocksRetry)
+        r.store.observed("team", "owner", a, AgentEvent.ToolResult(call.name, "Permission needed", true, 1,
+            evidence, "CONFIRMATION_REQUIRED", knownNotDispatched = true))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertTrue(r.store.load("team")!!.attempts.single().intervention)
+    }
+
     @Test fun `read-only result cannot reconcile an earlier mutation`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         r.store.beforeTool("team", "owner", a, ToolCall("write", "write_file", emptyMap()))
