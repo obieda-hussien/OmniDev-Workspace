@@ -108,8 +108,8 @@
     "purpose": "Functional GitHub repository input matching; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/GoogleServiceIntent.kt": {
-    "sha256": "4e45a3f2e821fe150e4442a7c83ab88319466dcc52c456b31409b934564ee890",
-    "purpose": "Functional multilingual input matching for explicit Drive and Calendar reads; never display prose."
+    "sha256": "3dacbcfd1c82813a8b29743a5e0a4eb5de3133bb230109462c8ec850f3201178",
+    "purpose": "Functional multilingual matching for requested Google service operations; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/GroundedContinuation.kt": {
     "purpose": "Functional multilingual input matching and localized fixed responses.",
