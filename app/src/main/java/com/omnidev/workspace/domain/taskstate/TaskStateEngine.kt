@@ -184,8 +184,8 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         val r = TaskStateRules.invocationTransition(i.status, to)
         if (r != TransitionResult.Applied) return@atomic r
         if (to == InvocationStatus.RUNNING && i.effect == Effect.SIDE_EFFECT) {
-            // Only operations with an explicit, stable target may match across tasks.
-            // Unrecognized tools and implicit targets keep their original same-task protection.
+            // An unresolved write to an explicit target can be a replay from another task.
+            // A completed write in another task is historical and does not block fresh intent.
             when (priorSideEffect(i, CrossTaskSideEffectScope.permits(i.toolName, i.inputSanitized))) {
                 InvocationStatus.SUCCEEDED -> return@atomic TransitionResult.Rejected("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
                 InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN ->

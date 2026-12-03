@@ -80,7 +80,22 @@ class TaskRunRecorderTest {
         assertEquals(InvocationStatus.PENDING, store.snapshot("t1")!!.invocations.last().status)
     }
 
-    @Test fun `a successful side effect blocks the same action in a different task`() = runBlocking {
+    @Test fun `a running or uncertain patch blocks a matching write in another task`() = runBlocking {
+        val first = recorder(taskId = "A")
+        val second = recorder(taskId = "B")
+        val original = patch("first")
+        val repeat = patch("repeat")
+        first.start("edit Foo.kt"); first.beginTurn(); first.requested(listOf(original))
+        assertEquals(RunGate.Proceed, first.gateRunning(original))
+        second.start("edit Foo.kt"); second.beginTurn(); second.requested(listOf(repeat))
+        assertEquals("PRIOR_MUTATION_OUTCOME_UNKNOWN", (second.gateRunning(repeat) as RunGate.Blocked).classification)
+
+        first.completed(original, "receipt lost", true, "MUTATION_OUTCOME_UNKNOWN")
+        assertEquals("PRIOR_MUTATION_OUTCOME_UNKNOWN", (second.gateRunning(repeat) as RunGate.Blocked).classification)
+        assertEquals(InvocationStatus.PENDING, store.snapshot("B")!!.invocations.single().status)
+    }
+
+    @Test fun `a completed patch allows fresh intent in another task`() = runBlocking {
         val first = recorder(taskId = "A")
         val second = recorder(taskId = "B")
         val original = patch("first")
@@ -88,12 +103,9 @@ class TaskRunRecorderTest {
         first.start("edit Foo.kt"); first.beginTurn(); first.requested(listOf(original))
         assertEquals(RunGate.Proceed, first.gateRunning(original))
         first.completed(original, "written", false, null)
-        second.start("edit Foo.kt"); second.beginTurn(); second.requested(listOf(repeat))
-        assertEquals("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED", (second.gateRunning(repeat) as RunGate.Blocked).classification)
-        assertEquals(InvocationStatus.PENDING, store.snapshot("B")!!.invocations.single().status)
-        val changed = patch("changed", "new content")
-        second.requested(listOf(changed))
-        assertEquals(RunGate.Proceed, second.gateRunning(changed))
+
+        second.start("edit Foo.kt again"); second.beginTurn(); second.requested(listOf(repeat))
+        assertEquals(RunGate.Proceed, second.gateRunning(repeat))
     }
 
     @Test fun `browser navigation and relative file paths stay task scoped`() = runBlocking {

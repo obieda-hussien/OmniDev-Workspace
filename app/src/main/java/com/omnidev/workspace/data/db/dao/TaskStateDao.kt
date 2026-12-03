@@ -40,8 +40,10 @@ interface TaskStateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInvocation(i: TaskInvocationEntity)
     @Query("""SELECT status FROM agent_task_invocations
         WHERE invocationId != :id AND effect = 'SIDE_EFFECT' AND toolName = :tool
-        AND ((taskId = :taskId AND idempotencyKey = :idempotencyKey) OR (:crossTask AND inputHash = :inputHash))
-        AND ((status = 'SUCCEEDED' AND isError = 0) OR status IN ('RUNNING', 'INTERRUPTED', 'UNKNOWN'))
+        AND ((taskId = :taskId AND idempotencyKey = :idempotencyKey
+              AND ((status = 'SUCCEEDED' AND isError = 0) OR status IN ('RUNNING', 'INTERRUPTED', 'UNKNOWN')))
+             OR (:crossTask AND taskId != :taskId AND inputHash = :inputHash
+                 AND status IN ('RUNNING', 'INTERRUPTED', 'UNKNOWN')))
         ORDER BY CASE WHEN status = 'SUCCEEDED' THEN 0 ELSE 1 END LIMIT 1""")
     suspend fun priorSideEffect(id: String, tool: String, taskId: String, idempotencyKey: String,
         inputHash: String, crossTask: Boolean): String?
