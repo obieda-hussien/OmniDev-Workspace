@@ -31,7 +31,7 @@ import kotlin.coroutines.resumeWithException
 
 internal enum class DriveGrant(val key: String, val label: String) {
     READ("read", "Search and read"), WRITE("write", "Create and rename"),
-    TRASH("trash", "Move to trash"), SHARE("share", "Share with named people");
+    TRASH("trash", "Move to trash"), RESTORE("restore", "Restore from trash"), SHARE("share", "Share with named people");
 
     val oauthScope: String get() = if (this == READ) DriveReadPolicy.READ_SCOPE
         else "https://www.googleapis.com/auth/drive.file"
@@ -127,6 +127,7 @@ internal class DriveAccess(context: Context, private val grant: DriveGrant = Dri
                 "create_folder" -> "POST".also { check(grant == DriveGrant.WRITE && segments.size == 3) }
                 "rename" -> "PATCH".also { check(grant == DriveGrant.WRITE && segments.size == 4) }
                 "trash" -> "PATCH".also { check(grant == DriveGrant.TRASH && segments.size == 4) }
+                "restore" -> "PATCH".also { check(grant == DriveGrant.RESTORE && segments.size == 4) }
                 "share" -> "POST".also {
                     check(grant == DriveGrant.SHARE && segments.size == 5 && segments.last() == "permissions")
                 }
