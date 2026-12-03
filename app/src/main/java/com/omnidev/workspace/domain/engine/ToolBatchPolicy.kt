@@ -48,6 +48,18 @@ object ToolBatchPolicy {
                 }
             }
 
+            "google_calendar" -> return call.arguments["action"] == "list_upcoming"
+
+            "google_tasks" -> return call.arguments["action"] in setOf("list_lists", "list_tasks")
+
+            "google_contacts" -> return call.arguments["action"] == "search_contacts"
+
+            "google_editors" -> return call.arguments["action"] in setOf("list_accounts", "read_document", "read_cells", "read_slides")
+
+            "google_forms", "google_youtube", "google_chat" -> return true
+
+            "google_drive" -> return call.arguments["action"] in setOf("list_accounts", "search_files", "read_text")
+
             "headless_browser" -> return call.arguments["action"]?.trim()?.lowercase() == "list_sessions"
 
             "github_manager" -> return call.arguments["action"] in setOf("policy_status", "whoami", "get_repo", "list_repos", "list_contents", "read_file")

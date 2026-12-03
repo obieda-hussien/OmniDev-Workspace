@@ -389,7 +389,7 @@ object IntentClassifier {
         val hasMessaging = countSignals(
             lower, tokens,
             "message", "messages", "sms", "text message", "inbox",
-            "whatsapp", "telegram", "discord", "email", "slack", "send",
+            "whatsapp", "telegram", "discord", "email", "slack", "send", "google drive", "google_drive", "google calendar", "google_calendar",
             "wallet", "orange cash", "vodafone cash",
             "رسالة", "رسائل", "رسايل", "رساله", "اس ام اس",
             "واتساب", "تليجرام", "ابعت", "ارسل", "محفظة",
@@ -609,7 +609,8 @@ object IntentClassifier {
     )
 
     private val MESSAGING_TOOLS = setOf(
-        "whatsapp", "gmail", "telegram_bot", "telegram_publish", "discord_bot", "publish_to_discord",
+        "whatsapp", "gmail", "google_drive", "google_calendar", "google_tasks", "google_contacts", "google_editors",
+        "google_forms", "google_youtube", "google_chat", "telegram_bot", "telegram_publish", "discord_bot", "publish_to_discord",
         "slack", "sendgrid_email", "sms_reader", "system_contacts", "call_log", "communicate"
     )
 

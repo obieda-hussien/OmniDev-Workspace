@@ -78,12 +78,17 @@ class ChatExperienceTest {
         compose.runOnIdle { assertEquals(1, stops) }
     }
 
-    @Test fun unifiedToolsStillRoutesToFilesScopeAndCapabilitySettings() {
+    @Test fun unifiedToolsRoutesPhotosAndFilesSeparately() {
+        var photos = 0
         var attachments = 0
         var scopes = 0
         compose.setContent { MaterialTheme {
-            ChatInputBar("", {}, {}, isProcessing = false, onAttachClick = { attachments++ }, onChooseScope = { scopes++ })
+            ChatInputBar("", {}, {}, isProcessing = false, onAttachClick = { attachments++ },
+                onChooseScope = { scopes++ }, onChoosePhoto = { photos++ })
         } }
+        compose.onNodeWithContentDescription("Conversation tools").performClick()
+        compose.onNodeWithText("Choose photos").performClick()
+        compose.runOnIdle { assertEquals(1, photos); assertEquals(0, attachments) }
         compose.onNodeWithContentDescription("Conversation tools").performClick()
         compose.onNodeWithText("Attach files").performClick()
         compose.runOnIdle { assertEquals(1, attachments) }

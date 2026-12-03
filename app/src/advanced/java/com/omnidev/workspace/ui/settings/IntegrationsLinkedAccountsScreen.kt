@@ -1,5 +1,6 @@
 package com.omnidev.workspace.ui.settings
 
+import com.omnidev.workspace.data.tools.GoogleInfoPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,16 +70,42 @@ fun IntegrationsLinkedAccountsScreen(
     val accessStore = remember(context) { GitHubAgentAccessStore(context) }
     var showGitHubAgentSheet by remember { mutableStateOf(false) }
     var showGmailSheet by rememberSaveable { mutableStateOf(false) }
+    var showDriveSheet by rememberSaveable { mutableStateOf(false) }
+    var showCalendarSheet by rememberSaveable { mutableStateOf(false) }
+    var extraGoogleService by rememberSaveable { mutableStateOf<String?>(null) }
 
     IntegrationsScreen(
         settingsRepository = settingsRepository,
         onNavigateBack = onNavigateBack,
         onOpenGitHubAgentAccess = { showGitHubAgentSheet = true },
-        onOpenGmailAccess = { showGmailSheet = true }
+        onOpenGmailAccess = { showGmailSheet = true },
+        onOpenDriveAccess = { showDriveSheet = true },
+        onOpenCalendarAccess = { showCalendarSheet = true },
+        onOpenGoogleService = { extraGoogleService = it }
     )
 
     if (showGmailSheet) {
         ModalBottomSheet(onDismissRequest = { showGmailSheet = false }) { GmailAccessPanel() }
+    }
+
+    extraGoogleService?.let { tool ->
+        ModalBottomSheet(onDismissRequest = { extraGoogleService = null }) {
+            when (tool) {
+                "google_tasks" -> TasksAccessPanel()
+                "google_contacts" -> ContactsAccessPanel()
+                "google_editors" -> GoogleEditorAccessPanel()
+                else -> GoogleInfoPolicy.Service.entries.firstOrNull { it.tool == tool }
+                    ?.let { GoogleInfoAccessPanel(it) }
+            }
+        }
+    }
+
+    if (showCalendarSheet) {
+        ModalBottomSheet(onDismissRequest = { showCalendarSheet = false }) { CalendarAccessPanel() }
+    }
+
+    if (showDriveSheet) {
+        ModalBottomSheet(onDismissRequest = { showDriveSheet = false }) { DriveAccessPanel() }
     }
 
     if (showGitHubAgentSheet) {
