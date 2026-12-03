@@ -4,6 +4,7 @@ import com.omnidev.workspace.domain.engine.SwarmTask
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.teamcompletion.*
 import com.omnidev.workspace.domain.taskstate.TaskStatus
+import com.omnidev.workspace.domain.taskstate.TaskRunRecorder
 import kotlinx.serialization.Serializable
 
 /** A bounded aggregate: one small DAG, its immutable revisions, and attempt-specific P0/P5 checkpoints. */
@@ -16,7 +17,11 @@ internal data class TeamOperation(val callId: String, val tool: String, val read
     val returned: Boolean = false, val succeeded: Boolean = false, val notExecuted: Boolean = false,
     val reconciliation: String = "", val classification: String = "",
     val evidence: com.omnidev.workspace.domain.engine.completion.EvidenceRef? = null, val observation: String = "",
-    val intentSummary: String = "")
+    val intentSummary: String = "") {
+    // Older snapshots recorded the classification but did not set notExecuted.
+    val blocksRetry: Boolean get() = !readOnly && !notExecuted &&
+        !(returned && !succeeded && classification in TaskRunRecorder.NEVER_RAN)
+}
 
 @Serializable
 internal data class TeamWorkerAttempt(val assignment: WorkerAssignment, val status: TaskStatus = TaskStatus.RUNNING,
