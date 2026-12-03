@@ -10,7 +10,7 @@ class OAuthCallbackValidatorTest {
     @Test fun validCallbackConsumesVerifierExactlyOnce() = runTest {
         val tx = OAuthPkceTransaction.create(1000L)
         val callback = "$redirect?code=abc123&state=${tx.state}"
-        val verified = OAuthCallbackValidator.verify(callback, redirect, tx, 1001L)
+        val verified = OAuthCallbackValidator.verify(callback, redirect, tx, 1001L) as? OAuthCallbackValidator.VerifiedCode
         assertNotNull(verified)
         val accepted = checkNotNull(verified)
         assertEquals("abc123", accepted.exchangeOnce({ 1001L }) { code, _ -> code })
@@ -22,7 +22,7 @@ class OAuthCallbackValidatorTest {
     @Test fun failedExchangeStillConsumesCredentials() = runTest {
         val tx = OAuthPkceTransaction.create(1000L)
         val callback = "$redirect?code=abc123&state=${tx.state}"
-        val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L))
+        val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1001L) as? OAuthCallbackValidator.VerifiedCode)
         val failed = runCatching {
             accepted.exchangeOnce<String>({ 1001L }) { _, _ -> throw java.io.IOException("fixture failure") }
         }
@@ -34,7 +34,7 @@ class OAuthCallbackValidatorTest {
     @Test fun verifiedCredentialsExpireAtTheOriginalTransactionDeadline() = runTest {
         val tx = OAuthPkceTransaction.create(1000L, lifetimeMillis = 10L)
         val callback = "$redirect?code=abc123&state=${tx.state}"
-        val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1009L))
+        val accepted = checkNotNull(OAuthCallbackValidator.verify(callback, redirect, tx, 1009L) as? OAuthCallbackValidator.VerifiedCode)
 
         assertNull(accepted.exchangeOnce({ 1010L }) { _, _ -> "unexpected exchange" })
         assertNull(accepted.exchangeOnce({ 1009L }) { _, _ -> "unexpected retry" })

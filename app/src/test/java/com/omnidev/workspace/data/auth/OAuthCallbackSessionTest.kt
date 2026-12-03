@@ -35,6 +35,34 @@ class OAuthCallbackSessionTest {
     }
 
     @Test
+    fun matchingProviderDenialConsumesThePendingAuthorization() {
+        val callback = callbackFor(session.begin("client", 1000L))
+        val denial = callback.replace("code=example-code", "error=access_denied") +
+            "&error_description=Access+denied.&error_uri=%2Fdocs%23access-denied"
+
+        assertNull(session.accept(denial, 1001L))
+        assertNull(session.accept(callback, 1002L))
+    }
+
+    @Test
+    fun staleAndAmbiguousDenialsLeaveTheCurrentAuthorizationPending() = runTest {
+        val stale = callbackFor(session.begin("client", 1000L))
+        val current = callbackFor(session.begin("client", 1001L))
+        val denial = current.replace("code=example-code", "error=access_denied")
+        val rejected = listOf(
+            stale.replace("code=example-code", "error=access_denied"),
+            denial.replace("/callback?", "/other?"),
+            "$denial&code=ambiguous",
+            "$denial&error_description=malformed%00",
+            "$denial&state=duplicate",
+            denial.replace("access_denied", "unknown_error")
+        )
+        rejected.forEach { assertNull(session.accept(it, 1002L)) }
+
+        assertEquals("example-code", session.accept(current, 1003L)?.exchangeOnce({ 1003L }) { code, _ -> code })
+    }
+
+    @Test
     fun expiredAuthorizationCannotBeAcceptedAfterClockMovesBack() {
         val expired = callbackFor(session.begin("client", 2000L))
         assertNull(session.accept(expired, 302000L))
