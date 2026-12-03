@@ -34,6 +34,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private data class EditorAccessChoice(val service: GoogleEditorService, val write: Boolean = false) {
+    val key: String get() = when {
+        !write -> service.name
+        service == GoogleEditorService.DOCS -> "DOCS_APPEND"
+        else -> "SHEETS_WRITE"
+    }
+    val label: String get() = when {
+        !write -> "${service.label} read access"
+        service == GoogleEditorService.DOCS -> "Google Docs create and append access"
+        else -> "Google Sheets create and cell write access"
+    }
+}
+
+private val editorAccessChoices = GoogleEditorService.entries.map { EditorAccessChoice(it) } +
+    listOf(EditorAccessChoice(GoogleEditorService.DOCS, write = true),
+        EditorAccessChoice(GoogleEditorService.SHEETS, write = true))
+
 @Composable
 internal fun GoogleEditorAccessPanel() {
     val context = LocalContext.current
@@ -43,11 +60,11 @@ internal fun GoogleEditorAccessPanel() {
     var pending by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var accounts by remember { mutableStateOf<Map<GoogleEditorService, List<String>>>(emptyMap()) }
+    var accounts by remember { mutableStateOf<Map<EditorAccessChoice, List<String>>>(emptyMap()) }
     val busy = working || pending != null
 
     suspend fun refresh() {
-        accounts = withContext(Dispatchers.IO) { GoogleEditorService.entries.associateWith(access::accounts) }
+        accounts = withContext(Dispatchers.IO) { editorAccessChoices.associateWith { access.accounts(it.service, it.write) } }
     }
 
     LaunchedEffect(access) {
@@ -63,9 +80,9 @@ internal fun GoogleEditorAccessPanel() {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
         val choice = pending ?: return@rememberLauncherForActivityResult
         pending = null
-        val service = GoogleEditorService.entries.firstOrNull { it.name == choice.getOrNull(0) }
+        val accessChoice = editorAccessChoices.firstOrNull { it.key == choice.getOrNull(0) }
         val account = choice.getOrNull(1)
-        if (service == null || account == null || !DriveReadPolicy.validEmail(account) ||
+        if (accessChoice == null || account == null || !DriveReadPolicy.validEmail(account) ||
             response.resultCode != Activity.RESULT_OK || response.data == null) {
             status = "Google consent was not completed. No new access was enabled."
             return@rememberLauncherForActivityResult
@@ -74,13 +91,13 @@ internal fun GoogleEditorAccessPanel() {
         scope.launch {
             try {
                 val result = access.authorization.getAuthorizationResultFromIntent(requireNotNull(response.data))
-                access.connect(service, account, result)
+                access.connect(accessChoice.service, account, result, accessChoice.write)
                 refresh()
-                status = "${service.label} read access enabled."
+                status = "${accessChoice.label} enabled."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                status = "Google did not verify the account and selected read scope."
+                status = "Google did not verify the account and selected Google permission."
             } finally {
                 working = false
             }
@@ -92,54 +109,56 @@ internal fun GoogleEditorAccessPanel() {
         Text("Google Docs, Sheets & Slides")
         Text("Each service is off until enabled independently for an Android Google account.")
         Text("Google grants account-wide read-only scope for each chosen service. Omni reads only an exact resource you ask for. " +
-            "Requested text may go to your selected AI provider. No edits or writes.")
+            "Requested read text may go to your selected AI provider.")
+        Text("Docs writes are off by default, independent of reading. Create a blank document or append text to a file Google has authorized for Omni. An ID alone does not grant file access. Every write needs its own approval.")
+        Text("Sheets writes are a separate permission. Create a blank spreadsheet or update an exact range in a spreadsheet Google has authorized for Omni. Sheets stores new values as raw data, not formulas.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         val normalized = email.trim().lowercase(Locale.ROOT)
-        GoogleEditorService.entries.forEach { service ->
-            val enabledAccounts = accounts[service].orEmpty()
+        editorAccessChoices.forEach { accessChoice ->
+            val enabledAccounts = accounts[accessChoice].orEmpty()
             Button(enabled = !busy && DriveReadPolicy.validEmail(normalized) && normalized !in enabledAccounts, onClick = {
                 working = true
                 scope.launch {
                     try {
-                        val result = access.authorize(service, normalized)
+                        val result = access.authorize(accessChoice.service, normalized, accessChoice.write)
                         val resolution = result.pendingIntent
                         if (result.hasResolution() && resolution != null) {
-                            pending = arrayListOf(service.name, normalized)
+                            pending = arrayListOf(accessChoice.key, normalized)
                             consent.launch(IntentSenderRequest.Builder(resolution).build())
                         } else {
-                            access.connect(service, normalized, result)
+                            access.connect(accessChoice.service, normalized, result, accessChoice.write)
                             refresh()
-                            status = "${service.label} read access enabled."
+                            status = "${accessChoice.label} enabled."
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         pending = null
-                        status = "Could not authorize ${service.label}. Confirm the account is added to Android."
+                        status = "Could not authorize ${accessChoice.label}. Confirm the account is added to Android."
                     } finally {
                         working = false
                     }
                 }
-            }) { Text("Enable ${service.label} read access") }
+            }) { Text("Enable ${accessChoice.label}") }
 
             enabledAccounts.forEach { account ->
                 TextButton(enabled = !busy, onClick = {
                     working = true
                     scope.launch {
                         try {
-                            check(withContext(Dispatchers.IO) { access.disconnect(service, account) })
+                            check(withContext(Dispatchers.IO) { access.disconnect(accessChoice.service, account, accessChoice.write) })
                             refresh()
-                            status = "${service.label} disabled in Omni. Other Google services were not changed."
+                            status = "${accessChoice.label} disabled in Omni. Other Google permissions were not changed."
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            status = "Could not disable ${service.label}. Try again."
+                            status = "Could not disable ${accessChoice.label}. Try again."
                         } finally {
                             working = false
                         }
                     }
-                }) { Text("Disable ${service.label} for $account") }
+                }) { Text("Disable ${accessChoice.label} for $account") }
             }
         }
         if (status.isNotBlank()) Text(status)

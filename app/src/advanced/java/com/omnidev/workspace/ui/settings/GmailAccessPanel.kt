@@ -34,6 +34,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.omnidev.workspace.data.auth.GmailAccess
 import com.omnidev.workspace.data.auth.GmailConsentOutcome
+import com.omnidev.workspace.data.auth.GmailTrashPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -51,6 +52,8 @@ internal fun GmailAccessPanel() {
     var email by rememberSaveable { mutableStateOf("") }
     var read by rememberSaveable { mutableStateOf(true) }
     var send by rememberSaveable { mutableStateOf(false) }
+    var trash by rememberSaveable { mutableStateOf(false) }
+    var restore by rememberSaveable { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     // Only the chosen email and scope identifiers survive recreation, never OAuth tokens.
@@ -107,7 +110,10 @@ internal fun GmailAccessPanel() {
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Row { Checkbox(read, { read = it }, enabled = !busy); Text("Read mail") }
         Row { Checkbox(send, { send = it }, enabled = !busy); Text("Send mail with approval") }
-        Button(enabled = !busy && GmailAccess.validAddress(email.trim()) && (read || send), onClick = {
+        Row { Checkbox(trash, { trash = it }, enabled = !busy); Text("Move one message to Trash with approval") }
+        Row { Checkbox(restore, { restore = it }, enabled = !busy); Text("Restore one message from Trash with approval") }
+        Text("Google calls these Trash permissions Gmail modify. That Google permission is broader, but Omni only uses it for the options you enable. Every change requires approval. No permanent deletion.")
+        Button(enabled = !busy && GmailAccess.validAddress(email.trim()) && (read || send || trash || restore), onClick = {
             val serviceStatus = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
             val serviceIssue = GmailConsentOutcome.playServicesIssue(serviceStatus)
             if (serviceIssue != null) {
@@ -115,7 +121,12 @@ internal fun GmailAccessPanel() {
                 return@Button
             }
             val address = email.trim().lowercase(Locale.ROOT)
-            val selected = buildSet { if (read) add(GmailAccess.READ); if (send) add(GmailAccess.SEND) }
+            val selected = buildSet {
+                if (read) add(GmailAccess.READ)
+                if (send) add(GmailAccess.SEND)
+                if (trash) add(GmailTrashPolicy.Operation.TRASH.grant)
+                if (restore) add(GmailTrashPolicy.Operation.RESTORE.grant)
+            }
             val selection = address to selected
             working = true
             status = ""
@@ -160,7 +171,38 @@ internal fun GmailAccessPanel() {
         for ((address, permissions) in accounts) {
             Text(address)
             Text(listOfNotNull("Read".takeIf { GmailAccess.READ in permissions },
-                "Send".takeIf { GmailAccess.SEND in permissions }).joinToString(" · "))
+                "Send".takeIf { GmailAccess.SEND in permissions },
+                "Trash".takeIf { GmailTrashPolicy.Operation.TRASH.grant in permissions },
+                "Restore".takeIf { GmailTrashPolicy.Operation.RESTORE.grant in permissions }).joinToString(" · "))
+            TextButton(enabled = !busy, onClick = {
+                email = address
+                read = GmailAccess.READ in permissions
+                send = GmailAccess.SEND in permissions
+                trash = GmailTrashPolicy.Operation.TRASH.grant in permissions
+                restore = GmailTrashPolicy.Operation.RESTORE.grant in permissions
+                status = "Modify the selected permissions, then authorize with Google."
+            }) { Text("Edit selected permissions") }
+            GmailTrashPolicy.Operation.entries.filter { it.grant in permissions }.forEach { operation ->
+                TextButton(enabled = !busy, onClick = {
+                    working = true
+                    scope.launch {
+                        try {
+                            val removed = withContext(Dispatchers.IO) { access.disableMutation(address, operation) }
+                            if (removed) {
+                                accounts = withContext(Dispatchers.IO) { access.accounts() }
+                                if (email.trim().equals(address, true)) {
+                                    if (operation == GmailTrashPolicy.Operation.TRASH) trash = false else restore = false
+                                }
+                                status = "Permission turned off in Omni. Other Gmail permissions were not changed."
+                            } else status = "Could not turn off the permission. Try again."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            status = "Could not turn off the permission. Try again."
+                        } finally { working = false }
+                    }
+                }) { Text(if (operation == GmailTrashPolicy.Operation.TRASH) "Turn off Trash" else "Turn off Restore") }
+            }
             TextButton(enabled = !busy, onClick = {
                 if (access.disconnect(address)) accounts = access.accounts()
                 else status = "Could not disconnect this account from Omni."
@@ -183,7 +225,7 @@ private fun installedSignerSha1(context: Context): List<String> = runCatching {
 internal fun restoreGmailConsentSelection(saved: List<String>): Pair<String, Set<String>>? {
     val address = saved.firstOrNull()?.takeIf { GmailAccess.validAddress(it) } ?: return null
     val scopes = saved.drop(1)
-    if (scopes.isEmpty() || scopes.size > 2 || scopes.distinct().size != scopes.size ||
-        scopes.any { it != GmailAccess.READ && it != GmailAccess.SEND }) return null
+    if (scopes.isEmpty() || scopes.size > 4 || scopes.distinct().size != scopes.size ||
+        scopes.any { !GmailAccess.validLocalPermission(it) }) return null
     return address to scopes.toSet()
 }

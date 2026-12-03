@@ -190,6 +190,9 @@ class CompositeToolManager(
         addAll(ContactsTool.definitions())
         addAll(GoogleEditorsTool.definitions())
         addAll(GoogleInfoTool.definitions())
+        addAll(FormsDraftTool.definitions())
+        addAll(SlidesCreateTool.definitions())
+        addAll(GoogleChatSendTool.definitions())
         addAll(DiscordBotTool.getToolDefinitions())
         addAll(SlackTool.getToolDefinitions())
         addAll(SendGridEmailTool.getToolDefinitions())
@@ -691,19 +694,34 @@ class CompositeToolManager(
             "google_tasks", "google_contacts", "google_editors", "google_forms", "google_youtube", "google_chat" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
                 when (name) {
-                    "google_tasks" -> TasksTool.execute(ctx, arguments)
-                    "google_contacts" -> ContactsTool.execute(ctx, arguments)
-                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments)
+                    "google_tasks" -> TasksTool.execute(ctx, arguments, confirmationGate)
+                    "google_contacts" -> ContactsTool.execute(ctx, arguments, confirmationGate)
+                    "google_editors" -> GoogleEditorsTool.execute(ctx, arguments, confirmationGate)
                     else -> GoogleInfoTool.execute(ctx, name, arguments)
                 }
             }
             "google_calendar" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
-                CalendarTool.execute(ctx, arguments)
+                CalendarTool.execute(ctx, arguments, confirmationGate)
             }
+            "google_forms_write" -> {
+                val ctx = context ?: return ToolExecutionResult("Android context unavailable.", true)
+                FormsDraftTool.execute(ctx, arguments, confirmationGate)
+            }
+
+            "google_slides_write" -> {
+                val ctx = context ?: return ToolExecutionResult("Android context unavailable.", true)
+                SlidesCreateTool.execute(ctx, arguments, confirmationGate)
+            }
+
+            "google_chat_send" -> {
+                val ctx = context ?: return ToolExecutionResult("Android context unavailable.", true)
+                GoogleChatSendTool.execute(ctx, arguments, confirmationGate)
+            }
+
             "google_drive" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
-                GoogleDriveTool.execute(ctx, arguments)
+                GoogleDriveTool.execute(ctx, arguments, confirmationGate)
             }
             "gmail" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)

@@ -9,6 +9,17 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import com.omnidev.workspace.data.tools.ContactsReadPolicy
+import com.omnidev.workspace.data.tools.ContactsUpdatePolicy
+import com.omnidev.workspace.data.tools.ContactsCreateOutcome
+import com.omnidev.workspace.data.tools.ContactsCreatePolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,10 +37,15 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** A Contacts-specific local grant. Never stores OAuth credentials or contact contents. */
-internal class ContactsAccess(context: Context) {
+internal enum class ContactsPermission(val scope: String, val grantFile: String, val label: String) {
+    READ("https://www.googleapis.com/auth/contacts.readonly", "omni-contacts-grant-v1", "Search saved contacts"),
+    CREATE("https://www.googleapis.com/auth/contacts", "omni-contacts-create-grant-v1", "Create or update contacts")
+}
+
+internal class ContactsAccess(context: Context, private val permission: ContactsPermission = ContactsPermission.READ) {
     private val app = context.applicationContext
     val authorization = Identity.getAuthorizationClient(app)
-    private val localGrant = AtomicFile(File(app.noBackupFilesDir, "omni-contacts-grant-v1"))
+    private val localGrant = AtomicFile(File(app.noBackupFilesDir, permission.grantFile))
 
     fun enabled(): Boolean = readGrant() != null
 
@@ -42,7 +58,7 @@ internal class ContactsAccess(context: Context) {
         require(ContactsReadPolicy.address(email) == email)
         return authorization.authorize(AuthorizationRequest.builder()
             .setAccount(Account(email, "com.google"))
-            .setRequestedScopes(listOf(Scope(READ), Scope(EMAIL_SCOPE)))
+            .setRequestedScopes(listOf(Scope(permission.scope), Scope(EMAIL_SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
             .build()).awaitContactsResult()
     }
@@ -63,11 +79,11 @@ internal class ContactsAccess(context: Context) {
     }
 
     suspend fun search(email: String, query: String): String {
+        check(permission == ContactsPermission.READ)
         require(ContactsReadPolicy.address(email) == email)
         val queryUrl = ContactsReadPolicy.searchUrl(query)
         require(query.isNotEmpty())
-        val initial = readGrant()?.takeIf { it.startsWith(digest(email) + ":") }
-            ?: error("Contacts access is off for the selected account.")
+        val initial = grantVersion(email)
         fun requireCurrentGrant() {
             check(readGrant() == initial) { "Contacts access changed." }
         }
@@ -84,13 +100,117 @@ internal class ContactsAccess(context: Context) {
         return rendered
     }
 
+    fun createGrantVersion(email: String): String {
+        check(permission == ContactsPermission.CREATE)
+        return grantVersion(email)
+    }
+
+    private fun grantVersion(email: String): String = readGrant()?.takeIf { it.startsWith(digest(email) + ":") }
+        ?: error("Contacts access is off for the selected account.")
+
+    suspend fun create(draft: ContactsCreatePolicy.Draft, expectedGrant: String): ContactsCreateOutcome {
+        check(permission == ContactsPermission.CREATE)
+        if (!createMutex.tryLock()) return ContactsCreateOutcome.UNVERIFIED
+        try {
+            fun requireCurrentGrant() {
+                check(grantVersion(draft.account) == expectedGrant) { "Contacts access changed." }
+            }
+            requireCurrentGrant()
+            val result = authorize(draft.account)
+            val token = verifiedToken(draft.account, result, ::requireCurrentGrant)
+            // Google's contacts search is cache-backed. Never return its unrequested results.
+            get(ContactsCreatePolicy.duplicateUrl(""), token, ::requireCurrentGrant, discardBody = true)
+            delay(5_000)
+            val found = get(ContactsCreatePolicy.duplicateUrl(draft.email), token, ::requireCurrentGrant)
+            if (!ContactsCreatePolicy.clearToCreate(found, draft)) return ContactsCreateOutcome.DUPLICATE_OR_INCONCLUSIVE
+            return withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(ContactsCreatePolicy.endpoint)
+                    .header("Authorization", "Bearer $token")
+                    .post(oneShot(ContactsCreatePolicy.payload(draft))).build()
+                currentCoroutineContext().ensureActive()
+                requireCurrentGrant()
+                http.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext ContactsCreateOutcome.UNVERIFIED
+                    val answer = response.peekBody(RESPONSE_LIMIT + 1)
+                    if (answer.contentLength() <= RESPONSE_LIMIT &&
+                        ContactsCreatePolicy.confirmed(JSONObject(answer.string()), draft)) {
+                        ContactsCreateOutcome.CONFIRMED
+                    } else ContactsCreateOutcome.UNVERIFIED
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ContactsCreateOutcome.UNVERIFIED
+        } finally {
+            createMutex.unlock()
+        }
+    }
+
+    suspend fun inspect(update: ContactsUpdatePolicy.Update, expectedGrant: String): ContactsUpdatePolicy.Snapshot? {
+        check(permission == ContactsPermission.CREATE)
+        val account = update.draft.account
+        fun checkGrant() { check(grantVersion(account) == expectedGrant) { "Contacts access changed." } }
+        checkGrant()
+        val token = verifiedToken(account, authorize(account), ::checkGrant)
+        val person = get(ContactsUpdatePolicy.getUrl(update.resourceName), token, ::checkGrant)
+        return ContactsUpdatePolicy.snapshot(person, update.resourceName)
+    }
+
+    suspend fun update(
+        update: ContactsUpdatePolicy.Update, before: ContactsUpdatePolicy.Snapshot, expectedGrant: String
+    ): ContactsCreateOutcome {
+        check(permission == ContactsPermission.CREATE && before.resourceName == update.resourceName)
+        if (!createMutex.tryLock()) return ContactsCreateOutcome.UNVERIFIED
+        try {
+            val account = update.draft.account
+            fun checkGrant() { check(grantVersion(account) == expectedGrant) { "Contacts access changed." } }
+            checkGrant()
+            val token = verifiedToken(account, authorize(account), ::checkGrant)
+            if (before.email != update.draft.email) {
+                get(ContactsCreatePolicy.duplicateUrl(""), token, ::checkGrant, discardBody = true)
+                delay(5_000)
+                val found = get(ContactsCreatePolicy.duplicateUrl(update.draft.email), token, ::checkGrant)
+                if (!ContactsCreatePolicy.clearToCreate(found, update.draft)) return ContactsCreateOutcome.DUPLICATE_OR_INCONCLUSIVE
+            }
+            return withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(ContactsUpdatePolicy.updateUrl(update.resourceName))
+                    .header("Authorization", "Bearer $token")
+                    .patch(oneShot(ContactsUpdatePolicy.payload(update, before))).build()
+                currentCoroutineContext().ensureActive()
+                checkGrant()
+                http.newCall(request).execute().use { response ->
+                    // The provider rejects a stale CONTACT source etag rather than overwriting it.
+                    if (!response.isSuccessful) return@withContext ContactsCreateOutcome.UNVERIFIED
+                    val answer = response.peekBody(RESPONSE_LIMIT + 1)
+                    if (answer.contentLength() <= RESPONSE_LIMIT &&
+                        ContactsUpdatePolicy.confirmed(JSONObject(answer.string()), update, before)) {
+                        ContactsCreateOutcome.CONFIRMED
+                    } else ContactsCreateOutcome.UNVERIFIED
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ContactsCreateOutcome.UNVERIFIED
+        } finally {
+            createMutex.unlock()
+        }
+    }
+
     private suspend fun verifiedToken(
         email: String, result: AuthorizationResult, checkLocalGrant: () -> Unit
     ): String {
         val token = result.accessToken
-        check(!result.hasResolution() && !token.isNullOrBlank() &&
-            result.grantedScopes.containsAll(listOf(READ, EMAIL_SCOPE))) {
-            "Google did not grant the selected Contacts read permission."
+        val scopes = result.grantedScopes
+        val correctScope = if (permission == ContactsPermission.READ) {
+            scopes.containsAll(listOf(permission.scope, EMAIL_SCOPE))
+        } else {
+            permission.scope in scopes && (EMAIL_SCOPE in scopes || "email" in scopes) &&
+                scopes.all { it in setOf(permission.scope, EMAIL_SCOPE, "email", "openid") }
+        }
+        check(!result.hasResolution() && !token.isNullOrBlank() && correctScope) {
+            "Google did not grant the selected Contacts permission."
         }
         val identity = get("https://openidconnect.googleapis.com/v1/userinfo", token, checkLocalGrant)
         check(identity.optBoolean("email_verified") && identity.optString("email").equals(email, true)) {
@@ -113,13 +233,23 @@ internal class ContactsAccess(context: Context) {
     }
 
     companion object {
-        const val READ = "https://www.googleapis.com/auth/contacts.readonly"
+        private val createMutex = Mutex()
         private const val EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
         private const val RESPONSE_LIMIT = 128_000L
         private val grantLock = Any()
         private val grantPattern = Regex("[a-f0-9]{64}:[a-f0-9-]{36}")
         private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
+
+        private fun oneShot(payload: JSONObject): RequestBody {
+            val bytes = payload.toString().toRequestBody("application/json".toMediaType())
+            return object : RequestBody() {
+                override fun contentType() = bytes.contentType()
+                override fun contentLength() = bytes.contentLength()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) = bytes.writeTo(sink)
+            }
+        }
 
         private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))

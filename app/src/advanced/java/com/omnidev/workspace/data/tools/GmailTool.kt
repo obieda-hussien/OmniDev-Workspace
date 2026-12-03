@@ -5,6 +5,7 @@ import android.util.Base64
 import com.omnidev.workspace.core.policy.ConfirmationGate
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.data.auth.GmailAccess
+import com.omnidev.workspace.data.auth.GmailTrashPolicy
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
@@ -18,12 +19,12 @@ internal object GmailTool {
 
     fun definitions() = listOf(ToolDefinition(
         name = "gmail",
-        description = "Use a Google account connected by the owner in Linked accounts. Gmail actions: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message.",
+        description = "Use a Google account connected by the owner in Linked accounts. Gmail actions: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message, trash_message, restore_message. Trash and restore each require a separate opt-in and explicit in-app approval for exactly one message. No automatic or permanent deletion.",
         parameters = listOf(
-            ToolParameter("action", "string", "One of: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message.", required = true),
+            ToolParameter("action", "string", "One of: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message, trash_message, restore_message.", required = true),
             ToolParameter("account", "string", "Exact connected Google email account to use.", required = false),
             ToolParameter("query", "string", "Optional Gmail search query for list_messages.", required = false),
-            ToolParameter("message_id", "string", "Message ID from list_messages for read_message, preview_reply, or send_reply.", required = false),
+            ToolParameter("message_id", "string", "One exact Gmail message ID for read, reply, trash, or restore. Never supply a list of IDs.", required = false),
             ToolParameter("to", "string", "One recipient email address for send_message.", required = false),
             ToolParameter("subject", "string", "Subject for send_message.", required = false),
             ToolParameter("body", "string", "Plain-text message or reply body.", required = false),
@@ -38,7 +39,9 @@ internal object GmailTool {
             if (action == "list_accounts") {
                 val accounts = access.accounts().entries.joinToString("\n") { (address, scopes) ->
                     "$address: " + listOfNotNull("read".takeIf { GmailAccess.READ in scopes },
-                        "send".takeIf { GmailAccess.SEND in scopes }).joinToString(", ")
+                        "send".takeIf { GmailAccess.SEND in scopes },
+                        "trash".takeIf { GmailTrashPolicy.Operation.TRASH.grant in scopes },
+                        "restore".takeIf { GmailTrashPolicy.Operation.RESTORE.grant in scopes }).joinToString(", ")
                 }
                 return ToolExecutionResult(accounts.ifBlank { "No Google accounts connected." })
             }
@@ -70,12 +73,49 @@ internal object GmailTool {
                         selected.joinToString("\n") + "\n\n" + body.take(6000))
                 }
                 "preview_reply", "send_reply", "send_message" -> compose(action, access, account, args, gate, scopePath)
+                GmailTrashPolicy.Operation.TRASH.action -> mutate(GmailTrashPolicy.Operation.TRASH, access, account, args, gate)
+                GmailTrashPolicy.Operation.RESTORE.action -> mutate(GmailTrashPolicy.Operation.RESTORE, access, account, args, gate)
                 else -> error("Unknown Gmail action.")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return error("Google could not verify account access or complete the request. Check Linked accounts and, for sends, check Sent before retrying.")
+        }
+    }
+
+    private suspend fun mutate(
+        operation: GmailTrashPolicy.Operation, access: GmailAccess, account: String,
+        args: Map<String, String>, gate: ConfirmationGate?
+    ): ToolExecutionResult {
+        val id = args["message_id"].orEmpty()
+        if (!GmailTrashPolicy.validId(id)) return error("Provide one exact Gmail message ID.")
+        if (gate == null) return error("Gmail Trash changes require in-app user confirmation. Nothing was changed.", "USER_ACTION_REQUIRED")
+        return try {
+            access.withMutation(account, operation) { session ->
+                val desiredState = if (operation.desired) "in Trash" else "not in Trash"
+                when (GmailTrashPolicy.perform(operation, id,
+                    { session.snapshot(id) },
+                    { preview -> gate.request(ConfirmationKind.CONNECTED_APP_ACTION, "Gmail account: $account\n$preview", null) },
+                    { session.apply(id) })) {
+                    GmailTrashPolicy.Outcome.ALREADY ->
+                        ToolExecutionResult("Gmail verified that message $id is already $desiredState. Nothing was changed.")
+                    GmailTrashPolicy.Outcome.NOT_APPROVED ->
+                        error("The Gmail Trash change was not approved. Nothing was changed.", "USER_ACTION_REQUIRED")
+                    GmailTrashPolicy.Outcome.PRECHECK_FAILED ->
+                        error("Could not verify the exact Gmail message and its state. No change was attempted.")
+                    GmailTrashPolicy.Outcome.STATE_CHANGED ->
+                        error("The Gmail message changed during approval, or its state could not be re-verified. No change was attempted.")
+                    GmailTrashPolicy.Outcome.CONFIRMED ->
+                        ToolExecutionResult("Gmail verified that message $id is now $desiredState.")
+                    GmailTrashPolicy.Outcome.UNVERIFIED ->
+                        error("Gmail did not verify the final state. The change may have applied; check Gmail before trying again.",
+                            "CONNECTED_APP_WRITE_UNVERIFIED")
+                }
+            }
+        } catch (_: GmailAccess.MutationPermissionRequired) {
+            error("This Gmail Trash permission is off for that account or needs consent. Open Linked accounts.",
+                "USER_ACTION_REQUIRED")
         }
     }
 
@@ -171,5 +211,6 @@ internal object GmailTool {
         return null
     }
 
-    private fun error(message: String) = ToolExecutionResult(message, isError = true, retryable = false)
+    private fun error(message: String, classification: String? = null) =
+        ToolExecutionResult(message, isError = true, classification = classification, retryable = false)
 }

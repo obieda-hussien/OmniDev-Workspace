@@ -52,12 +52,15 @@ import kotlinx.coroutines.launch
  * All credentials are stored in the app's private DataStore.
  */
 private val extraGoogleConnections = listOf(
-    Triple("google_tasks", "Google Tasks", "Read task lists and due dates"),
-    Triple("google_contacts", "Google Contacts", "Search saved contacts"),
-    Triple("google_editors", "Google Docs, Sheets & Slides", "Read a specific document, range or presentation"),
+    Triple("google_tasks", "Google Tasks", "Read task lists or enable task creation and completion"),
+    Triple("google_contacts", "Google Contacts", "Search contacts or enable contact creation"),
+    Triple("google_editors", "Google Docs, Sheets & Slides", "Create and edit Docs or Sheets; read a specific presentation"),
     Triple("google_forms", "Google Forms", "Read a specific form without responses"),
+    Triple("google_forms_write", "Google Forms drafts", "Create an unpublished draft with approval"),
     Triple("google_youtube", "YouTube", "Read linked account channels"),
     Triple("google_chat", "Google Chat", "List joined spaces"),
+    Triple("google_chat_send", "Send to Google Chat", "Send one approved message to a selected space"),
+    Triple("google_slides_write", "Google Slides creation", "Create a blank presentation with approval"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -315,13 +318,13 @@ fun IntegrationsScreen(
                     }
                 }
 
-                if (onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events")) {
+                if (onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events or create private events")) {
                     OutlinedButton(onClick = onOpenCalendarAccess, modifier = Modifier.fillMaxWidth()) {
                         Text("Google Calendar")
                     }
                 }
 
-                if (onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) {
+                if (onOpenDriveAccess != null && matches("Google Drive", "Find, read, rename, trash or share authorized files")) {
                     OutlinedButton(onClick = onOpenDriveAccess, modifier = Modifier.fillMaxWidth()) {
                         Text("Google Drive")
                     }
@@ -1146,7 +1149,7 @@ fun IntegrationsScreen(
                         )
                     }
                 }
-                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find files and read text")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events")) && !(onOpenGoogleService != null && extraGoogleConnections.any { (_, label, description) -> matches(label, description) })) {
+                if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find, read, rename, trash or share authorized files")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events or create private events")) && !(onOpenGoogleService != null && extraGoogleConnections.any { (_, label, description) -> matches(label, description) })) {
                     SettingsEmptyState("No connections found", "Try GitHub, Telegram, WhatsApp or another service name.")
                 }
             }

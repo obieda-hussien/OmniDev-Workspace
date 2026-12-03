@@ -2,8 +2,8 @@
 
 | Metric | Count |
 | --- | ---: |
-| Unique declared local tool names | 162 |
-| Catalog names excluding hidden legacy aliases | 160 |
+| Unique declared local tool names | 165 |
+| Catalog names excluding hidden legacy aliases | 163 |
 | Bundled skills | 7 |
 
 ## Count scope
@@ -105,10 +105,13 @@ The inventory is the union of shipped flavor asset packages; each APK includes o
 | `god_write_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `google_calendar` | `app/src/advanced/java/com/omnidev/workspace/data/tools/CalendarTool.kt` |
 | `google_chat` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleInfoTool.kt` |
+| `google_chat_send` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleChatSendTool.kt` |
 | `google_contacts` | `app/src/advanced/java/com/omnidev/workspace/data/tools/ContactsTool.kt` |
 | `google_drive` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleDriveTool.kt` |
 | `google_editors` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleEditorsTool.kt` |
 | `google_forms` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleInfoTool.kt` |
+| `google_forms_write` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FormsDraftTool.kt` |
+| `google_slides_write` | `app/src/advanced/java/com/omnidev/workspace/data/tools/SlidesCreateTool.kt` |
 | `google_tasks` | `app/src/advanced/java/com/omnidev/workspace/data/tools/TasksTool.kt` |
 | `google_youtube` | `app/src/advanced/java/com/omnidev/workspace/data/tools/GoogleInfoTool.kt` |
 | `grep_search` | `app/src/main/java/com/omnidev/workspace/data/tools/AdvancedFileTools.kt` |

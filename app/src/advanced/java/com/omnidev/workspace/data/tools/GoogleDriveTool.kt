@@ -1,6 +1,10 @@
 package com.omnidev.workspace.data.tools
 
 import android.content.Context
+import com.omnidev.workspace.core.policy.ConfirmationGate
+import com.omnidev.workspace.core.policy.ConfirmationKind
+import com.omnidev.workspace.data.auth.DriveGrant
+import org.json.JSONObject
 import com.omnidev.workspace.data.auth.DriveAccess
 import com.omnidev.workspace.data.auth.DriveReadPolicy
 import kotlinx.coroutines.CancellationException
@@ -15,23 +19,35 @@ internal object GoogleDriveTool {
     private const val READ_LIMIT = 64 * 1024
     private const val OUTPUT_LIMIT = 10_000
 
+    private val mutations = listOf("create_folder", "rename", "trash", "share")
+    private val targeted = listOf("rename", "trash", "share")
+
     fun definitions() = listOf(ToolDefinition(
         name = "google_drive",
-        description = "Read-only Google Drive for an account explicitly enabled in Linked accounts. " +
-            "Use only for owner-requested Drive work. Search filenames or read supported text and Google Docs by exact ID.",
+        description = "Search and read Drive, or request owner review for one explicitly specified folder creation, " +
+            "rename, move to trash, or share with one named reader or writer. Separate grants in Linked accounts. " +
+            "No permanent deletion, public sharing, or ownership transfer. Never retry an unverified change automatically.",
         parameters = listOf(
-            ToolParameter("action", "string", "One of: list_accounts, search_files, read_text.", required = true,
-                allowedValues = listOf("list_accounts", "search_files", "read_text")),
+            ToolParameter("action", "string", "list_accounts, search_files, read_text, create_folder, rename, trash or share.", required = true,
+                allowedValues = listOf("list_accounts", "search_files", "read_text") + mutations),
             ToolParameter("account", "string", "Exact enabled Google account email. Required except for list_accounts.", required = false,
-                requiredForActions = listOf("search_files", "read_text")),
+                requiredForActions = listOf("search_files", "read_text") + mutations),
             ToolParameter("filename", "string", "Filename text to search, not a Drive expression.", required = false,
                 requiredForActions = listOf("search_files")),
             ToolParameter("file_id", "string", "Exact Drive file ID from search_files; no URL or path.", required = false,
-                requiredForActions = listOf("read_text"))
+                requiredForActions = listOf("read_text") + targeted),
+            ToolParameter("title", "string", "New folder or file name.", required = false,
+                requiredForActions = listOf("create_folder", "rename")),
+            ToolParameter("recipient", "string", "One exact Google account email.", required = false,
+                requiredForActions = listOf("share")),
+            ToolParameter("role", "string", "reader or writer only.", required = false,
+                allowedValues = listOf("reader", "writer"), requiredForActions = listOf("share"))
         )
     ))
 
-    suspend fun execute(context: Context, args: Map<String, String>): ToolExecutionResult {
+    suspend fun execute(context: Context, args: Map<String, String>, gate: ConfirmationGate? = null): ToolExecutionResult {
+        val action = args["action"].orEmpty()
+        val changing = action in mutations
         return try {
             val access = DriveAccess(context)
             if (args["action"] == "list_accounts") {
@@ -42,7 +58,8 @@ internal object GoogleDriveTool {
             }
             val email = args["account"]?.trim().orEmpty()
             if (!DriveReadPolicy.validEmail(email)) return failure("Specify the exact enabled Google Drive account.")
-            when (args["action"]) {
+            if (changing) return change(context, action, email, args, gate)
+            when (action) {
                 "search_files" -> {
                     val q = DriveReadPolicy.query(args["filename"].orEmpty())
                         ?: return failure("Provide a filename to search, up to 256 characters.")
@@ -53,16 +70,106 @@ internal object GoogleDriveTool {
                     if (!DriveReadPolicy.acceptId(id)) return failure("Specify one exact Drive file ID, not a URL.")
                     access.withReadAccess(email) { drive -> readText(drive, id) }
                 }
-                else -> failure("Unknown Google Drive action. Only read-only search and text reading are supported.")
+                else -> failure("Unknown Google Drive action.")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: DriveAccess.DrivePermissionRequired) {
             failure("Google Drive access is off or needs confirmation. Review Linked accounts → Google Drive.", "USER_ACTION_REQUIRED")
         } catch (http: DriveAccess.DriveHttpFailure) {
-            failure("Google Drive returned HTTP ${http.status}. Verify access or refine the request.")
+            if (changing) failure("Drive change was not verified (HTTP ${http.status}). Check the file in Drive before retrying.")
+            else failure("Google Drive returned HTTP ${http.status}. Verify access or refine the request.")
         } catch (_: Exception) {
-            failure("Google Drive could not verify the account or complete the request. Check Linked accounts and your connection.")
+            if (changing) failure("Drive change was not verified. Check Drive before retrying.")
+            else failure("Google Drive could not verify the account or complete the request. Check Linked accounts and your connection.")
+        }
+    }
+
+    private suspend fun change(
+        context: Context, action: String, account: String, args: Map<String, String>, gate: ConfirmationGate?
+    ): ToolExecutionResult {
+        val key = DriveMutationPolicy.grant(action) ?: return failure("Unsupported Drive change.")
+        val grant = DriveGrant.entries.first { it.key == key }
+        val id = args["file_id"].orEmpty()
+        val title = args["title"].orEmpty()
+        val role = args["role"].orEmpty()
+        val recipient = args["recipient"].orEmpty()
+        if (action in targeted && !DriveReadPolicy.acceptId(id)) return failure("Choose one exact file ID.")
+        if (action in listOf("create_folder", "rename") && !DriveMutationPolicy.title(title)) {
+            return failure("Provide a single safe name up to 200 characters.")
+        }
+        if (action == "share" && !DriveMutationPolicy.share(role, recipient)) {
+            return failure("Choose exactly one recipient email and reader or writer.")
+        }
+        val access = DriveAccess(context, grant)
+        val expectedGrant = access.mutationGrantVersion(account)
+        val folder = "application/vnd.google-apps.folder"
+        val file = if (action in targeted) files.newBuilder().addPathSegment(id).build() else files
+        val metaUrl = file.newBuilder().addQueryParameter("fields", "id,name,mimeType,trashed,version,ownedByMe").build()
+        suspend fun metadata(session: DriveAccess.DriveSession): JSONObject {
+            val current = session.get(metaUrl, 16_384).objectValue()
+            check(current.optString("id") == id && !current.optBoolean("trashed") &&
+                current.optString("version").isNotBlank())
+            if (action == "trash" || action == "share") {
+                check(current.optBoolean("ownedByMe") && current.optString("mimeType") != folder)
+            }
+            return current
+        }
+        val before = if (action in targeted) access.withMutationAccess(account, expectedGrant) { metadata(it) } else {
+            access.withMutationAccess(account, expectedGrant) { Unit }
+            null
+        }
+        val target = before?.let { "${visible(it.optString("name"), 200)} (ID: $id)" }
+        val preview = when (action) {
+            "create_folder" -> "Create folder [$title] in My Drive root."
+            "rename" -> "Rename $target to [$title]."
+            "trash" -> "Move $target to Drive trash (recoverable)."
+            "share" -> "Share $target with $recipient ($role)."
+            else -> return failure("Unsupported Drive change.")
+        }
+        if (gate?.request(ConfirmationKind.CONNECTED_APP_ACTION, "Google Drive account: $account\n$preview", null) != true) {
+            return failure("Drive change was not approved. Nothing was changed.", "USER_ACTION_REQUIRED")
+        }
+        val body = JSONObject()
+        val url = when (action) {
+            "create_folder" -> {
+                body.put("name", title).put("mimeType", folder)
+                file.newBuilder().addQueryParameter("fields", "id,name,mimeType").build()
+            }
+            "rename" -> {
+                body.put("name", title)
+                file.newBuilder().addQueryParameter("fields", "id,name").build()
+            }
+            "trash" -> {
+                body.put("trashed", true)
+                file.newBuilder().addQueryParameter("fields", "id,trashed").build()
+            }
+            else -> {
+                body.put("type", "user").put("role", role).put("emailAddress", recipient)
+                file.newBuilder().addPathSegment("permissions")
+                    .addQueryParameter("sendNotificationEmail", "false")
+                    .addQueryParameter("fields", "id,emailAddress,role,type").build()
+            }
+        }
+        return access.withMutationAccess(account, expectedGrant) { session ->
+            if (before != null) {
+                val after = metadata(session)
+                if (before.optString("version") != after.optString("version")) {
+                    return@withMutationAccess failure("The Drive file changed during approval. Nothing was changed.", "USER_ACTION_REQUIRED")
+                }
+            }
+            val result = session.mutate(url, action, body).objectValue()
+            val verifiedId = result.optString("id")
+            val verified = when (action) {
+                "create_folder" -> DriveReadPolicy.acceptId(verifiedId) && result.optString("name") == title &&
+                    result.optString("mimeType") == folder
+                "rename" -> verifiedId == id && result.optString("name") == title
+                "trash" -> verifiedId == id && result.optBoolean("trashed")
+                else -> verifiedId.isNotBlank() && result.optString("emailAddress").equals(recipient, true) &&
+                    result.optString("role") == role && result.optString("type") == "user"
+            }
+            if (!verified) failure("Google did not confirm the exact requested change. Check Drive before retrying.")
+            else ToolExecutionResult("Google Drive confirmed $action. File ID: ${if (action == "create_folder") verifiedId else id}.")
         }
     }
 

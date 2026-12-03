@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.omnidev.workspace.data.auth.TasksAccess
+import com.omnidev.workspace.data.auth.TasksPermission
 import com.omnidev.workspace.data.tools.TasksReadPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,21 +37,27 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun TasksAccessPanel() {
     val context = LocalContext.current
-    val access = remember(context) { TasksAccess(context) }
+    var permissionName by rememberSaveable { mutableStateOf(TasksPermission.READ.name) }
+    val permission = TasksPermission.valueOf(permissionName)
+    val access = remember(context, permission) { TasksAccess(context, permission) }
     val scope = rememberCoroutineScope()
-    var enabled by remember { mutableStateOf(access.enabled()) }
+    var enabled by remember(permission) { mutableStateOf<Boolean?>(null) }
     var email by rememberSaveable { mutableStateOf("") }
     // Only the selected account for result matching survives recreation.
     var pendingEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    val busy = working || pendingEmail != null
+    val busy = working || pendingEmail != null || enabled == null
     val selected = TasksReadPolicy.address(email)
+
+    LaunchedEffect(access) {
+        enabled = withContext(Dispatchers.IO) { access.enabled() }
+    }
 
     suspend fun finish(account: String, result: AuthorizationResult) {
         withContext(Dispatchers.IO) { access.connect(account, result) }
         enabled = true
-        status = "Tasks read access is on for the selected account."
+        status = "${permission.label} is on for the selected account."
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
@@ -83,8 +91,24 @@ internal fun TasksAccessPanel() {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text("Google Tasks")
-        Text(if (enabled) "Tasks access is on." else "Tasks access is off.")
-        Text("Authorize an account already on this device. Omni can list task lists and read incomplete task titles and due dates for one selected list. It cannot create, edit, or complete tasks.")
+        TasksPermission.entries.forEach { option ->
+            TextButton(enabled = !busy && option != permission, onClick = {
+                status = ""
+                permissionName = option.name
+            }) { Text(if (option == permission) "Selected: ${option.label}" else option.label) }
+        }
+        Text(when (enabled) {
+            true -> "This permission is on."
+            false -> "This permission is off."
+            null -> "Checking local permission."
+        })
+        Text(when (permission) {
+            TasksPermission.READ -> "List task lists and read incomplete tasks in one selected list. No writes."
+            TasksPermission.WRITE -> "Find targets in one selected list, then create or complete one personal task after review. " +
+                "No deletions or assigned task edits."
+            TasksPermission.DELETE -> "Allows permanent deletion only after approving the exact account, list and one personal task. " +
+                "Tasks with links or subtasks and tasks assigned by Docs or Chat cannot be deleted. No bulk deletions."
+        })
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {
@@ -109,20 +133,21 @@ internal fun TasksAccessPanel() {
                     working = false
                 }
             }
-        }) { Text("Authorize Tasks read access") }
-        TextButton(enabled = !busy && enabled, onClick = {
+        }) { Text("Authorize: ${permission.label}") }
+        TextButton(enabled = !busy && enabled == true, onClick = {
             working = true
             scope.launch {
                 try {
                     val removed = withContext(Dispatchers.IO) { access.disconnect() }
                     enabled = !removed
-                    status = if (removed) "Tasks access is off in Omni. Manage Google consent in your Google account."
+                    status = if (removed) "This permission is off in Omni. Your other Tasks permission did not change."
                         else "Could not turn off Tasks access."
                 } finally {
                     working = false
                 }
             }
-        }) { Text("Turn Tasks access off") }
+        }) { Text("Turn off: ${permission.label}") }
+        Text("To revoke Google consent itself, manage connected apps in your Google account.")
         if (status.isNotBlank()) Text(status)
     }
 }
