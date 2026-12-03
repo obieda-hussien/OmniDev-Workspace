@@ -10,9 +10,11 @@ internal object PasswordAutofillTarget {
         committedUrl: String?,
         incognito: Boolean,
         loading: Boolean,
-        rendererVisible: Boolean
+        rendererVisible: Boolean,
+        windowFocused: Boolean,
+        protectedInput: Boolean
     ): Boolean {
-        if (!rendererVisible || incognito || loading || visibleSessionId.isBlank() ||
+        if (!rendererVisible || !windowFocused || protectedInput || incognito || loading || visibleSessionId.isBlank() ||
             visibleSessionId != activeSessionId || visibleUrl != committedUrl
         ) return false
         val page = runCatching { URI(visibleUrl) }.getOrNull() ?: return false
