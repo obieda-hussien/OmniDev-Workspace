@@ -20,21 +20,23 @@ internal class TelegramTaskContinuity(private val capacity: Int) {
             } else null
     }
 
-    private val objectives = LinkedHashMap<Session, String>(16, 0.75f, true)
+    private data class Remembered(val objective: String, val trigger: Long?)
+    private val objectives = LinkedHashMap<Session, Remembered>(16, 0.75f, true)
 
     init {
         require(capacity > 0)
     }
 
-    @Synchronized fun resolve(session: Session, text: String): Request? {
-        val normalized = whitespace.replace(marks.replace(text.trim(), ""), " ")
-            .trimEnd { it.isWhitespace() || it in ".!؟?،," }
+    @Synchronized fun lastTrigger(session: Session): Long? = objectives[session]?.trigger
+
+    @Synchronized fun resolve(session: Session, text: String, trigger: Long? = null): Request? {
+        val normalized = normalized(text)
         if (continuation.matches(normalized)) {
-            return objectives[session]?.let { Request(it, verifyFirst = true) }
+            return objectives[session]?.let { Request(it.objective, verifyFirst = true) }
         }
 
         if (normalized.isNotBlank() && !chatter.matches(normalized) && text.length <= 4_096) {
-            objectives[session] = text
+            objectives[session] = Remembered(text, trigger)
             if (objectives.size > capacity) {
                 val entries = objectives.entries.iterator()
                 entries.next()
@@ -48,8 +50,13 @@ internal class TelegramTaskContinuity(private val capacity: Int) {
         objectives.remove(session)
     }
 
-    private companion object {
-        val whitespace = Regex("""\s+""")
+    companion object {
+        fun isContinuation(text: String): Boolean = continuation.matches(normalized(text))
+
+        private fun normalized(text: String) = whitespace.replace(marks.replace(text.trim(), ""), " ")
+            .trimEnd { it.isWhitespace() || it in ".!؟?،," }
+
+        private val whitespace = Regex("""\s+""")
         val marks = Regex("""\p{M}+""")
         val continuation = Regex(
             """(?i)(?:(?:طب |طيب )?(?:كمل[ي]?|كملي|استكمل|تابع)(?: (?:بق[يى]|بقى|يا?لا|بسرع[هة]))?|(?:please )?(?:continue|resume|go on|carry on)(?: please)?)"""
