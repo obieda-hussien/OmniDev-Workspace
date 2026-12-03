@@ -5,7 +5,6 @@ import com.omnidev.workspace.domain.engine.*
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.teamcompletion.*
 import com.omnidev.workspace.domain.taskstate.TaskStatus
-import com.omnidev.workspace.domain.taskstate.TaskRunRecorder
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -135,7 +134,7 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             w.copy(stage = "TOOL_RETURNED", intervention = w.intervention || intervention,
                 operations = w.operations.map { op -> if (op.callId != ref.callId || op.tool != event.toolName || op.returned) op else op.copy(returned = true,
                     succeeded = !event.isError,
-                    notExecuted = op.notExecuted || (event.isError && event.classification in TaskRunRecorder.NEVER_RAN),
+                    notExecuted = op.notExecuted || (event.isError && TeamOperation.isBatchPreflightRejection(event.classification, ref.outcome)),
                     classification = event.classification.orEmpty().take(120),
                     evidence = ref, observation = TeamPrivacy.redact(event.output).take(600)) })
         }

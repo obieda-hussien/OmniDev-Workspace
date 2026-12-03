@@ -161,6 +161,27 @@ class TeamStateEngineTest {
         assertEquals(2, r.begin(attempt = 2).attempt)
     }
 
+    @Test fun `provider validation error remains blocked even in an older persisted snapshot`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "github_manager", mapOf("action" to "request"))
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a,
+            AgentEvent.ToolResult(call.name, "HTTP 422", true, 1, evidence, "INVALID_TOOL_ARGUMENTS"))
+        val saved = r.store.load("team")!!
+        val attempt = saved.attempts.single()
+        val operation = attempt.operations.single()
+        assertFalse(operation.notExecuted)
+        assertTrue(operation.blocksRetry)
+
+        r.backend.data["team"] = Json.encodeToString(saved.copy(attempts =
+            listOf(attempt.copy(operations = listOf(operation.copy(notExecuted = true))))))
+        r.recreate()
+        assertFalse(r.store.summaries(7).single().canResume)
+        assertEquals(listOf(call.id), r.store.summaries(7).single().workers.first().unresolvedCalls)
+    }
+
     @Test fun `read-only result cannot reconcile an earlier mutation`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         r.store.beforeTool("team", "owner", a, ToolCall("write", "write_file", emptyMap()))
