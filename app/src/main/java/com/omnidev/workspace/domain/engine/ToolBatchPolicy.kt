@@ -58,7 +58,7 @@ object ToolBatchPolicy {
 
             "google_forms", "google_youtube", "google_chat" -> return true
 
-            "google_drive" -> return call.arguments["action"] in setOf("list_accounts", "search_files", "read_text")
+            "google_drive" -> return call.arguments["action"] in setOf("list_accounts", "search_files", "read_text", "list_trash")
 
             "headless_browser" -> return call.arguments["action"]?.trim()?.lowercase() == "list_sessions"
 

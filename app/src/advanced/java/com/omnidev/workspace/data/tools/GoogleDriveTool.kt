@@ -20,19 +20,19 @@ internal object GoogleDriveTool {
     private const val READ_LIMIT = 64 * 1024
     private const val OUTPUT_LIMIT = 10_000
 
-    private val mutations = listOf("create_folder", "rename", "trash", "share")
-    private val targeted = listOf("rename", "trash", "share")
+    private val mutations = listOf("create_folder", "rename", "trash", "restore", "share")
+    private val targeted = listOf("rename", "trash", "restore", "share")
 
     fun definitions() = listOf(ToolDefinition(
         name = "google_drive",
         description = "Search and read Drive, or request owner review for one explicitly specified folder creation, " +
-            "rename, move to trash, or share with one named reader or writer. Separate grants in Linked accounts. " +
+            "rename, move to trash, restore a private file, or share with one named reader or writer. Separate grants in Linked accounts. " +
             "No permanent deletion, public sharing, or ownership transfer. Never retry an unverified change automatically.",
         parameters = listOf(
-            ToolParameter("action", "string", "list_accounts, search_files, read_text, create_folder, rename, trash or share.", required = true,
-                allowedValues = listOf("list_accounts", "search_files", "read_text") + mutations),
+            ToolParameter("action", "string", "list_accounts, search_files, read_text, list_trash, create_folder, rename, trash, restore or share.", required = true,
+                allowedValues = listOf("list_accounts", "search_files", "read_text", "list_trash") + mutations),
             ToolParameter("account", "string", "Exact enabled Google account email. Required except for list_accounts.", required = false,
-                requiredForActions = listOf("search_files", "read_text") + mutations),
+                requiredForActions = listOf("search_files", "read_text", "list_trash") + mutations),
             ToolParameter("filename", "string", "Filename text to search, not a Drive expression.", required = false,
                 requiredForActions = listOf("search_files")),
             ToolParameter("file_id", "string", "Exact Drive file ID from search_files; no URL or path.", required = false,
@@ -65,6 +65,9 @@ internal object GoogleDriveTool {
                     val q = DriveReadPolicy.query(args["filename"].orEmpty())
                         ?: return failure("Provide a filename to search, up to 256 characters.")
                     access.withReadAccess(email) { drive -> search(drive, q) }
+                }
+                "list_trash" -> access.withReadAccess(email) { drive ->
+                    search(drive, "trashed = true and 'me' in owners")
                 }
                 "read_text" -> {
                     val id = args["file_id"].orEmpty()
@@ -109,8 +112,14 @@ internal object GoogleDriveTool {
         val metaUrl = file.newBuilder().addQueryParameter("fields", DriveAutoTrash.FIELDS).build()
         suspend fun metadata(session: DriveAccess.DriveSession): JSONObject {
             val current = session.get(metaUrl, 16_384).objectValue()
-            check(current.optString("id") == id && !current.optBoolean("trashed") &&
+            check(current.optString("id") == id && current.opt("trashed") == (action == "restore") &&
                 current.optString("version").isNotBlank())
+            if (action == "restore") check(
+                current.opt("ownedByMe") == true && current.opt("shared") == false &&
+                    current.optString("driveId").isEmpty() &&
+                    current.optString("mimeType") !in setOf("", folder, "application/vnd.google-apps.shortcut") &&
+                    current.optJSONObject("capabilities")?.opt("canUntrash") == true
+            )
             if (action == "trash" || action == "share") {
                 check(current.optBoolean("ownedByMe") && current.optString("mimeType") != folder)
             }
@@ -125,6 +134,7 @@ internal object GoogleDriveTool {
             "create_folder" -> "Create folder [$title] in My Drive root."
             "rename" -> "Rename $target to [$title]."
             "trash" -> "Move $target to Drive trash (recoverable)."
+            "restore" -> "Restore $target from Drive trash."
             "share" -> "Share $target with $recipient ($role)."
             else -> return failure("Unsupported Drive change.")
         }
@@ -138,8 +148,8 @@ internal object GoogleDriveTool {
                 body.put("name", title)
                 file.newBuilder().addQueryParameter("fields", "id,name").build()
             }
-            "trash" -> {
-                body.put("trashed", true)
+            "trash", "restore" -> {
+                body.put("trashed", action == "trash")
                 file.newBuilder().addQueryParameter("fields", "id,trashed").build()
             }
             else -> {
@@ -169,7 +179,8 @@ internal object GoogleDriveTool {
                 "create_folder" -> DriveReadPolicy.acceptId(verifiedId) && result.optString("name") == title &&
                     result.optString("mimeType") == folder
                 "rename" -> verifiedId == id && result.optString("name") == title
-                "trash" -> verifiedId == id && result.optBoolean("trashed")
+                "trash" -> verifiedId == id && result.opt("trashed") == true
+                "restore" -> verifiedId == id && result.opt("trashed") == false
                 else -> verifiedId.isNotBlank() && result.optString("emailAddress").equals(recipient, true) &&
                     result.optString("role") == role && result.optString("type") == "user"
             }

@@ -12,7 +12,7 @@ import java.security.MessageDigest
 
 /** Shared source of truth for native review and authenticated tool admission. */
 internal object DriveAutoTrash {
-    const val FIELDS = "id,name,mimeType,trashed,version,ownedByMe,shared,driveId,capabilities(canTrash)"
+    const val FIELDS = "id,name,mimeType,trashed,version,ownedByMe,shared,driveId,capabilities(canTrash,canUntrash)"
     val operation = ScopedAutoApproval.Operation.DRIVE_TRASH_PRIVATE_FILE
     internal data class Preview(val target: ScopedAutoApproval.Target, val name: String)
 

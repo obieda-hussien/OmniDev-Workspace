@@ -6,6 +6,7 @@ final class DriveMutationPolicy {
     static String grant(String action) {
         if ("create_folder".equals(action) || "rename".equals(action)) return "write";
         if ("trash".equals(action)) return "trash";
+        if ("restore".equals(action)) return "restore";
         if ("share".equals(action)) return "share";
         return null;
     }

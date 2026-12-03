@@ -31,3 +31,7 @@ as working controls. No wildcard/autopilot approval, permanent deletion, public 
 sharing, unrestricted shell/root, credential access, or payments. Each new surface needs its own
 typed authorization, exact proof and tests. This first integration has focused JVM and API 30
 component compile evidence, not an Admin APK build or live Google/device acceptance.
+
+Drive also lists owned trash entries under the ordinary read grant, and can restore an individually
+selected private owned file only through its separate restore grant and a fresh manual confirmation.
+Restore is not an automatic rule and is not covered by enabling the trash permission.
