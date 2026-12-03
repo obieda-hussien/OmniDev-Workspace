@@ -1,8 +1,5 @@
 package com.omnidev.workspace.ui.settings
 
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -159,15 +155,7 @@ internal fun GmailAccessPanel() {
         TextButton(onClick = { showBuildDetails = !showBuildDetails }) {
             Text(if (showBuildDetails) "Hide OAuth build details" else "Show OAuth build details")
         }
-        if (showBuildDetails) {
-            val signatures = remember(context) { installedSignerSha1(context) }
-            SelectionContainer {
-                Column {
-                    Text("Android package: ${context.packageName}")
-                    Text("Signing SHA-1: ${signatures.joinToString(" / ").ifBlank { "Unavailable" }}")
-                }
-            }
-        }
+        if (showBuildDetails) GoogleBuildIdentity()
         for ((address, permissions) in accounts) {
             Text(address)
             Text(listOfNotNull("Read".takeIf { GmailAccess.READ in permissions },
@@ -210,16 +198,6 @@ internal fun GmailAccessPanel() {
         }
     }
 }
-
-/** Installed APK signers only. No key or Google account data is exposed. */
-@Suppress("DEPRECATION")
-private fun installedSignerSha1(context: Context): List<String> = runCatching {
-    val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-        else PackageManager.GET_SIGNATURES
-    val info = context.packageManager.getPackageInfo(context.packageName, flags)
-    val signers = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-    signers.orEmpty().map { GmailConsentOutcome.certificateSha1(it.toByteArray()) }.distinct()
-}.getOrDefault(emptyList())
 
 /** Validate restored non-token metadata before passing it to account verification. */
 internal fun restoreGmailConsentSelection(saved: List<String>): Pair<String, Set<String>>? {
