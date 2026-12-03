@@ -41,28 +41,32 @@ internal class GoogleEditorAccess(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     }
 
-    private fun prefix(service: GoogleEditorService, docsWrite: Boolean): String {
-        require(!docsWrite || service == GoogleEditorService.DOCS)
-        return if (docsWrite) "DOCS_APPEND:" else "${service.name}:"
+    private fun prefix(service: GoogleEditorService, write: Boolean): String {
+        if (!write) return "${service.name}:"
+        return when (service) {
+            GoogleEditorService.DOCS -> "DOCS_APPEND:"
+            GoogleEditorService.SHEETS -> "SHEETS_WRITE:"
+            GoogleEditorService.SLIDES -> error("Slides writes are not supported.")
+        }
     }
 
-    private fun key(service: GoogleEditorService, email: String, docsWrite: Boolean) =
-        prefix(service, docsWrite) + email
+    private fun key(service: GoogleEditorService, email: String, write: Boolean) =
+        prefix(service, write) + email
 
-    fun accounts(service: GoogleEditorService, docsWrite: Boolean = false): List<String> {
-        val prefix = prefix(service, docsWrite)
+    fun accounts(service: GoogleEditorService, write: Boolean = false): List<String> {
+        val prefix = prefix(service, write)
         return grants.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
             .filter(DriveReadPolicy::validEmail).sorted()
     }
 
-    fun disconnect(service: GoogleEditorService, email: String, docsWrite: Boolean = false): Boolean =
-        grants.edit().remove(key(service, email, docsWrite)).commit()
+    fun disconnect(service: GoogleEditorService, email: String, write: Boolean = false): Boolean =
+        grants.edit().remove(key(service, email, write)).commit()
 
     suspend fun authorize(
-        service: GoogleEditorService, email: String, docsWrite: Boolean = false
+        service: GoogleEditorService, email: String, write: Boolean = false
     ): AuthorizationResult {
-        require(DriveReadPolicy.validEmail(email) && (!docsWrite || service == GoogleEditorService.DOCS))
-        val serviceScope = if (docsWrite) DocsAppendPolicy.WRITE_SCOPE else service.scope
+        require(DriveReadPolicy.validEmail(email) && (!write || service != GoogleEditorService.SLIDES))
+        val serviceScope = if (write) DocsAppendPolicy.WRITE_SCOPE else service.scope
         return authorization.authorize(AuthorizationRequest.builder()
             .setAccount(Account(email, "com.google"))
             .setRequestedScopes(setOf(serviceScope, GoogleEditorPolicy.EMAIL_SCOPE).map(::Scope))
@@ -71,39 +75,42 @@ internal class GoogleEditorAccess(context: Context) {
     }
 
     suspend fun connect(
-        service: GoogleEditorService, email: String, result: AuthorizationResult, docsWrite: Boolean = false
+        service: GoogleEditorService, email: String, result: AuthorizationResult, write: Boolean = false
     ) = withContext(Dispatchers.IO) {
-        val grantKey = key(service, email, docsWrite)
-        verifiedToken(service, email, result, docsWrite)
+        val grantKey = key(service, email, write)
+        verifiedToken(service, email, result, write)
         check(grants.edit().putString(grantKey, UUID.randomUUID().toString()).commit())
     }
 
     suspend fun <T> withReadAccess(service: GoogleEditorService, email: String, access: suspend (EditorSession) -> T): T =
-        withGrant(service, email, docsWrite = false, access)
+        withGrant(service, email, write = false, access)
 
     suspend fun <T> withDocsAppendAccess(email: String, access: suspend (EditorSession) -> T): T =
-        withGrant(GoogleEditorService.DOCS, email, docsWrite = true, access)
+        withGrant(GoogleEditorService.DOCS, email, write = true, access)
+
+    suspend fun <T> withSheetsWriteAccess(email: String, access: suspend (EditorSession) -> T): T =
+        withGrant(GoogleEditorService.SHEETS, email, write = true, access)
 
     private suspend fun <T> withGrant(
-        service: GoogleEditorService, email: String, docsWrite: Boolean, access: suspend (EditorSession) -> T
+        service: GoogleEditorService, email: String, write: Boolean, access: suspend (EditorSession) -> T
     ): T = withContext(Dispatchers.IO) {
-        val key = key(service, email, docsWrite)
+        val key = key(service, email, write)
         val version = grants.getString(key, null) ?: throw EditorPermissionRequired()
         val valid: () -> Unit = {
             if (grants.getString(key, null) != version) throw EditorPermissionRequired()
         }
-        val result = authorize(service, email, docsWrite)
+        val result = authorize(service, email, write)
         valid()
-        val token = verifiedToken(service, email, result, docsWrite)
+        val token = verifiedToken(service, email, result, write)
         valid()
-        access(EditorSession(service, token, valid, docsWrite)).also { if (!docsWrite) valid() }
+        access(EditorSession(service, token, valid, write)).also { if (!write) valid() }
     }
 
     private suspend fun verifiedToken(
-        service: GoogleEditorService, email: String, result: AuthorizationResult, docsWrite: Boolean
+        service: GoogleEditorService, email: String, result: AuthorizationResult, write: Boolean
     ): String {
         val token = result.accessToken
-        val accepted = if (docsWrite) DocsAppendPolicy.acceptScopes(result.grantedScopes)
+        val accepted = if (write) DocsAppendPolicy.acceptScopes(result.grantedScopes)
             else GoogleEditorPolicy.acceptScopes(service, result.grantedScopes)
         if (result.hasResolution() || token.isNullOrBlank() || !accepted) {
             throw EditorPermissionRequired()
@@ -119,20 +126,34 @@ internal class GoogleEditorAccess(context: Context) {
         private val service: GoogleEditorService,
         private val token: String,
         private val valid: () -> Unit,
-        private val docsWrite: Boolean
+        private val write: Boolean
     ) {
         suspend fun appendDocs(document: DocsAppendPolicy.Target, request: JSONObject): JSONObject {
-            check(docsWrite && service == GoogleEditorService.DOCS && GoogleEditorPolicy.resourceId(document.id))
+            check(write && service == GoogleEditorService.DOCS && GoogleEditorPolicy.resourceId(document.id))
             val url = HttpUrl.Builder().scheme("https").host(service.host)
                 .addPathSegments(service.path).addPathSegment("${document.id}:batchUpdate").build()
             return fetch(url, token, 16_384, request, valid).objectValue()
         }
 
         suspend fun createDocs(request: JSONObject): JSONObject {
-            check(docsWrite && service == GoogleEditorService.DOCS)
+            check(write && service == GoogleEditorService.DOCS)
             val url = HttpUrl.Builder().scheme("https").host(service.host).addPathSegments(service.path)
                 .addQueryParameter("fields", "documentId,title").build()
             return fetch(url, token, 16_384, request, valid).objectValue()
+        }
+
+        suspend fun createSheets(request: JSONObject): JSONObject {
+            check(write && service == GoogleEditorService.SHEETS)
+            val url = HttpUrl.Builder().scheme("https").host(service.host).addPathSegments(service.path)
+                .addQueryParameter("fields", "spreadsheetId,properties(title),sheets(properties(title))").build()
+            return fetch(url, token, 16_384, request, valid).objectValue()
+        }
+
+        suspend fun updateSheets(target: SheetsWritePolicy.Target, request: JSONObject): JSONObject {
+            check(write && service == GoogleEditorService.SHEETS && GoogleEditorPolicy.resourceId(target.bookId))
+            val url = HttpUrl.Builder().scheme("https").host(service.host).addPathSegments(service.path)
+                .addPathSegment(target.bookId).addPathSegment("values:batchUpdateByDataFilter").build()
+            return fetch(url, token, 24_576, request, valid).objectValue()
         }
 
         suspend fun get(url: HttpUrl): JSONObject {
@@ -167,7 +188,7 @@ internal class GoogleEditorAccess(context: Context) {
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
                 request.tag(SingleMutationAttempt::class.java)?.let { attempt ->
-                    if (!attempt.sent.compareAndSet(false, true)) throw IOException("No automatic Docs write retry.")
+                    if (!attempt.sent.compareAndSet(false, true)) throw IOException("No automatic Google editor write retry.")
                     attempt.validate()
                 }
                 chain.proceed(request)

@@ -94,6 +94,9 @@ fun IntegrationsLinkedAccountsScreen(
                 "google_tasks" -> TasksAccessPanel()
                 "google_contacts" -> ContactsAccessPanel()
                 "google_editors" -> GoogleEditorAccessPanel()
+                "google_forms_write" -> FormsDraftAccessPanel()
+                "google_slides_write" -> SlidesCreateAccessPanel()
+                "google_chat_send" -> GoogleChatSendPanel()
                 else -> GoogleInfoPolicy.Service.entries.firstOrNull { it.tool == tool }
                     ?.let { GoogleInfoAccessPanel(it) }
             }

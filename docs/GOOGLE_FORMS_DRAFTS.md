@@ -1,0 +1,5 @@
+# Google Forms drafts
+
+Create is a separate linked-account permission from reading forms. It asks Google for the per-file Drive scope and a verified Google identity, but the tool only has a fixed draft-create endpoint and its matching status readback. It never handles responses, edits, publish settings, sharing, or deletion. Turn off draft creation in Omni to remove the local grant; broader Google consent can separately be managed through the Google Account.
+
+The form title and account shown at approval are the exact ones used. Omni always specifies `unpublished=true` in the [Forms create method](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/create) rather than relying on provider defaults. It reports success only if the form ID and exact title match and Google explicitly confirms the form is both unpublished and not accepting responses. If necessary, it performs one readback of the same ID; it never runs a second create request. Missing/ambiguous state means check the Forms account before retrying, as the draft may already exist.

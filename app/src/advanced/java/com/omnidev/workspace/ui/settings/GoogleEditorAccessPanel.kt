@@ -34,13 +34,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private data class EditorAccessChoice(val service: GoogleEditorService, val docsWrite: Boolean = false) {
-    val key: String get() = if (docsWrite) "DOCS_APPEND" else service.name
-    val label: String get() = if (docsWrite) "Google Docs create and append access" else "${service.label} read access"
+private data class EditorAccessChoice(val service: GoogleEditorService, val write: Boolean = false) {
+    val key: String get() = when {
+        !write -> service.name
+        service == GoogleEditorService.DOCS -> "DOCS_APPEND"
+        else -> "SHEETS_WRITE"
+    }
+    val label: String get() = when {
+        !write -> "${service.label} read access"
+        service == GoogleEditorService.DOCS -> "Google Docs create and append access"
+        else -> "Google Sheets create and cell write access"
+    }
 }
 
 private val editorAccessChoices = GoogleEditorService.entries.map { EditorAccessChoice(it) } +
-    EditorAccessChoice(GoogleEditorService.DOCS, docsWrite = true)
+    listOf(EditorAccessChoice(GoogleEditorService.DOCS, write = true),
+        EditorAccessChoice(GoogleEditorService.SHEETS, write = true))
 
 @Composable
 internal fun GoogleEditorAccessPanel() {
@@ -55,7 +64,7 @@ internal fun GoogleEditorAccessPanel() {
     val busy = working || pending != null
 
     suspend fun refresh() {
-        accounts = withContext(Dispatchers.IO) { editorAccessChoices.associateWith { access.accounts(it.service, it.docsWrite) } }
+        accounts = withContext(Dispatchers.IO) { editorAccessChoices.associateWith { access.accounts(it.service, it.write) } }
     }
 
     LaunchedEffect(access) {
@@ -82,7 +91,7 @@ internal fun GoogleEditorAccessPanel() {
         scope.launch {
             try {
                 val result = access.authorization.getAuthorizationResultFromIntent(requireNotNull(response.data))
-                access.connect(accessChoice.service, account, result, accessChoice.docsWrite)
+                access.connect(accessChoice.service, account, result, accessChoice.write)
                 refresh()
                 status = "${accessChoice.label} enabled."
             } catch (cancelled: CancellationException) {
@@ -102,6 +111,7 @@ internal fun GoogleEditorAccessPanel() {
         Text("Google grants account-wide read-only scope for each chosen service. Omni reads only an exact resource you ask for. " +
             "Requested read text may go to your selected AI provider.")
         Text("Docs writes are off by default, independent of reading. Create a blank document or append text to a file Google has authorized for Omni. An ID alone does not grant file access. Every write needs its own approval.")
+        Text("Sheets writes are a separate permission. Create a blank spreadsheet or update an exact range in a spreadsheet Google has authorized for Omni. Sheets stores new values as raw data, not formulas.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         val normalized = email.trim().lowercase(Locale.ROOT)
@@ -111,13 +121,13 @@ internal fun GoogleEditorAccessPanel() {
                 working = true
                 scope.launch {
                     try {
-                        val result = access.authorize(accessChoice.service, normalized, accessChoice.docsWrite)
+                        val result = access.authorize(accessChoice.service, normalized, accessChoice.write)
                         val resolution = result.pendingIntent
                         if (result.hasResolution() && resolution != null) {
                             pending = arrayListOf(accessChoice.key, normalized)
                             consent.launch(IntentSenderRequest.Builder(resolution).build())
                         } else {
-                            access.connect(accessChoice.service, normalized, result, accessChoice.docsWrite)
+                            access.connect(accessChoice.service, normalized, result, accessChoice.write)
                             refresh()
                             status = "${accessChoice.label} enabled."
                         }
@@ -137,7 +147,7 @@ internal fun GoogleEditorAccessPanel() {
                     working = true
                     scope.launch {
                         try {
-                            check(withContext(Dispatchers.IO) { access.disconnect(accessChoice.service, account, accessChoice.docsWrite) })
+                            check(withContext(Dispatchers.IO) { access.disconnect(accessChoice.service, account, accessChoice.write) })
                             refresh()
                             status = "${accessChoice.label} disabled in Omni. Other Google permissions were not changed."
                         } catch (cancelled: CancellationException) {
