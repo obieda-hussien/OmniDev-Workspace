@@ -132,9 +132,14 @@ class TeamStateEngine internal constructor(private val backend: TeamStateBackend
             val intervention = event.classification in setOf("USER_ACTION_REQUIRED", "CONFIRMATION_REQUIRED", "PERMISSION_DENIED",
                 "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED", "TIER_DENIED", "USER_DENIED", "USER_ACTION_DENIED")
             w.copy(stage = "TOOL_RETURNED", intervention = w.intervention || intervention,
-                operations = w.operations.map { op -> if (op.callId != ref.callId) op else op.copy(returned = true,
-                    succeeded = !event.isError, classification = event.classification.orEmpty().take(120),
-                    evidence = ref, observation = TeamPrivacy.redact(event.output).take(600)) })
+                operations = w.operations.map { op ->
+                    if (op.callId != ref.callId || op.tool != ref.tool || ref.tool != event.toolName || op.returned) op
+                    else op.copy(returned = true, succeeded = !event.isError,
+                        notExecuted = op.notExecuted || (event.isError && event.knownNotDispatched &&
+                            ref.outcome in setOf(RunEvidenceLedger.Outcome.ERROR, RunEvidenceLedger.Outcome.SKIPPED)),
+                        classification = event.classification.orEmpty().take(120), evidence = ref,
+                        observation = TeamPrivacy.redact(event.output).take(600))
+                })
         }
     }
     internal suspend fun finishWorker(id: String, owner: String, a: WorkerAssignment, observer: WorkerCompletionObserver,
