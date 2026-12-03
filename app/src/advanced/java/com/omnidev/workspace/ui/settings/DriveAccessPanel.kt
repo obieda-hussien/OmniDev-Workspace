@@ -131,6 +131,7 @@ internal fun DriveAccessPanel() {
                 }
             }) { Text("Turn off: ${grant.label}") }
         }
+        if (grant == DriveGrant.TRASH && normalized in accounts) DriveAutoTrashPanel(normalized)
         if (status.isNotBlank()) Text(status)
     }
 }

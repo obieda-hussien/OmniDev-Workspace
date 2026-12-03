@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.tools
 
 import android.content.Context
+import com.omnidev.workspace.core.policy.AndroidScopedAutoApprovalSession
 import com.omnidev.workspace.core.policy.ConfirmationGate
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.data.auth.DriveGrant
@@ -105,7 +106,7 @@ internal object GoogleDriveTool {
         val expectedGrant = access.mutationGrantVersion(account)
         val folder = "application/vnd.google-apps.folder"
         val file = if (action in targeted) files.newBuilder().addPathSegment(id).build() else files
-        val metaUrl = file.newBuilder().addQueryParameter("fields", "id,name,mimeType,trashed,version,ownedByMe").build()
+        val metaUrl = file.newBuilder().addQueryParameter("fields", DriveAutoTrash.FIELDS).build()
         suspend fun metadata(session: DriveAccess.DriveSession): JSONObject {
             val current = session.get(metaUrl, 16_384).objectValue()
             check(current.optString("id") == id && !current.optBoolean("trashed") &&
@@ -126,9 +127,6 @@ internal object GoogleDriveTool {
             "trash" -> "Move $target to Drive trash (recoverable)."
             "share" -> "Share $target with $recipient ($role)."
             else -> return failure("Unsupported Drive change.")
-        }
-        if (gate?.request(ConfirmationKind.CONNECTED_APP_ACTION, "Google Drive account: $account\n$preview", null) != true) {
-            return failure("Drive change was not approved. Nothing was changed.", "USER_ACTION_REQUIRED")
         }
         val body = JSONObject()
         val url = when (action) {
@@ -151,11 +149,18 @@ internal object GoogleDriveTool {
                     .addQueryParameter("fields", "id,emailAddress,role,type").build()
             }
         }
-        return access.withMutationAccess(account, expectedGrant) { session ->
+        suspend fun submit(useScopedRule: Boolean): ToolExecutionResult? = access.withMutationAccess(account, expectedGrant) { session ->
             if (before != null) {
                 val after = metadata(session)
                 if (before.optString("version") != after.optString("version")) {
                     return@withMutationAccess failure("The Drive file changed during approval. Nothing was changed.", "USER_ACTION_REQUIRED")
+                }
+                if (useScopedRule) {
+                    val target = DriveAutoTrash.boundTarget(account, id, expectedGrant, after)
+                        ?: return@withMutationAccess null
+                    if (!AndroidScopedAutoApprovalSession.rules.consume(target, true, true, true)) {
+                        return@withMutationAccess null
+                    }
                 }
             }
             val result = session.mutate(url, action, body).objectValue()
@@ -171,6 +176,15 @@ internal object GoogleDriveTool {
             if (!verified) failure("Google did not confirm the exact requested change. Check Drive before retrying.")
             else ToolExecutionResult("Google Drive confirmed $action. File ID: ${if (action == "create_folder") verifiedId else id}.")
         }
+        if (action == "trash" && before != null && gate != null &&
+            AndroidScopedAutoApprovalSession.rules.isEnabled(DriveAutoTrash.operation) &&
+            DriveAutoTrash.boundTarget(account, id, expectedGrant, before) != null) {
+            submit(useScopedRule = true)?.let { return it }
+        }
+        if (gate?.request(ConfirmationKind.CONNECTED_APP_ACTION, "Google Drive account: $account\n$preview", null) != true) {
+            return failure("Drive change was not approved. Nothing was changed.", "USER_ACTION_REQUIRED")
+        }
+        return checkNotNull(submit(useScopedRule = false))
     }
 
     private suspend fun search(drive: DriveAccess.DriveSession, query: String): ToolExecutionResult {
