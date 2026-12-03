@@ -1076,7 +1076,13 @@ class ChatViewModel(
             _uiState.update { it.copy(errorMessage = error.message) }; return
         }
         val mode = OmniMode.constrain(state.activeMode)
-        val matchingRoutine = if (!focus.active && mode != OmniMode.CHAT && attachments.isEmpty())
+        val inventoryRequest = if (!focus.active && attachments.isEmpty() && assistantWorkspace == null &&
+            (replacing?.user?.replyToMessageId ?: state.replyingTo?.messageId) == null && compositeToolManager != null) {
+            val priorUser = (replacing?.prefix ?: state.messages).filter { it.role == MessageRole.USER }
+                .takeLast(5).map { it.userInput ?: it.content }
+            com.omnidev.workspace.domain.engine.GoogleToolInventory.request(input, priorUser)
+        } else null
+        val matchingRoutine = if (inventoryRequest == null && !focus.active && mode != OmniMode.CHAT && attachments.isEmpty())
             compositeToolManager?.learnedRoutineTool?.let {
                 com.omnidev.workspace.data.routines.RoutineMatcher.match(input, it.hub.store.list())
             } else null
@@ -1085,7 +1091,7 @@ class ChatViewModel(
             scopePath == null && !state.isGodModeEnabled) {
             _uiState.update { it.copy(errorMessage = "These tools need Agent mode. Set a Target Context before sending.") }; return
         }
-        if (mode != OmniMode.CHAT && mode != OmniMode.AUTO && scopePath == null && !state.isGodModeEnabled && matchingRoutine == null && !isLearnedTaskRequest(input)) {
+        if (mode != OmniMode.CHAT && mode != OmniMode.AUTO && scopePath == null && !state.isGodModeEnabled && matchingRoutine == null && inventoryRequest == null && !isLearnedTaskRequest(input)) {
             _uiState.update { it.copy(errorMessage = "Please set a Target Context before sending messages.") }
             return
         }
@@ -1187,6 +1193,15 @@ class ChatViewModel(
                     }
                 }
                 sessionReady.complete(sessionId)
+                if (inventoryRequest != null) {
+                    val settings = _uiState.value.chatSettings
+                    val permitted = if (settings.toolAccessMode.name == "DISABLED") emptyList()
+                    else compositeToolManager?.getToolDefinitions().orEmpty().map { it.name }
+                        .filterNot { it in settings.disabledToolNames() }
+                    val answer = com.omnidev.workspace.domain.engine.GoogleToolInventory.reply(inventoryRequest, permitted)
+                    handleAgentEvent(AgentEvent.FinalAnswer(answer, 0, 0, emptyList()), sessionId, runId)
+                    return@launch
+                }
                 val imageAttachments = resolveImageAttachments(attachments)
                 val executionInput = input + assistantAttachmentContext(attachments)
                 val scope = scopePath ?: if (_uiState.value.isGodModeEnabled) "/" else ""
