@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -27,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omnidev.workspace.ui.companion.*
 import com.omnidev.workspace.ui.motion.LocalOmniMotion
 import com.omnidev.workspace.ui.motion.MotionPolicy
+import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -282,20 +284,29 @@ class ChatCompanionTest {
         assertTrue(secondLine.y > firstLine.y + 10f)
     }
 
-    @OptIn(ExperimentalTestApi::class)
+    @OptIn(ExperimentalTestApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun sharedEditorPreservesBilingualSelectionAndAcceptsExternalDraftReplacement() {
         val draft = mutableStateOf("")
-        compose.setContent { MaterialTheme { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            ChatCompanionHost("typing", false, modifier = Modifier.width(340.dp).height(520.dp)) {
-                Column(Modifier.fillMaxSize()) {
-                    Spacer(Modifier.weight(1f))
-                    ChatComposerSurface(draft.value, { draft.value = it }, {}, {}, false, {}, true)
+        compose.setContent {
+            // The test drives text semantics directly. An emulator keyboard can otherwise
+            // send a composing update between setting the selection and inserting text.
+            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
+                MaterialTheme {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        ChatCompanionHost("typing", false, modifier = Modifier.width(340.dp).height(520.dp)) {
+                            Column(Modifier.fillMaxSize()) {
+                                Spacer(Modifier.weight(1f))
+                                ChatComposerSurface(draft.value, { draft.value = it }, {}, {}, false, {}, true)
+                            }
+                        }
+                    }
                 }
             }
-        } } }
+        }
         val editor = compose.onNode(hasSetTextAction())
         editor.performTextInput("Omni عربي")
-        editor.performTextInputSelection(TextRange(0))
+        editor.performTextInputSelection(TextRange.Zero)
+        editor.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange.Zero))
         editor.performTextInput("Hi ")
         compose.runOnIdle { assertEquals("Hi Omni عربي", draft.value) }
         editor.performTextInput("\n" + "سطر English\n".repeat(8))
