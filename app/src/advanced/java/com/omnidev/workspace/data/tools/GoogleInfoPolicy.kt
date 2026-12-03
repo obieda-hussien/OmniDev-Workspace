@@ -10,7 +10,7 @@ internal object GoogleInfoPolicy {
     const val EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
     enum class Service(val tool: String, val label: String, val scope: String, val description: String) {
         FORMS("google_forms", "Google Forms", "https://www.googleapis.com/auth/forms.body.readonly",
-            "Read a specific form's title and questions by form ID. Does not read submissions."),
+            "Read a specific form's title and bounded item titles and IDs by form ID. Does not read submissions."),
         YOUTUBE("google_youtube", "YouTube", "https://www.googleapis.com/auth/youtube.readonly",
             "Read the authorized account's own YouTube channel names and IDs. Does not upload or publish."),
         CHAT("google_chat", "Google Chat", "https://www.googleapis.com/auth/chat.spaces.readonly",
@@ -25,7 +25,7 @@ internal object GoogleInfoPolicy {
             Service.FORMS.tool -> {
                 val id = args["form_id"]?.takeIf { args.size == 1 && Regex("[A-Za-z0-9_-]{1,128}").matches(it) } ?: return null
                 "https://forms.googleapis.com/v1/forms".toHttpUrl().newBuilder()
-                    .addPathSegment(id).addQueryParameter("fields", "info(title),items(title)").build()
+                    .addPathSegment(id).addQueryParameter("fields", "info(title),items(itemId,title)").build()
             }
             Service.YOUTUBE.tool -> if (args.isEmpty())
                 "https://www.googleapis.com/youtube/v3/channels".toHttpUrl().newBuilder()
@@ -51,7 +51,10 @@ internal object GoogleInfoPolicy {
                     .put("id", clean(item.optString("id")))
                 Service.CHAT.tool -> JSONObject().put("name", clean(item.optString("displayName")))
                     .put("type", clean(item.optString("spaceType")))
-                else -> JSONObject().put("title", clean(item.optString("title")))
+                else -> JSONObject().put("title", clean(item.optString("title"))).apply {
+                    val id = item.opt("itemId") as? String
+                    if (id != null && FormsQuestionPolicy.validId(id)) put("item_id", id)
+                }
             }
             result.put(safe)
         }

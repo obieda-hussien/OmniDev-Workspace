@@ -40,6 +40,9 @@ internal fun FormsDraftAccessPanel() {
     val access = remember(context) { FormsDraftAccess(context) }
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf(runCatching { access.accounts() }.getOrDefault(emptyList())) }
+    var deletionAccounts by remember {
+        mutableStateOf(runCatching { accounts.filter(access::deletionEnabled).toSet() }.getOrDefault(emptySet()))
+    }
     var email by rememberSaveable { mutableStateOf("") }
     // Only the selected account for result matching survives recreation.
     var pendingEmail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -51,6 +54,7 @@ internal fun FormsDraftAccessPanel() {
     suspend fun finish(account: String, result: AuthorizationResult) {
         withContext(Dispatchers.IO) { access.connect(account, result) }
         accounts = withContext(Dispatchers.IO) { access.accounts() }
+        deletionAccounts = withContext(Dispatchers.IO) { accounts.filter(access::deletionEnabled).toSet() }
         status = "Forms draft creation is on for the selected account."
     }
 
@@ -88,7 +92,7 @@ internal fun FormsDraftAccessPanel() {
     ) {
         Text("Create Forms drafts")
         Text(if (accounts.isEmpty()) "Draft creation is off." else "Draft creation is on for the accounts shown below.")
-        Text("Create blank unpublished drafts only, with separate approval for every title. No publication, sharing, deletion, or responses.")
+        Text("Create unpublished drafts. Deleting standalone text questions has its own switch and always requires an exact approval. No publication, sharing, or responses.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         Button(enabled = !busy && selected != null, onClick = {
@@ -116,12 +120,32 @@ internal fun FormsDraftAccessPanel() {
         }) { Text("Authorize draft creation") }
         for (account in accounts) {
             Text(account)
+            val deletionEnabled = account in deletionAccounts
+            TextButton(enabled = !busy, onClick = {
+                working = true
+                scope.launch {
+                    try {
+                        val changed = withContext(Dispatchers.IO) { access.setDeletionEnabled(account, !deletionEnabled) }
+                        deletionAccounts = withContext(Dispatchers.IO) { accounts.filter(access::deletionEnabled).toSet() }
+                        status = if (!changed) "Question deletion setting did not change." else if (deletionEnabled) {
+                            "Question deletion is off for this account."
+                        } else "Question deletion is on. Every deletion still requires your approval."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        status = "Question deletion setting did not change."
+                    } finally {
+                        working = false
+                    }
+                }
+            }) { Text(if (deletionEnabled) "Turn off question deletion" else "Allow question deletion") }
             TextButton(enabled = !busy, onClick = {
                 working = true
                 scope.launch {
                     try {
                         val removed = withContext(Dispatchers.IO) { access.disconnect(account) }
                         accounts = withContext(Dispatchers.IO) { access.accounts() }
+                        deletionAccounts = withContext(Dispatchers.IO) { accounts.filter(access::deletionEnabled).toSet() }
                         status = if (removed) "Access is off in Omni for this account." else "Could not turn off access."
                     } finally {
                         working = false
