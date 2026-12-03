@@ -188,6 +188,7 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
                 .padding(innerPadding)
         ) {
             NotificationAutopilotEntry()
+            YouTubeWatchEntry()
             // ── Filter tabs ───────────────────────────────────────────
             Row(
                 modifier = Modifier
