@@ -1,5 +1,6 @@
 package com.omnidev.workspace.data.vault
 
+import android.os.SystemClock
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -91,7 +92,7 @@ internal object VaultAccessPolicy {
      */
     fun issueAfterUserConfirmation(
         scope: Scope,
-        issuedAtMillis: Long,
+        issuedAtMillis: Long = SystemClock.elapsedRealtime(),
         validForMillis: Long = 60_000L
     ): Grant {
         require(scope.referenceId.matches(REFERENCE_ID))
