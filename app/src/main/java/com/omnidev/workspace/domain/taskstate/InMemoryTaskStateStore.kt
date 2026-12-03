@@ -46,6 +46,19 @@ class MemoryTaskStateBackend : TaskStateBackend {
         override suspend fun saveCycle(c: CycleRecord) { write(); val i = s.cycles.indexOfFirst { it.cycleId == c.cycleId }; if (i >= 0) s.cycles[i] = c else s.cycles += c }
         override suspend fun cycleCount(taskId: String) = s.cycles.count { it.taskId == taskId }
         override suspend fun invocation(id: String) = s.invocations[id]
+        override suspend fun priorSideEffect(invocation: InvocationRecord, crossTask: Boolean): InvocationStatus? =
+            s.invocations.values.asSequence()
+                .filter { it.invocationId != invocation.invocationId && it.effect == Effect.SIDE_EFFECT &&
+                    it.toolName == invocation.toolName }
+                .mapNotNull { prior ->
+                    val unresolved = prior.status in setOf(InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN)
+                    val matches = if (prior.taskId == invocation.taskId) {
+                        prior.idempotencyKey == invocation.idempotencyKey &&
+                            (unresolved || (prior.status == InvocationStatus.SUCCEEDED && !prior.isError))
+                    } else crossTask && unresolved && prior.inputHash == invocation.inputHash
+                    prior.status.takeIf { matches }
+                }
+                .minByOrNull { if (it == InvocationStatus.SUCCEEDED) 0 else 1 }
         override suspend fun invocations(taskId: String) = s.invocations.values.filter { it.taskId == taskId }.sortedBy { it.seq }
         override suspend fun invocationsPage(taskId: String, limit: Int, offset: Int) = invocations(taskId).drop(offset).take(limit)
         override suspend fun invocationStatuses(taskId: String) = invocations(taskId).associate { it.invocationId to it.status }

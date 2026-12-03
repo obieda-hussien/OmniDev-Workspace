@@ -51,6 +51,9 @@ private class RoomAccess(private val dao: TaskStateDao) : TaskStateAccess {
     override suspend fun cycleCount(taskId: String) = dao.cycleCount(taskId)
 
     override suspend fun invocation(id: String) = dao.invocation(id)?.toRecord()
+    override suspend fun priorSideEffect(invocation: InvocationRecord, crossTask: Boolean) =
+        dao.priorSideEffect(invocation.invocationId, invocation.toolName, invocation.taskId,
+            invocation.idempotencyKey, invocation.inputHash, crossTask)?.let(::invocationStatus)
     override suspend fun invocations(taskId: String) = dao.invocations(taskId).map { it.toRecord() }
     override suspend fun invocationsPage(taskId: String, limit: Int, offset: Int) = dao.invocationsPage(taskId, limit, offset).map { it.toRecord() }
     override suspend fun invocationStatuses(taskId: String) = dao.invocationStatuses(taskId).associate { it.invocationId to invocationStatus(it.status) }

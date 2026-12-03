@@ -183,6 +183,16 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         if (hasEvent(i.taskId, eventKey)) return@atomic TransitionResult.Duplicate
         val r = TaskStateRules.invocationTransition(i.status, to)
         if (r != TransitionResult.Applied) return@atomic r
+        if (to == InvocationStatus.RUNNING && i.effect == Effect.SIDE_EFFECT) {
+            // An unresolved write to an explicit target can be a replay from another task.
+            // A completed write in another task is historical and does not block fresh intent.
+            when (priorSideEffect(i, CrossTaskSideEffectScope.permits(i.toolName, i.inputSanitized))) {
+                InvocationStatus.SUCCEEDED -> return@atomic TransitionResult.Rejected("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED")
+                InvocationStatus.RUNNING, InvocationStatus.INTERRUPTED, InvocationStatus.UNKNOWN ->
+                    return@atomic TransitionResult.Rejected("PRIOR_MUTATION_OUTCOME_UNKNOWN")
+                else -> Unit
+            }
+        }
         updateInvocation(i.copy(status = to,
             startedAt = patch.startedAt ?: i.startedAt, completedAt = patch.completedAt ?: i.completedAt,
             resultSummary = patch.resultSummary ?: i.resultSummary, resultHash = patch.resultHash ?: i.resultHash,
