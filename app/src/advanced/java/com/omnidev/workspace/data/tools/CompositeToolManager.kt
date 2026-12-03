@@ -703,7 +703,7 @@ class CompositeToolManager(
             }
             "google_drive" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)
-                GoogleDriveTool.execute(ctx, arguments)
+                GoogleDriveTool.execute(ctx, arguments, confirmationGate)
             }
             "gmail" -> {
                 val ctx = context ?: return ToolExecutionResult("Context required.", isError = true)

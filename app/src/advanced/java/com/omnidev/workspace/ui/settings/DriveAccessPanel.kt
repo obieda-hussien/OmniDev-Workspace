@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.omnidev.workspace.data.auth.DriveAccess
+import com.omnidev.workspace.data.auth.DriveGrant
 import com.omnidev.workspace.data.auth.DriveReadPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,13 +37,15 @@ import java.util.Locale
 @Composable
 internal fun DriveAccessPanel() {
     val context = LocalContext.current
-    val access = remember(context) { DriveAccess(context) }
+    var grantName by rememberSaveable { mutableStateOf(DriveGrant.READ.name) }
+    val grant = DriveGrant.valueOf(grantName)
+    val access = remember(context, grant) { DriveAccess(context, grant) }
     val scope = rememberCoroutineScope()
     var email by rememberSaveable { mutableStateOf("") }
     var pendingEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    var accounts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var accounts by remember(grant) { mutableStateOf<List<String>>(emptyList()) }
     val busy = working || pendingEmail != null
 
     suspend fun refresh() {
@@ -67,9 +70,9 @@ internal fun DriveAccessPanel() {
                 val result = access.authorization.getAuthorizationResultFromIntent(requireNotNull(response.data))
                 access.connect(account, result)
                 refresh()
-                status = "Google Drive search and read enabled."
+                status = "Google Drive: ${grant.label} enabled in Omni."
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { status = "Google did not verify the selected account and read-only Drive consent." }
+            catch (_: Exception) { status = "Google did not verify the selected account and Drive consent." }
             finally { working = false }
         }
     }
@@ -77,9 +80,17 @@ internal fun DriveAccessPanel() {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Google Drive")
-        Text("Off until enabled for an Android Google account. Google grants read access to that account's Drive files. " +
-            "Omni can search filenames and read supported text when asked, but cannot upload, change, share, or delete files.")
-        Text("When you ask Omni to read a file, its text may go to the selected AI provider. Gmail permissions are separate.")
+        DriveGrant.entries.forEach { option ->
+            TextButton(enabled = !busy && grant != option, onClick = {
+                status = ""
+                grantName = option.name
+            }) { Text(if (grant == option) "Selected: ${option.label}" else option.label) }
+        }
+        Text(if (grant == DriveGrant.READ)
+            "Read-only. On request, supported file text may go to your selected AI provider."
+        else "Only files Google authorizes for Omni. This switch does not approve actions. Review each exact change before it runs.")
+        if (grant == DriveGrant.TRASH) Text("Moves files to trash. Permanent deletion is not supported.")
+        if (grant == DriveGrant.SHARE) Text("Only named recipients. No public links or ownership transfer.")
         OutlinedTextField(email, { email = it.take(254) }, label = { Text("Google account email") },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         val normalized = email.trim().lowercase(Locale.ROOT)
@@ -95,7 +106,7 @@ internal fun DriveAccessPanel() {
                     } else {
                         access.connect(normalized, result)
                         refresh()
-                        status = "Google Drive search and read enabled."
+                        status = "Google Drive: ${grant.label} enabled in Omni."
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) {
@@ -103,7 +114,7 @@ internal fun DriveAccessPanel() {
                     status = "Could not authorize Google Drive. Confirm the account is added to Android and try again."
                 } finally { working = false }
             }
-        }) { Text("Enable Drive search and read") }
+        }) { Text("Enable: ${grant.label}") }
 
         accounts.forEach { account ->
             Text(account)
@@ -113,12 +124,12 @@ internal fun DriveAccessPanel() {
                     try {
                         check(withContext(Dispatchers.IO) { access.disconnect(account) })
                         refresh()
-                        status = "Drive access disabled in Omni. Gmail was not changed."
+                        status = "This Drive permission is off in Omni. Other permissions were not changed."
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { status = "Could not disable Drive access. Try again." }
                     finally { working = false }
                 }
-            }) { Text("Disable Drive access for this account") }
+            }) { Text("Turn off: ${grant.label}") }
         }
         if (status.isNotBlank()) Text(status)
     }
