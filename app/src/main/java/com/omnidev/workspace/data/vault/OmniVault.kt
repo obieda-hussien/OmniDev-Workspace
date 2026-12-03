@@ -1,6 +1,12 @@
 package com.omnidev.workspace.data.vault
 
+import android.app.Activity
 import android.content.Context
+import android.hardware.biometrics.BiometricPrompt
+import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import android.os.CancellationSignal
+import androidx.annotation.RequiresApi
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -20,6 +26,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import java.security.SecureRandom
 
 /**
  * P11 device-only credential vault. No agent tool exposes secret reads or exports.
@@ -37,6 +45,132 @@ class OmniVault private constructor(context: Context, private val finance: Boole
 
     private val folder = File(context.applicationContext.noBackupFilesDir,
         if (finance) "omni-finance-vault-v1" else "omni-vault-v1")
+
+    private var financeSession: ByteArray? = null
+    private var financeDeadline = 0L
+
+    @Synchronized
+    internal fun lockFinance() {
+        financeSession?.fill(0)
+        financeSession = null
+        financeDeadline = 0
+    }
+
+    @RequiresApi(30)
+    internal fun authenticateFinance(
+        activity: Activity,
+        signal: CancellationSignal,
+        title: String,
+        result: (Boolean, String) -> Unit
+    ) {
+        check(finance)
+        val envelope = AtomicFile(File(folder, "finance-key-v2"))
+        val wrapping = synchronized(financeStorageLock) {
+            val data = try {
+                envelope.openRead().use { input -> ByteArray(60).also {
+                    DataInputStream(input).readFully(it)
+                    check(input.read() == -1)
+                } }
+            } catch (_: java.io.FileNotFoundException) {
+                check(recordIds().none { readRecordVersion(it) == FINANCE_RECORD_VERSION }) {
+                    "Financial vault key envelope is missing"
+                }
+                null
+            }
+            val cipher = Cipher.getInstance(CIPHER)
+            val wrappingKey = keystoreKey(FINANCE_AUTH_ALIAS, create = data == null, authenticated = true)
+            if (data == null) cipher.init(Cipher.ENCRYPT_MODE, wrappingKey)
+            else cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, data, 0, 12))
+            cipher to data
+        }
+        val (cipher, data) = wrapping
+        BiometricPrompt.Builder(activity)
+            .setTitle(title)
+            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            .build()
+            .authenticate(BiometricPrompt.CryptoObject(cipher), signal, activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(auth: BiometricPrompt.AuthenticationResult) {
+                        if (signal.isCanceled) return
+                        try {
+                            check(auth.cryptoObject?.cipher === cipher)
+                            synchronized(this@OmniVault) {
+                                synchronized(financeStorageLock) {
+                                    val secret = if (data == null) {
+                                        check(!envelope.baseFile.exists()) { "Vault initialized concurrently" }
+                                        ByteArray(32).also { bytes ->
+                                            try {
+                                                SecureRandom().nextBytes(bytes)
+                                                val wrapped = cipher.doFinal(bytes)
+                                                check(folder.isDirectory || folder.mkdirs())
+                                                writeAtomic(envelope, cipher.iv + wrapped)
+                                            } catch (failure: Exception) {
+                                                bytes.fill(0)
+                                                throw failure
+                                            }
+                                        }
+                                    } else cipher.doFinal(data, 12, 48)
+                                    lockFinance()
+                                    financeSession = secret
+                                    financeDeadline = SystemClock.elapsedRealtime() + FINANCE_SESSION_MS
+                                    try {
+                                        migrateFinanceRecords()
+                                        key()
+                                    } catch (failure: Exception) {
+                                        lockFinance()
+                                        throw failure
+                                    }
+                                }
+                            }
+                            result(true, "")
+                        } catch (_: Exception) {
+                            result(false, "Could not unlock personal records. Existing encrypted records were kept.")
+                        }
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        result(false, "Unlock did not finish. Try again with your device screen lock.")
+                    }
+                })
+    }
+
+    private fun recordIds(): List<String> {
+        if (!folder.exists()) return emptyList()
+        return checkNotNull(folder.list()).map { it.removeSuffix(".bak") }.filter(::isReferenceId).distinct()
+    }
+
+    private fun readRecordVersion(id: String): Int =
+        AtomicFile(File(folder, id)).openRead().use { it.read() }
+
+    private fun migrateFinanceRecords() {
+        for (id in recordIds()) {
+            when (readRecordVersion(id)) {
+                FINANCE_RECORD_VERSION -> continue
+                RECORD_VERSION -> {
+                    val entry = readEntry(id, legacyFinance = true)
+                    try {
+                        store(entry.reference.label, entry.reference.origin, entry.secret, id)
+                    } finally {
+                        entry.clear()
+                    }
+                }
+                else -> error("Unsupported financial record version")
+            }
+        }
+        androidKeystore().deleteEntry(FINANCE_KEY_ALIAS)
+    }
+
+    private fun writeAtomic(file: AtomicFile, bytes: ByteArray) {
+        val stream = file.startWrite()
+        try {
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            file.failWrite(stream)
+            throw error
+        }
+        file.openRead().use { check(it.readBytes().contentEquals(bytes)) }
+    }
 
     data class Reference(val id: String, val label: String, val origin: String)
 
@@ -140,7 +274,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
             card.getString("expiry"), card.getString("verificationCode")).also { require(it.isValid()) }
     }
 
-    private fun store(label: String, origin: String, secret: CharArray): Reference {
+    private fun store(label: String, origin: String, secret: CharArray, id: String = UUID.randomUUID().toString()): Reference {
         var plaintext: ByteArray? = null
         val buffer = WipingBuffer()
         var encodedSecret: ByteArray? = null
@@ -150,7 +284,6 @@ class OmniVault private constructor(context: Context, private val finance: Boole
             require(secret.size in 1..MAX_CREDENTIAL_CHARS)
             check(folder.isDirectory || folder.mkdirs()) { "Vault directory unavailable" }
 
-            val id = UUID.randomUUID().toString()
             val passwordBytes = ByteArray(secret.size * 3)
             encodedSecret = passwordBytes
             val encoded = ByteBuffer.wrap(passwordBytes)
@@ -178,19 +311,8 @@ class OmniVault private constructor(context: Context, private val finance: Boole
             val iv = cipher.iv
             check(iv.size == 12)
 
-            val file = AtomicFile(File(folder, id))
-            var stream: java.io.FileOutputStream? = null
-            try {
-                stream = file.startWrite()
-                stream.write(RECORD_VERSION)
-                stream.write(iv.size)
-                stream.write(iv)
-                stream.write(ciphertext)
-                file.finishWrite(stream)
-            } catch (error: Exception) {
-                stream?.let(file::failWrite)
-                throw error
-            }
+            val recordVersion = if (finance) FINANCE_RECORD_VERSION else RECORD_VERSION
+            writeAtomic(AtomicFile(File(folder, id)), byteArrayOf(recordVersion.toByte(), iv.size.toByte()) + iv + ciphertext)
             return Reference(id, cleanLabel, origin)
         } finally {
             encodedSecret?.fill(0)
@@ -210,6 +332,7 @@ class OmniVault private constructor(context: Context, private val finance: Boole
     @Synchronized
     internal fun listFinanceRecords(): List<FinanceVaultRecord> {
         check(finance)
+        key()
         return listRecords { entry ->
             val reference = entry.reference
             if (reference.origin.startsWith(FIELDS_PREFIX)) {
@@ -283,13 +406,16 @@ class OmniVault private constructor(context: Context, private val finance: Boole
     @Synchronized
     fun delete(referenceId: String): Boolean {
         require(isReferenceId(referenceId))
+        if (finance) key()
         val file = File(folder, referenceId)
         if (!file.exists()) return false
         AtomicFile(file).delete()
         return !file.exists()
     }
 
-    private fun readEntry(referenceId: String): Entry {
+    private fun readEntry(referenceId: String, legacyFinance: Boolean = false): Entry {
+        val recordKey = if (legacyFinance) keystoreKey(FINANCE_KEY_ALIAS, create = false) else key()
+        val version = if (finance && !legacyFinance) FINANCE_RECORD_VERSION else RECORD_VERSION
         require(isReferenceId(referenceId))
         // Bound allocations before parsing untrusted/corrupt on-disk records.
         // Checking File.length alone is insufficient: files can change during a read.
@@ -318,13 +444,13 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         var plaintext: ByteArray? = null
         try {
             require(encrypted.size in 31..(MAX_RECORD_BYTES + 64))
-            require(encrypted[0].toInt() == RECORD_VERSION)
+            require(encrypted[0].toInt() == version)
             val ivSize = encrypted[1].toInt() and 0xff
             require(ivSize == 12 && encrypted.size >= 2 + ivSize + 16)
 
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(
-                Cipher.DECRYPT_MODE, key(),
+                Cipher.DECRYPT_MODE, recordKey,
                 GCMParameterSpec(128, encrypted.copyOfRange(2, 2 + ivSize))
             )
             cipher.updateAAD(referenceId.toByteArray(Charsets.US_ASCII))
@@ -360,9 +486,17 @@ class OmniVault private constructor(context: Context, private val finance: Boole
 
     @Synchronized
     private fun key(): SecretKey {
-        val alias = if (finance) FINANCE_KEY_ALIAS else KEY_ALIAS
-        val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!finance) return keystoreKey(KEY_ALIAS)
+        if (SystemClock.elapsedRealtime() >= financeDeadline) lockFinance()
+        return SecretKeySpec(financeSession ?: throw SecurityException("Financial vault is locked"), "AES")
+    }
+
+    private fun androidKeystore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun keystoreKey(alias: String, create: Boolean = true, authenticated: Boolean = false): SecretKey {
+        val keystore = androidKeystore()
         (keystore.getKey(alias, null) as? SecretKey)?.let { return it }
+        check(create) { "Vault key is unavailable" }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(
                 KeyGenParameterSpec.Builder(
@@ -372,6 +506,14 @@ class OmniVault private constructor(context: Context, private val finance: Boole
                     .setKeySize(256)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .apply {
+                        if (authenticated) {
+                            check(android.os.Build.VERSION.SDK_INT >= 30)
+                            setUserAuthenticationRequired(true)
+                            setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                            setInvalidatedByBiometricEnrollment(false)
+                        }
+                    }
                     .build()
             )
         }.generateKey()
@@ -391,6 +533,10 @@ class OmniVault private constructor(context: Context, private val finance: Boole
         private const val KEY_ALIAS = "omnidev.omnivault.credential.v1"
         private const val FIELDS_PREFIX = "FIELDS_V1_"
         private const val FULL_CARD_ORIGIN = "PAYMENT_CARD_V2"
+        internal const val FINANCE_SESSION_MS = 60_000L
+        private val financeStorageLock = Any()
+        private const val FINANCE_AUTH_ALIAS = "omnidev.omnivault.finance.v2"
+        private const val FINANCE_RECORD_VERSION = 2
         private const val FINANCE_KEY_ALIAS = "omnidev.omnivault.finance.v1"
         private const val CIPHER = "AES/GCM/NoPadding"
         private const val RECORD_VERSION = 1
