@@ -23,9 +23,10 @@ internal class OAuthCallbackSession {
             cancel()
             return null
         }
-        val verified = OAuthCallbackValidator.verify(callback, OAuthManager.CALLBACK_URI, transaction, nowMillis)
+        val outcome = OAuthCallbackValidator.verify(callback, OAuthManager.CALLBACK_URI, transaction, nowMillis)
             ?: return null
         pending = null
+        val verified = outcome as? OAuthCallbackValidator.VerifiedCode ?: return null
         accepted = WeakReference(verified)
         return verified
     }

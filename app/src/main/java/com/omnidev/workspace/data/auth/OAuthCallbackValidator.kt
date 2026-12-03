@@ -10,16 +10,19 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 /**
- * Strict, side-effect-free callback validation for a future PKCE OAuth integration.
+ * Strict callback validation for a future PKCE OAuth integration.
  * No browser launch, token exchange, storage or legacy OAuth re-enablement occurs here.
  */
 internal object OAuthCallbackValidator {
+    internal sealed interface Callback
+    internal data object Denied : Callback
+
     internal class VerifiedCode(
         code: String,
         verifier: String,
         private val acceptedAtMillis: Long,
         private val expiresAtMillis: Long
-    ) {
+    ) : Callback {
         private sealed interface ExchangeState
         private class Credentials(val code: String, val verifier: String) : ExchangeState
         private object InFlight : ExchangeState
@@ -58,7 +61,7 @@ internal object OAuthCallbackValidator {
         expectedRedirect: String,
         transaction: OAuthPkceTransaction,
         nowMillis: Long
-    ): VerifiedCode? {
+    ): Callback? {
         // Bound attacker-controlled URI text before parsing or splitting. The query has
         // a separate 4096-character limit below; the redirect itself must stay small.
         if (callback.length > 8192 || expectedRedirect.length > 2048) return null
@@ -82,18 +85,26 @@ internal object OAuthCallbackValidator {
             if (pair.isEmpty() || pair.count { it == '=' } != 1) return null
             val parts = pair.split('=', limit = 2)
             val key = decode(parts[0]) ?: return null
-            val value = decode(parts[1]) ?: return null
-            if (key !in setOf("code", "state") || value.isEmpty() || fields.put(key, value) != null) return null
+            if (key !in CALLBACK_FIELDS) return null
+            val value = decode(parts[1], allowFormSpace = key == "error_description") ?: return null
+            if (value.isEmpty() || value.any { Character.isISOControl(it) } || fields.put(key, value) != null) return null
         }
-        if (fields.size != 2) return null
-        val code = fields["code"] ?: return null
         val state = fields["state"] ?: return null
-        if (code.length > 2048 || code.any { it.isWhitespace() || Character.isISOControl(it) }) return null
+        val code = fields["code"]
+        if (code == null) {
+            if (fields["error"] != "access_denied") return null
+            // The transaction must belong to this exact callback before dropping its verifier.
+            transaction.consumeVerifier(state, nowMillis) ?: return null
+            return Denied
+        }
+        if (fields.size != 2 || code.length > 2048 || code.any { it.isWhitespace() }) return null
         val verifier = transaction.consumeVerifier(state, nowMillis) ?: return null
         return VerifiedCode(code, verifier, nowMillis, transaction.expiresAtMillis)
     }
 
-    private fun decode(value: String): String? {
+    private val CALLBACK_FIELDS = setOf("code", "state", "error", "error_description", "error_uri")
+
+    private fun decode(value: String, allowFormSpace: Boolean = false): String? {
         // URLDecoder silently replaces malformed UTF-8. OAuth callbacks must fail closed
         // instead of accepting multiple byte representations of the same parameter.
         val bytes = ByteArrayOutputStream(value.length)
@@ -109,9 +120,13 @@ internal object OAuthCallbackValidator {
                     bytes.write(octet)
                     i += 3
                 }
-                char == '+' || char.toInt() > 0x7f -> return null
+                char == '+' && allowFormSpace -> {
+                    bytes.write(' '.code)
+                    i++
+                }
+                char == '+' || char.code > 0x7f -> return null
                 else -> {
-                    bytes.write(char.toInt())
+                    bytes.write(char.code)
                     i++
                 }
             }
