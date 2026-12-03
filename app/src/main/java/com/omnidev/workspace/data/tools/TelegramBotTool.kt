@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.tools
 
 import com.omnidev.workspace.data.integration.TelegramMediaUpload
+import com.omnidev.workspace.data.integration.TelegramTextDelivery
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +73,11 @@ object TelegramBotTool {
         args: Map<String, String>
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
         val action = args["action"]?.lowercase()?.trim().orEmpty()
+        if (action in setOf("send_message", "reply_to") && currentCoroutineContext()[TelegramMediaUpload] != null) {
+            val delivery = currentCoroutineContext()[TelegramTextDelivery]
+                ?: return@withContext err(TelegramTextDelivery.unavailable())
+            return@withContext delivery.send(action, args)
+        }
         if (action == "send_sticker") {
             val upload = currentCoroutineContext()[TelegramMediaUpload]
                 ?: return@withContext err("Sending a sticker requires a paired Telegram chat.")

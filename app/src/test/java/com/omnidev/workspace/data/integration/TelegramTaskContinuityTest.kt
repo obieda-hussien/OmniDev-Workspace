@@ -44,6 +44,17 @@ class TelegramTaskContinuityTest {
         assertNull(history.resolve(owner, "continue"))
     }
 
+    @Test fun recoveryTracksTheCorrectOwnerMessageWithoutReplacingItsTrigger() {
+        history.resolve(owner, objective, 41)
+        assertTrue(TelegramTaskContinuity.isContinuation("طب كمّل بقي؟"))
+        assertTrue(history.resolve(owner, "كمّل", 42)!!.verifyFirst)
+        assertEquals(41L, history.lastTrigger(owner))
+        history.resolve(owner, "Open YouTube", 43)
+        assertEquals(43L, history.lastTrigger(owner))
+        history.clear(owner)
+        assertNull(history.lastTrigger(owner))
+    }
+
     @Test fun oldestEntriesAreEvicted() {
         history.resolve(owner, objective)
         history.resolve(owner.copy(chatId = 102), "Open project A")

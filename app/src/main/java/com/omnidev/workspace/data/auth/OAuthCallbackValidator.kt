@@ -25,10 +25,11 @@ internal object OAuthCallbackValidator {
         private object InFlight : ExchangeState
         private val pending = AtomicReference<ExchangeState?>(Credentials(code, verifier))
 
-        /** Claims the credentials once, within the original PKCE lifetime. Use the same clock as callback validation. */
-        suspend fun <T : Any> exchangeOnce(nowMillis: Long, exchange: suspend (String, String) -> T): T? {
+        /** Claims credentials once and returns a response within the PKCE lifetime. Use the callback clock. */
+        suspend fun <T : Any> exchangeOnce(nowMillis: () -> Long, exchange: suspend (String, String) -> T): T? {
             val credentials = pending.get() as? Credentials ?: return null
-            if (nowMillis < acceptedAtMillis || nowMillis >= expiresAtMillis) {
+            val startedAtMillis = nowMillis()
+            if (startedAtMillis < acceptedAtMillis || startedAtMillis >= expiresAtMillis) {
                 pending.compareAndSet(credentials, null)
                 return null
             }
@@ -37,6 +38,8 @@ internal object OAuthCallbackValidator {
                 currentCoroutineContext().ensureActive()
                 val result = exchange(credentials.code, credentials.verifier)
                 currentCoroutineContext().ensureActive()
+                val finishedAtMillis = nowMillis()
+                if (finishedAtMillis < startedAtMillis || finishedAtMillis >= expiresAtMillis) return null
                 result.takeIf { pending.compareAndSet(InFlight, null) }
             } finally {
                 pending.compareAndSet(InFlight, null)

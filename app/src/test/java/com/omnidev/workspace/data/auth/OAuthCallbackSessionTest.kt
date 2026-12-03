@@ -20,7 +20,7 @@ class OAuthCallbackSessionTest {
         val second = callbackFor(session.begin("client", 1001L))
 
         assertNull(session.accept(first, 1002L))
-        assertEquals("example-code", session.accept(second, 1002L)?.exchangeOnce(1002L) { code, _ -> code })
+        assertEquals("example-code", session.accept(second, 1002L)?.exchangeOnce({ 1002L }) { code, _ -> code })
         assertNull(session.accept(second, 1003L))
     }
 
@@ -48,7 +48,7 @@ class OAuthCallbackSessionTest {
 
         session.cancel()
 
-        assertNull(accepted.exchangeOnce(1002L) { _, _ -> error("Exchange must not start") })
+        assertNull(accepted.exchangeOnce({ 1002L }) { _, _ -> error("Exchange must not start") })
     }
 
     @Test
@@ -58,8 +58,8 @@ class OAuthCallbackSessionTest {
 
         val replacement = callbackFor(session.begin("client", 1002L))
 
-        assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Exchange must not start") })
-        assertEquals("example-code", session.accept(replacement, 1003L)?.exchangeOnce(1003L) { code, _ -> code })
+        assertNull(accepted.exchangeOnce({ 1003L }) { _, _ -> error("Exchange must not start") })
+        assertEquals("example-code", session.accept(replacement, 1003L)?.exchangeOnce({ 1003L }) { code, _ -> code })
     }
 
     @Test
@@ -70,23 +70,47 @@ class OAuthCallbackSessionTest {
             val started = CompletableDeferred<Unit>()
             val allowResponse = CompletableDeferred<Unit>()
             val result = async {
-                accepted.exchangeOnce(1002L) { _, _ ->
+                accepted.exchangeOnce({ 1002L }) { _, _ ->
                     started.complete(Unit)
                     allowResponse.await()
                     "fixture-response"
                 }
             }
             started.await()
-            assertNull(accepted.exchangeOnce(1002L) { _, _ -> error("Second exchange must not start") })
+            assertNull(accepted.exchangeOnce({ 1002L }) { _, _ -> error("Second exchange must not start") })
             val replacement = if (replace) callbackFor(session.begin("client", 1003L)) else null
             if (!replace) session.cancel()
             allowResponse.complete(Unit)
             assertNull(result.await())
             if (replacement != null) {
-                assertEquals("fixture-response", session.accept(replacement, 1004L)?.exchangeOnce(1004L) { _, _ ->
+                assertEquals("fixture-response", session.accept(replacement, 1004L)?.exchangeOnce({ 1004L }) { _, _ ->
                     "fixture-response"
                 })
             }
+        }
+    }
+
+    @Test
+    fun responseBeyondPkceDeadlineOrAfterClockRollbackIsDiscarded() = runTest {
+        for (finishedAtMillis in listOf(301000L, 1001L)) {
+            val callback = callbackFor(session.begin("client", 1000L))
+            val accepted = requireNotNull(session.accept(callback, 1001L))
+            val started = CompletableDeferred<Unit>()
+            val allowResponse = CompletableDeferred<Unit>()
+            var nowMillis = 1002L
+            val result = async {
+                accepted.exchangeOnce({ nowMillis }) { _, _ ->
+                    started.complete(Unit)
+                    allowResponse.await()
+                    "fixture-response"
+                }
+            }
+            started.await()
+            nowMillis = finishedAtMillis
+            allowResponse.complete(Unit)
+
+            assertNull(result.await())
+            assertNull(accepted.exchangeOnce({ 1003L }) { _, _ -> error("Exchange cannot be retried") })
         }
     }
 
@@ -96,14 +120,14 @@ class OAuthCallbackSessionTest {
         val accepted = requireNotNull(session.accept(callback, 1001L))
         var delivered: String? = null
         val caller = launch {
-            delivered = accepted.exchangeOnce(1002L) { _, _ ->
+            delivered = accepted.exchangeOnce({ 1002L }) { _, _ ->
                 currentCoroutineContext().cancel()
                 "fixture-response"
             }
         }
         caller.join()
         assertNull(delivered)
-        assertNull(accepted.exchangeOnce(1003L) { _, _ -> error("Second exchange must not start") })
+        assertNull(accepted.exchangeOnce({ 1003L }) { _, _ -> error("Second exchange must not start") })
     }
 
     private fun callbackFor(url: String): String {

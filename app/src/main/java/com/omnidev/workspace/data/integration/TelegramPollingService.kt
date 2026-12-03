@@ -789,6 +789,18 @@ class TelegramPollingService : Service() {
         val chatTitle = chatTitles[chatId] ?: chatId.toString()
 
         when (command?.name) {
+            "delivery_checked" -> {
+                val id = command?.argument?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+                val cleared = id != null && withContext(Dispatchers.IO) {
+                    textCheckpoint(token, chatId).acknowledge(id)
+                }
+                sendReply(token, chatId, messageId, if (cleared) {
+                    "Delivery check acknowledged. No message was sent or retried. You can explicitly request a new send."
+                } else {
+                    "No matching unverified text send was cleared. Use /delivery_checked followed by the request ID shown by Omni."
+                })
+                return
+            }
             "business_on" -> {
                 val message = command?.argument.orEmpty()
                 val saved = message.isNotBlank() && ownerLinkStore.setBusinessReply(token, chatId, message)
@@ -845,6 +857,7 @@ class TelegramPollingService : Service() {
                     "📋 Session management:\n" +
                     "/status — show mode and statistics\n" +
                     "/cancel — stop the current run without retrying actions\n" +
+                    "/delivery_checked [id] — acknowledge an uncertain text send after checking the paired chat\n" +
                     "/new_session [name] — start a new session and save the current one\n" +
                     "/sessions — show saved sessions\n" +
                     "/contact @bot_or_user_id message — start a delegated conversation\n" +
@@ -973,9 +986,18 @@ class TelegramPollingService : Service() {
             return
         }
 
+        if (TelegramTaskContinuity.isContinuation(text)) {
+            val priorTrigger = taskContinuity.lastTrigger(taskSession)
+            val delivery = latestTextStatus(token, chatId, priorTrigger)
+            if (delivery != null) {
+                sendReply(token, chatId, messageId, delivery)
+                return
+            }
+        }
+
         // Keep the actual task across engine changes, without restoring old model claims.
         val execution = if (currentMode == OmniMode.CHAT) TelegramTaskContinuity.Request(text)
-            else taskContinuity.resolve(taskSession, text)
+            else taskContinuity.resolve(taskSession, text, messageId)
         if (execution == null) {
             sendReply(token, chatId, messageId,
                 "No previous Agent or Swarm task in this session. Send the task you want to continue.")
@@ -1094,6 +1116,38 @@ class TelegramPollingService : Service() {
             delegationAuthorized(token, TelegramOwnerLinkStore.Owner(chatId, chatId))
         }
 
+    private fun textCheckpoint(token: String, chatId: Long): TelegramTextCheckpoint =
+        TelegramTextDelivery.checkpoint(noBackupFilesDir, tokenFingerprint(token), chatId)
+
+    private suspend fun latestTextStatus(
+        token: String, chatId: Long, trigger: Long?, includeTerminal: Boolean = true
+    ): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                val state = textCheckpoint(token, chatId).status() ?: return@withContext null
+                if (state.uncertain) return@withContext TelegramTextDelivery.unknown(state.ownerMessageId)
+                if (!includeTerminal || trigger != null && trigger != state.ownerMessageId) return@withContext null
+                when {
+                    state.result > 0 -> "Telegram confirmed the last tracked text send (message_id=${state.result}). " +
+                        "Omni did not send it again. If other steps are still needed, specify them."
+                    state.rejected -> "Telegram rejected the last tracked text send. Omni did not retry it."
+                    state.acknowledged -> "The last text delivery was manually checked. Omni did not retry it."
+                    else -> null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                TelegramTextDelivery.unavailable()
+            }
+        }
+
+    private suspend fun textDeliveryContext(token: String, chatId: Long): kotlin.coroutines.CoroutineContext {
+        val run = kotlinx.coroutines.currentCoroutineContext()[TelegramConfirmation.Run]
+            ?: return kotlin.coroutines.EmptyCoroutineContext
+        if (run.owner.chatId != chatId || run.token != token) return kotlin.coroutines.EmptyCoroutineContext
+        return TelegramTextDelivery(run, textCheckpoint(token, chatId))
+    }
+
     private suspend fun configuredScope(): String {
         settingsRepository.observeTargetContext().first()
             ?.takeIf { it.isNotBlank() && it != "/" }
@@ -1145,7 +1199,8 @@ class TelegramPollingService : Service() {
 
             val replyBuilder = StringBuilder()
             val upload = ownerUpload(token, chatId)
-            val recoveryScope = if (execution.verifyFirst) upload + TelegramRecoveryInspection else upload
+            val paired = upload + textDeliveryContext(token, chatId)
+            val recoveryScope = if (execution.verifyFirst) paired + TelegramRecoveryInspection else paired
             val result = withContext(recoveryScope) {
                 withTypingIndicator(token, chatId) {
                     withTimeoutOrNull(AGENT_TIMEOUT_MS) {
@@ -1180,6 +1235,13 @@ class TelegramPollingService : Service() {
                 }
             }
 
+            // On timeout or an interrupted response, prefer verified durable delivery evidence.
+            val trigger = kotlinx.coroutines.currentCoroutineContext()[TelegramConfirmation.Run]?.messageId
+            if (trigger != null) {
+                val delivery = latestTextStatus(token, chatId, trigger,
+                    includeTerminal = result == null || replyBuilder.isBlank())
+                if (delivery != null) return delivery
+            }
             upload.confirmedReceipt()?.let { return it.output }
 
             if (result == null) {
@@ -1223,7 +1285,8 @@ class TelegramPollingService : Service() {
             val replyBuilder = StringBuilder()
 
             val upload = ownerUpload(token, chatId)
-            val recoveryScope = if (execution.verifyFirst) upload + TelegramRecoveryInspection else upload
+            val paired = upload + textDeliveryContext(token, chatId)
+            val recoveryScope = if (execution.verifyFirst) paired + TelegramRecoveryInspection else paired
             val result = withContext(recoveryScope) {
                 withTypingIndicator(token, chatId) {
                     withTimeoutOrNull(AGENT_TIMEOUT_MS) {
@@ -1249,6 +1312,13 @@ class TelegramPollingService : Service() {
                 }
             }
 
+            // On timeout or an interrupted response, prefer verified durable delivery evidence.
+            val trigger = kotlinx.coroutines.currentCoroutineContext()[TelegramConfirmation.Run]?.messageId
+            if (trigger != null) {
+                val delivery = latestTextStatus(token, chatId, trigger,
+                    includeTerminal = result == null || replyBuilder.isBlank())
+                if (delivery != null) return delivery
+            }
             upload.confirmedReceipt()?.let { return it.output }
 
             if (result == null) {
@@ -1281,6 +1351,7 @@ class TelegramPollingService : Service() {
                 "clear" to "Clear conversation history",
                 "status" to "Show mode and statistics",
                 "cancel" to "Stop the current Omni run",
+                "delivery_checked" to "Acknowledge an uncertain text send after checking Telegram",
                 "contact" to "Contact a bot or a person and wait for their replies",
                 "contact_stop" to "End the delegated conversation",
                 "contact_status" to "Show the status of the delegated conversation",
