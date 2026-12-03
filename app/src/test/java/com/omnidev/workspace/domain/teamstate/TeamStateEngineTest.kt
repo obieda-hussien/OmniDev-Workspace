@@ -149,6 +149,18 @@ class TeamStateEngineTest {
         assertTrue(runCatching { r.store.claim("team", 7, "next") }.isFailure)
         assertEquals(listOf("write"), r.store.summaries(7).single().workers.first().unresolvedCalls)
     }
+    @Test fun `preflight rejection permits the next attempt without manual reconciliation`() = runTest {
+        val r = Rig(); r.start(); val a = r.begin()
+        val call = ToolCall("write", "write_file", emptyMap())
+        r.store.beforeTool("team", "owner", a, call)
+        val evidence = EvidenceRef(call.id, 1, call.name, "", RunEvidenceLedger.Outcome.SKIPPED,
+            EvidenceKinds.Kind.MUTATION, a.identity.runId, a.task.id)
+        r.store.observed("team", "owner", a,
+            AgentEvent.ToolResult(call.name, "Batch rejected", true, 1, evidence, "BATCH_PREFLIGHT_BLOCKED"))
+        assertTrue(r.store.load("team")!!.attempts.single().operations.single().notExecuted)
+        assertEquals(2, r.begin(attempt = 2).attempt)
+    }
+
     @Test fun `read-only result cannot reconcile an earlier mutation`() = runTest {
         val r = Rig(); r.start(); val a = r.begin()
         r.store.beforeTool("team", "owner", a, ToolCall("write", "write_file", emptyMap()))
