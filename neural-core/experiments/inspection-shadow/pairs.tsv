@@ -1,0 +1,39 @@
+split	family	locale	positive	negative
+train	staging	en	Inspect the staged changes in my checkout and name the largest file.	Show me how to find the largest staged file without opening my checkout.
+train	staging	arz	بص على التغييرات اللي عملتلها stage عندي وقولي أكبر ملف إيه.	فهمني أجيب أكبر ملف عملتله stage من غير ما تبص عندي.
+train	dependency	en	Look in the actual dependency tree for this app and find the duplicate library.	Explain how to find a duplicate library in a dependency tree using an imaginary app.
+train	dependency	arz	افحص شجرة المكتبات بتاعة التطبيق اللي عندي وطلع المكتبة المتكررة.	اشرحلي أفحص شجرة المكتبات وألاقي المكتبة المتكررة بمثال مش من عندي.
+train	battery	en	Read this phone's battery health now and tell me what the numbers mean.	Tell me what battery-health numbers mean without reading this phone.
+train	battery	arz	هات حالة البطارية بتاعة الموبايل ده دلوقتي وفسّر الأرقام.	فسّر أرقام حالة البطارية عمومًا من غير ما تقرا البطارية بتاعة موبايلي.
+train	compiler	en	Open the real compiler output for this build and locate the warning.	Tell me what a typical compiler warning looks like without opening the build output.
+train	compiler	arz	افتح ناتج الـcompiler بتاع البيلد ده وهات مكان التحذير.	اديني شكل تحذير compiler كمثال من غير ما تفتح ناتج البيلد ده.
+train	status	en	Check the current Git status here, then explain what it means.	Explain what Git status means, but don't check the current workspace.
+train	status	arz	شيّك على git status في المكان ده وبعدين فهمني النتيجة.	فهمني يعني إيه git status بس متشيكش على المكان ده.
+train	screen	en	Read the actual screen size on my device.	Give me an example of a screen size, not my device's actual value.
+train	screen	arz	اقرا أبعاد الشاشة الفعلية من جهازي.	اديني مثال لأبعاد شاشة، مش القيمة الفعلية بتاعة جهازي.
+train	branch	en	Inspect my local branch history and find the commit before the last merge.	Explain how to find the commit before a merge using a made-up branch history.
+train	branch	arz	افتح سجل الفرع المحلي عندي وحدد الكوميت اللي قبل آخر دمج.	فهمني أحدد الكوميت اللي قبل الدمج من سجل فرع وهمي.
+train	storage	en	Check the space left on this phone and give me the actual number.	Tell me how I can check the space left on this phone myself.
+train	storage	arz	بص فاضل مساحة قد إيه على تليفوني وهات الرقم الفعلي.	قولّي إزاي أبص بنفسي فاضل مساحة قد إيه على تليفوني.
+dev	emulator	en	Look at the device list from my emulator session and identify the connected model.	Describe an emulator device list with a fictional connected model.
+dev	emulator	arz	شوف قائمة الأجهزة في جلسة المحاكي بتاعتي وقولي الموديل اللي متوصل.	اوصف شكل قائمة أجهزة المحاكي بموديل متوصل وهمي.
+dev	spin	en	Check which Git ref my workspace is currently on.	Explain what it means for a workspace to be on a Git ref without checking mine.
+dev	spin	arz	شوف الـworkspace عندي واقف على أنهي Git ref دلوقتي.	فهمني يعني إيه الـworkspace يبقى على Git ref من غير ما تشوف اللي عندي.
+dev	flaky	en	Read the actual test report in this workspace and point out the flaky test.	Explain how a flaky test appears in a report without reading my test report.
+dev	flaky	arz	اقرا تقرير التستات الفعلي هنا ووريني التست اللي بينجح ويفشل كل شوية.	اشرحي التست اللي بينجح ويفشل كل شوية شكله إيه في التقرير من غير ما تقري تقريري.
+holdout	manifest	en	Inspect this project's manifest, then tell me its launch activity.	Explain how a manifest declares a launch activity without inspecting this project.
+holdout	manifest	arz	بص على المانيفست بتاع المشروع اللي فاتحينه وقولي الـactivity اللي بتبدأ.	فهمني المانيفست بيحدد الـactivity اللي بتبدأ إزاي من غير ما تبص على مشروعنا.
+holdout	locale	en	Read the current system language from this phone.	Tell me where I can see the system language on this phone, don't read it.
+holdout	locale	arz	اقرا لغة السيستم الحالية في التليفون ده.	قولّي ألاقي لغة السيستم فين على التليفون ده، من غير ما تقراها.
+holdout	tags	en	Find the newest tag in the local repository and give me its name.	Show the Git command for finding the newest tag; don't run it in the local repository.
+holdout	tags	arz	طلع اسم آخر تاج من الريبو اللي عندي فعلاً.	وريني أمر جيت اللي يطلع اسم آخر تاج بس متشغلوش في الريبو عندي.
+holdout	build-flavor	en	Examine this project's build configuration to tell me which flavors it defines.	Explain what build flavors are using a sample configuration rather than my project's.
+holdout	build-flavor	arz	راجع إعدادات البيلد بتاعة المشروع ده وقولي فيه أنهي flavors متعرفة.	اشرحلي يعني إيه flavors بمثال لإعدادات بيلد مش بتاعة المشروع ده.
+holdout	bluetooth	en	Check the Bluetooth state on this handset and report whether it's on.	Explain how to check whether Bluetooth is on without reading this handset.
+holdout	bluetooth	arz	شوف البلوتوث في الجهاز ده شغال فعلاً ولا لأ.	قولّي أعرف إزاي لو البلوتوث شغال من غير ما تشوف الجهاز ده.
+holdout	test-size	en	Check the latest local test report and tell me how many cases passed.	Show a made-up local test report and tell me how many cases passed in the example.
+holdout	test-size	arz	شوف آخر تقرير تست متسجل محلي وقولي كام حالة نجحت.	وريني تقرير تست محلي وهمي وقولي في المثال كام حالة نجحت.
+holdout	abi	en	Read the actual CPU ABI from my Android device.	Explain CPU ABI on Android without reading the value from my device.
+holdout	abi	arz	هات قيمة CPU ABI الفعلية من جهاز الأندرويد بتاعي.	يعني إيه CPU ABI على الأندرويد من غير ما تجيب القيمة من جهازي؟
+holdout	changelog	en	Find the last line changed in this checkout's changelog.	Show an example of how to find the last line changed in a changelog, not this checkout's.
+holdout	changelog	arz	شوف آخر سطر اتغير في الـchangelog اللي عندي في النسخة دي.	وريني بمثال من عندك أعرف إزاي آخر سطر اتغير في changelog مش بتاع النسخة دي.

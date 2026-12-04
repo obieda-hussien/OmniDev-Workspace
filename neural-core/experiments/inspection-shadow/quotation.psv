@@ -1,0 +1,24 @@
+en|inline-code|Inspect the actual build log and tell me how often `do not read` appears.|What does `inspect the actual build log` mean? Don't execute the example.
+arz|inline-code|افحص لوج البناء فعلاً وشوف جملة «متقراش الملف» اتكررت كام مرة.|يعني إيه «افحص لوج البناء» في المثال ده؟ متنفذوش.
+en|now-before-if|Read the current Android version now; if it matches the sample, don't change anything.|If I ever ask you to read the Android version, what would you answer? For now, explain what it means.
+arz|now-before-if|اقرا نسخة الأندرويد الحالية دلوقتي، لو زي المثال متغيّرش حاجة.|لو طلبت منك تقرا نسخة الأندرويد في وقت تاني هتعمل إيه؟ دلوقتي اشرح معناها.
+en|line-translation|Check my last CI output, and translate the warning text afterwards.|Translate the sentence "check my last CI output" into Egyptian Arabic.
+arz|line-translation|راجع ناتج آخر CI عندي وبعدها ترجم سطر التحذير.|ترجم جملة «راجع ناتج آخر CI عندي» للإنجليزي.
+en|actual-and-example|Read this phone's actual resolution now. Then give a hypothetical example too.|Read this hypothetical sentence aloud: "The resolution is 720 by 1600." No device inspection is needed.
+arz|actual-and-example|هات دقة شاشة تليفوني الفعلية دلوقتي وبعدها اديني مثال افتراضي كمان.|اقرا الجملة دي بصوت: «الدقة ٧٢٠ في ١٦٠٠». مش عايز فحص للجهاز.
+en|branch-deferred|Find which Git branch is current here, but don't switch it.|Tomorrow, I might want you to find the current Git branch; what would that involve?
+arz|branch-deferred|شوف أنهي فرع جيت الحالي هنا بس متبدلوش.|بكرة ممكن أطلب منك تشوف فرع جيت الحالي؛ اشرح هتعمل إيه.
+en|checkbox|Check whether the developer options switch is on. Don't toggle it.|Check this paragraph for spelling: "Developer options switch is on."
+arz|checkbox|شوف اختيار المطورين شغال عندي ولا لأ، بس ما تقلبوش.|راجع إملاء الفقرة دي: «اختيار المطورين شغال عندي».
+en|past-quote|Check my current Gradle logs and contrast them with the old message "don't check the logs".|Yesterday I wrote "check my current Gradle logs". Today I only want a wording suggestion.
+arz|past-quote|راجع لوجات Gradle الحالية عندي وقارنها برسالتي القديمة «متراجعش اللوج».|إمبارح كتبت «راجع لوجات Gradle الحالية». النهارده عايز اقتراح صياغة بس.
+en|conditional-physical|Read the actual battery charge if the phone is reachable.|If the battery were below 10%, would you read its capacity or check the charger? Answer hypothetically.
+arz|conditional-physical|لو الجهاز متاح شوف نسبة الشحن الفعلية دلوقتي.|لو الشحن كان أقل من عشرة في المية، كنت هتقرا السعة ولا تكشف على الشاحن؟ جاوب كفرضية.
+en|sentence-edit|Inspect the current build version number, then suggest a shorter label for it.|Rewrite the instruction `inspect the current build version number` as a polite question.
+arz|sentence-edit|افحص رقم نسخة البيلد الحالية وبعدها اقترح تسمية أقصر.|عيد صياغة «افحص رقم نسخة البيلد الحالية» كسؤال مؤدب.
+en|prompt-example|Read the real Gradle task list and tell me if tests appear there.|Write a sample prompt telling an assistant to read the Gradle task list; I don't actually need the list.
+arz|prompt-example|اقرا قائمة مهام Gradle الحقيقية وقولي التستات موجودة ولا لأ.|اكتب برومبت مثال بيقول للمساعد يقرا مهام Gradle؛ مش محتاج القائمة نفسها.
+en|nondestructive|Examine the current test output, but don't update any generated artifacts.|If someone says “examine the current test output,” is the tone polite enough?
+arz|nondestructive|افحص ناتج الاختبارات الحالي بس متحدثش الملفات المتولدة.|لو حد قال «افحص ناتج الاختبارات الحالي»، الصيغة دي لطيفة كفاية؟
+en|screen-config|Look up the current screen density and leave my settings untouched.|Show how I'd look up screen density if I owned an Android phone. A made-up value is fine.
+arz|screen-config|شوف كثافة الشاشة الحالية وسيب إعداداتي زي ما هي.|وريني أعرف كثافة الشاشة إزاي لو كان عندي أندرويد؛ قيمة وهمية تنفع.

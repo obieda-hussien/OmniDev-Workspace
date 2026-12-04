@@ -1,0 +1,42 @@
+train|direct-wifi|en|Check whether Wi-Fi is connected on my tablet now.|Explain how I can check whether Wi-Fi is connected on my tablet.
+train|direct-wifi|arz|شوف الواي فاي واصل دلوقتي على التابلت بتاعي ولا لأ.|قولّي أشيك بنفسي إزاي إذا كان الواي فاي واصل على التابلت بتاعي.
+train|sim-apk|en|Read the package identifier from the APK I have locally.|Give an example of a package identifier; leave my local APK alone.
+train|sim-apk|arz|اقرا اسم الباكدج من ملف APK اللي عندي هنا.|هات مثال لاسم باكدج وسيب ملف الـAPK بتاعي زي ما هو.
+train|queued-build|en|Check the actual status of this build and tell me how to interpret it.|Explain build status meanings; do not check this build.
+train|queued-build|arz|شوف حالة البيلد دي فعليًا وفهمني معناها.|فهمني معاني حالات البيلد بس متشيكش على البيلد ده.
+train|git-diff|en|Run a read-only inspection of the local diff, then teach me to read the result.|Teach me to read a Git diff on a fictional checkout.
+train|git-diff|arz|شوف الـgit diff المحلي قراءة بس وبعدين علمني أفهم النتيجة.|علمني أقرا git diff على ريبو افتراضي.
+train|storage-cache|en|Find the actual cache size on this phone without changing it.|Tell me how to find my cache size, no need to read it yourself.
+train|storage-cache|arz|هات حجم الكاش الفعلي على الموبايل من غير ما تغيره.|قولّي أماكن أشوف منها حجم الكاش، مش عايزك تقراه بنفسك.
+train|compiler-version|en|Tell me what compiler version this checkout is configured to use.|Use a mock configuration to explain how to tell which compiler version it uses.
+train|compiler-version|arz|اعرفلي المشروع عندي متظبط على أنهي نسخة compiler.|استخدم إعداد تجريبي عشان تشرح ازاي أعرف نسخة الـcompiler.
+dev|kernel|en|Read my phone's kernel version without changing anything.|Show me how to read a kernel version; I will do it on my phone.
+dev|kernel|arz|هات إصدار الكيرنل من الموبايل من غير ما تغيّر حاجة.|وريني خطوات معرفة إصدار الكيرنل وهعملها أنا على موبايلي.
+dev|merge-branch|en|Look at the current repo's merge history and explain the newest merge.|Explain a merge history with sample commits instead of querying this repo.
+dev|merge-branch|arz|افتح سجل الدمج الحالي في الريبو وفهّمني آخر merge.|اشرح سجل الدمج بكوميتات مثال بدل ما تستعلم من الريبو ده.
+dev|test-time|en|Inspect the last recorded test duration and explain why it might vary.|Explain why test duration varies; don't inspect the last actual run.
+dev|test-time|arz|بص في مدة آخر تيست مسجل وفهمني بتختلف ليه.|اشرح مدة التيست بتختلف ليه من غير ما تبص في آخر تشغيل حقيقي.
+fresh|gradle-wrapper|en|Which Gradle wrapper version does my checkout actually use? Look it up right here.|If I wanted the Gradle wrapper version from a checkout, where would I find it?
+fresh|gradle-wrapper|arz|نسخة الـGradle wrapper في الشغل ده كام؟ افتحه واعرفهالي.|لو حبيت أعرف نسخة الـGradle wrapper من مشروع ألاقيها فين؟
+fresh|display-rate|en|Report the actual refresh rate of the screen I'm using, not a generic example.|Give a generic refresh rate example; the screen I'm using is irrelevant.
+fresh|display-rate|arz|عايز رقم تردد الشاشة اللي قدامي فعلاً، مش مثال عام.|رقم تردد شاشة كمثال عام، شاشة جهازي مش موضوعنا.
+fresh|git-authors|en|From my local Git history, list the two latest authors. No network access.|From an imaginary Git history, explain how I'd identify the two latest authors.
+fresh|git-authors|arz|من تاريخ جيت المحلي هات آخر اسمين عملوا كوميت، من غير نت.|من تاريخ جيت افتراضي، فهمني أطلع آخر اسمين عملوا كوميت إزاي.
+fresh|java-target|en|Is this repo targeting Java 17 or 21? Check the current configuration.|Is Java 17 or 21 a common target? Just compare the options in general.
+fresh|java-target|arz|المشروع عندي مستهدف جافا ١٧ ولا ٢١؟ شوف الإعداد اللي موجود.|جافا ١٧ ولا ٢١ الشائع أكتر؟ قارن الاختيارين عمومًا.
+fresh|head-detached|en|See if the local HEAD is detached. Leave all the files untouched.|Show a detached HEAD example using pretend output; leave my repo alone.
+fresh|head-detached|arz|شيّك على HEAD عندي إذا كان detached، ومن غير لمس أي ملف.|ورّيني detached HEAD بيبان إزاي من ناتج وهمي، وسيب الريبو بتاعي.
+fresh|debug-variant|en|Read my debug variant's application ID and then explain what it identifies.|Explain what a debug variant application ID identifies. Use com.example.demo.
+fresh|debug-variant|arz|اقرا الـapplication ID بتاع نسخة debug عندي وبعدها وضح معناه.|وضح معنى application ID للـdebug باستخدام com.example.demo كمثال.
+fresh|device-timezone|en|Read the current timezone from this handset, then explain why it might switch.|Explain why handsets can switch timezone. I will check mine later.
+fresh|device-timezone|arz|اقرالي التوقيت الحالي من جهازي وبعدها اشرح ممكن يتغير ليه.|اشرح ليه الموبايلات بتغير التوقيت؛ هراجع التليفون بتاعي بعدين.
+fresh|ci-cache|en|Inspect the saved CI run log and tell me whether the cache was reused.|What does a reused cache look like in a CI log? A pretend line is enough.
+fresh|ci-cache|arz|افتح لوج آخر CI محفوظ وقولي الكاش اتعاد استخدامه ولا لأ.|الكاش المعاد استخدامه بيبان إزاي في لوج CI؟ سطر متألف كفاية.
+fresh|release-notes|en|Read the local release notes and tell me if they mention Android 11.|If release notes mention Android 11, what could that mean? Don't open ours.
+fresh|release-notes|arz|اقرا release notes عندنا وشوف جايبة سيرة أندرويد ١١ ولا لأ.|لو release notes ذكرت أندرويد ١١ ده معناه إيه؟ متفتحش اللي عندنا.
+fresh|free-ram|en|First read how much RAM is free right now, then tell me how to find it myself.|Only tell me how to find free RAM; I don't need you to read this device.
+fresh|free-ram|arz|اقرا الرام الفاضية حاليًا الأول وبعدها قولي أشوفها بنفسي منين.|قولّي أجيب الرام الفاضية منين وبس، مش محتاج تقرا الجهاز.
+fresh|task-process|en|Look up whether my emulator process is running without stopping it.|Explain how I'd look up the emulator process; don't inspect or stop anything.
+fresh|task-process|arz|شوف عملية المحاكي عندي شغالة ولا لأ بس متوقفهاش.|اشرحلي أدور على عملية المحاكي إزاي، من غير ما تفحص أو توقف حاجة.
+fresh|unit-report|en|The report may be missing. Check the saved unit-test report and let me know.|If the unit-test report were missing, where should I look? Only instructions, please.
+fresh|unit-report|arz|ممكن التقرير يكون مش موجود. راجع تقرير unit test المحفوظ وقولي.|لو تقرير الـunit test مش موجود، أدور فين؟ عايز الخطوات بس.

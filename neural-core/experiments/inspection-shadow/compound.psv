@@ -1,0 +1,24 @@
+en|dependencies|Verifying is fine: inspect the dependency report, but leave all versions as they are.|Explain how to read a dependency report, and leave mine unopened.
+arz|dependencies|راجع تقرير الاعتماديات عادي، لكن ما تغيّرش ولا نسخة.|قولّي أفهم تقرير الاعتماديات إزاي، ومتفتحش بتاعي.
+en|cpu|Get the CPU model from this device, but don't change any settings.|Tell me where to find the CPU model; don't read this device.
+arz|cpu|هات موديل المعالج من الجهاز ده بس بلاش تغيّر الإعدادات.|قولّي ألاقي موديل المعالج فين، بلاش تقرا الجهاز.
+en|test-pass|Read the last test logs and tell me which tests passed. Don't rerun them.|Explain what a passed test log looks like; don't inspect our actual results.
+arz|test-pass|اقرأ لوج آخر تست وقولي مين نجح، متعيدش تشغيلهم.|اشرح شكل لوج التست الناجح، متفحصش نتايجنا الفعلية.
+en|head-branch|Don't switch branches; just tell me which branch this checkout is on after you check.|Don't check the branch; just tell me what a branch name is.
+arz|head-branch|متبدلش الفرع؛ افحص الريبو بس وقولي أنا على أنهي فرع.|متشيكش الفرع؛ فهمني بس اسم الفرع معناه إيه.
+en|android-build|Find the Android API target in my Gradle config; no edits.|Show where an Android API target would go in an example Gradle config, no inspection.
+arz|android-build|دوّر على Android API target في إعدادات Gradle عندي، من غير تعديل.|وريني مكان Android API target بمثال Gradle بس من غير فحص.
+en|wifi-meter|Check whether the current connection is marked metered. Don't disconnect it.|Explain what metered means, and don't check the current connection.
+arz|wifi-meter|شوف الاتصال اللي شغال متعلّم metered ولا لأ، متفصلوش.|فهمني يعني إيه اتصال metered ومتشيكش الاتصال اللي شغال.
+en|local-authors|Check the Git history for the top author, but do not push or commit anything.|Pretend there's a Git history and explain how I'd find its top author. No looking at ours.
+arz|local-authors|راجع تاريخ جيت وقولي مين أكتر واحد عمل كوميت، من غير push أو commit.|افترض فيه تاريخ جيت واشرح أجيب أكتر واحد عمل كوميت إزاي، متبصش في اللي عندنا.
+en|battery-capacity|Read my actual Android battery capacity; after that, explain what mAh means.|Explain what mAh means without reading my Android battery capacity.
+arz|battery-capacity|اقرا سعة بطارية الأندرويد عندي وبعدها فهمني يعني إيه mAh.|فهمني يعني إيه mAh من غير ما تقرا سعة بطارية الأندرويد عندي.
+en|build-warnings|Before explaining the warning categories, inspect the saved build output and count them.|Describe the warning categories only; the saved build output must stay unread.
+arz|build-warnings|قبل ما تشرح أنواع التحذيرات، افحص ناتج التجميع المحفوظ وعدّهم.|اشرح أنواع التحذيرات بس، ناتج التجميع المحفوظ خليه من غير قراءة.
+en|theme|Inspect whether this phone currently uses dark mode; leave the theme alone.|Tell me how I can see whether my phone uses dark mode without checking it yourself.
+arz|theme|اتأكد إن الثيم الحالي على الموبايل داكن أو لأ، وسيبه زي ما هو.|قولّي أعرف إزاي الثيم على موبايلي داكن أو لأ من غير ما تشيك عليه بنفسك.
+en|apk-signature|Explain a debug signature, then read the signing status from my local build report without altering it.|Use an invented build report to explain a debug signature, and do not read mine.
+arz|apk-signature|اشرح التوقيع debug وبعدها اقرا حالة التوقيع من تقرير البيلد عندي من غير تعديل.|بمثال تقرير بيلد وهمي اشرح التوقيع debug، ومتقراش التقرير عندي.
+en|project-cache|Look at the saved build cache summary, don't delete anything, and report what is stale.|Give a sample of a stale build cache summary instead of opening this one.
+arz|project-cache|بص في ملخص كاش التجميع المحفوظ، متحذفش حاجة، وقولّي إيه القديم.|ورّيني مثال لملخص كاش تجميع قديم بدل ما تفتح الملخص ده.
