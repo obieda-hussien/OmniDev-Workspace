@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -16,9 +17,11 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.omnidev.workspace.R
+import com.omnidev.workspace.data.tools.AgentNotificationService
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
+import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -49,6 +52,7 @@ internal data class AutopilotCandidate(
 internal data class AutopilotStatus(
     val connected: Boolean = false,
     val discovering: Boolean = false,
+    val discoveryScope: WhatsAppWatchCommand? = null,
     val candidates: List<AutopilotCandidate> = emptyList(),
     val rule: NotificationWatchRule? = null,
     val error: String? = null,
@@ -76,40 +80,71 @@ internal object NotificationAutopilot {
     private var stored: NotificationWatchRule? = null
     val state: StateFlow<AutopilotStatus> = mutable.asStateFlow()
 
+    @Suppress("DEPRECATION")
+    fun supported(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val component = ComponentName(context, AgentNotificationService::class.java)
+        return try {
+            val service = context.packageManager.getServiceInfo(component, 0)
+            service.enabled && service.applicationInfo.enabled &&
+                service.permission == Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
     fun load(context: Context) {
         if (!available(context)) return
         val app = context.applicationContext
         io.launch { ensureLoaded(app) }
     }
 
-    fun setDiscovery(enabled: Boolean) {
+    fun setDiscovery(enabled: Boolean, scope: WhatsAppWatchCommand? = null) {
         discoveryChange.incrementAndGet()
-        mutable.update { it.copy(discovering = enabled && it.connected, candidates = emptyList()) }
+        mutable.update {
+            val discovering = enabled && it.connected
+            it.copy(discovering = discovering, discoveryScope = scope.takeIf { discovering }, candidates = emptyList())
+        }
+    }
+
+    fun selectable(candidate: AutopilotCandidate, status: AutopilotStatus): Boolean {
+        if (candidate !in status.candidates) return false
+        val scope = status.discoveryScope
+        return if (scope != null) {
+            scope.acceptsCandidate(candidate.packageName, candidate.label) && status.candidates.size == 1
+        } else {
+            status.candidates.count { it.packageName == candidate.packageName && it.label == candidate.label } == 1
+        }
     }
 
     fun start(context: Context, candidate: AutopilotCandidate) {
-        if (!available(context) || !mutable.value.connected || candidate !in mutable.value.candidates) return
+        if (!available(context) || !canStart(candidate, mutable.value)) return
         if (!fresh(candidate.observedAtMs, System.currentTimeMillis())) {
             mutable.update { it.copy(error = "This conversation preview expired. Wait for a fresh notification.") }
             return
         }
         val app = context.applicationContext
         val requested = change.incrementAndGet()
+        val discoveryRequest = discoveryChange.get()
         val armedAt = System.currentTimeMillis()
         io.launch {
             if (change.get() != requested || listener.get() == null || !ensureLoaded(app) ||
-                candidate !in mutable.value.candidates || !fresh(candidate.observedAtMs, System.currentTimeMillis())) return@launch
+                discoveryChange.get() != discoveryRequest || !canStart(candidate, mutable.value) ||
+                !fresh(candidate.observedAtMs, System.currentTimeMillis())) return@launch
             val rule = NotificationWatchRule(candidate.packageName, candidate.conversationKey, armedAt)
             try {
                 persist(app, rule)
                 stored = rule
                 if (change.get() == requested) stopped.set(false)
-                mutable.update { it.copy(rule = rule, discovering = false, candidates = emptyList(), error = null) }
+                mutable.update { it.copy(rule = rule, discovering = false, discoveryScope = null, candidates = emptyList(), error = null) }
             } catch (_: Exception) {
                 mutable.update { it.copy(error = "Could not save the watch. No new watch was started.") }
             }
         }
     }
+
+    private fun canStart(candidate: AutopilotCandidate, status: AutopilotStatus): Boolean =
+        status.connected && status.discovering && status.rule == null && selectable(candidate, status)
 
     fun stop(context: Context) {
         if (!available(context)) return
@@ -142,7 +177,7 @@ internal object NotificationAutopilot {
     fun listenerDisconnected(token: Any) {
         if (listener.compareAndSet(token, null)) {
             discoveryChange.incrementAndGet()
-            mutable.update { it.copy(connected = false, discovering = false, candidates = emptyList()) }
+            mutable.update { it.copy(connected = false, discovering = false, discoveryScope = null, candidates = emptyList()) }
         }
     }
 
@@ -185,8 +220,8 @@ internal object NotificationAutopilot {
         val request = change.get()
         val candidate = if (snapshot.discovering) {
             val label = sender.name.toString().filterNot(Char::isISOControl).trim().take(72)
-            if (label.isBlank()) null else AutopilotCandidate(pkg, key, label, now,
-                directReplyOffered = whatsappReplyPreview(sbn))
+            if (label.isBlank() || snapshot.discoveryScope?.acceptsCandidate(pkg, label) == false) null
+            else AutopilotCandidate(pkg, key, label, now, directReplyOffered = whatsappReplyPreview(sbn))
         } else null
         io.launch {
             if (listener.get() !== token || change.get() != request || !available(app) || !ensureLoaded(app)) return@launch

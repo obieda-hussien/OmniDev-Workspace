@@ -32,4 +32,9 @@ class UnfulfilledPromiseDetectorTest {
     @Test fun `long substantive answers are never treated as promises`() {
         assertFalse(UnfulfilledPromiseDetector.isUnfulfilled("I'll explain. " + "detail ".repeat(400)))
     }
+    @Test fun detectsEgyptianBrowserNarrationFromInterruptedRun() {
+        assertTrue(UnfulfilledPromiseDetector.isUnfulfilled("جاري فتح موقع مستقل والدخول على قسم البرمجة والتطوير"))
+        assertTrue(UnfulfilledPromiseDetector.isUnfulfilled("جاري استكشاف الأدوات حالا والدخول على قسم البرمجة"))
+        assertFalse(UnfulfilledPromiseDetector.isUnfulfilled("تم فتح موقع مستقل. جاري التحميل على الموقع"))
+    }
 }

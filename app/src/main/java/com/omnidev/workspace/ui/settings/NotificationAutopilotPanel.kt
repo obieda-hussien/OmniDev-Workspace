@@ -30,6 +30,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.data.autopilot.AutopilotCandidate
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
+import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
+import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import java.text.DateFormat
 import java.util.Date
 
@@ -40,15 +42,19 @@ internal fun NotificationAutopilotEntry() {
         onClick = { open = true },
         modifier = Modifier.padding(horizontal = 12.dp)
     ) { Text("Notification Autopilot") }
-    if (open) NotificationAutopilotDialog { open = false }
+    if (open) NotificationAutopilotDialog(onDismiss = { open = false })
 }
 
 @Composable
-private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
+internal fun NotificationAutopilotDialog(
+    onDismiss: () -> Unit,
+    request: WhatsAppWatchCommand? = null,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val status by NotificationAutopilot.state.collectAsStateWithLifecycle()
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val supported = remember(context) { NotificationAutopilot.supported(context) }
+    val resumed = rememberHostResumed()
     var picked by remember { mutableStateOf<AutopilotCandidate?>(null) }
     var settingsFailure by remember { mutableStateOf(false) }
     fun stopDiscovery() {
@@ -58,6 +64,11 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
 
     LaunchedEffect(context, supported) {
         if (supported) NotificationAutopilot.load(context)
+    }
+    LaunchedEffect(request, resumed, status.connected, status.rule != null) {
+        if (request != null && supported && resumed && status.connected && status.rule == null) {
+            NotificationAutopilot.setDiscovery(true, request)
+        }
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -76,8 +87,9 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
     val candidate = picked
     val rule = status.rule
     val ambiguousLabels = status.candidates.groupingBy { it.packageName to it.label }.eachCount()
-    fun isUnambiguous(item: AutopilotCandidate): Boolean =
-        ambiguousLabels[item.packageName to item.label] == 1
+    fun isUnambiguous(item: AutopilotCandidate): Boolean = NotificationAutopilot.selectable(item, status)
+    val candidates = status.candidates.filter { request == null || status.discoveryScope == request }
+    val ambiguous = if (request != null) candidates.size > 1 else ambiguousLabels.values.any { it > 1 }
     AlertDialog(
         onDismissRequest = { stopDiscovery(); onDismiss() },
         title = { Text(if (candidate == null) "Notification Autopilot" else "Watch this conversation?") },
@@ -87,8 +99,15 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Local alerts only. No replies are sent. No message content is saved.")
+                if (request != null) {
+                    Text("WhatsApp: ${request.label}")
+                    if (request.requestedAutoReply) {
+                        Text("Automatic replies are not available. You can start alerts instead.")
+                    }
+                }
                 when {
-                    !supported -> Text("This pilot requires Android 11 or newer.")
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> Text("This pilot requires Android 11 or newer.")
+                    !supported -> Text("The notification listener is not available in this build.")
                     candidate != null -> {
                         Text("${appName(candidate.packageName)}: ${candidate.label.take(80)}")
                         Text("Omni will watch only this conversation, starting with new notifications.")
@@ -100,6 +119,7 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
                     else -> {
                         if (rule != null) {
                             Text("Watch active: ${appName(rule.packageName)}")
+                            if (request != null) Text("Stop the current watch before choosing a different conversation.")
                             Text("Matching events: ${rule.matchedCount}")
                             if (rule.lastMatchedAtMs > 0) {
                                 val time = remember(rule.lastMatchedAtMs) {
@@ -125,24 +145,40 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
                         } else if (rule == null) {
                             if (status.discovering) {
                                 Text(
-                                    if (status.candidates.isEmpty())
-                                        "Waiting for a new supported direct-message notification. Android might not identify every chat."
-                                    else "Choose one conversation to watch. Only newly observed chats are shown."
+                                    when {
+                                        request != null && candidates.isEmpty() ->
+                                            "Waiting for a new direct notification with this exact name. Android might not identify every chat."
+                                        candidates.isEmpty() ->
+                                            "Waiting for a new supported direct-message notification. Android might not identify every chat."
+                                        else -> "Choose one conversation to watch. Only newly observed chats are shown."
+                                    }
                                 )
-                                status.candidates.forEach { item ->
+                                candidates.forEach { item ->
                                     TextButton(
                                         enabled = isUnambiguous(item),
-                                        onClick = { picked = item },
+                                        onClick = {
+                                            if (request != null) NotificationAutopilot.start(context, item)
+                                            else picked = item
+                                        },
                                         modifier = Modifier.fillMaxWidth()
-                                    ) { Text("${appName(item.packageName)}: ${item.label.take(80)}") }
+                                    ) {
+                                        val name = "${appName(item.packageName)}: ${item.label.take(80)}"
+                                        Text(if (request != null) "Start alerts for $name" else name)
+                                    }
                                 }
-                                if (ambiguousLabels.values.any { it > 1 }) {
+                                if (ambiguous) {
                                     Text("Same-name conversations are disabled. Restart discovery and receive a new notification only from the intended conversation.")
                                 }
-                                TextButton(onClick = ::stopDiscovery) { Text("Stop finding conversations") }
+                                if (request == null) {
+                                    TextButton(onClick = ::stopDiscovery) { Text("Stop finding conversations") }
+                                } else if (ambiguous) {
+                                    TextButton(onClick = { NotificationAutopilot.setDiscovery(true, request) }) {
+                                        Text("Restart discovery")
+                                    }
+                                }
                             } else {
                                 Text("Find a direct conversation in WhatsApp, Telegram, or Messenger from a new notification.")
-                                TextButton(onClick = { NotificationAutopilot.setDiscovery(true) }) {
+                                TextButton(onClick = { NotificationAutopilot.setDiscovery(true, request) }) {
                                     Text("Find a conversation")
                                 }
                             }

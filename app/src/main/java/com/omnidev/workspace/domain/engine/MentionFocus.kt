@@ -11,6 +11,7 @@ data class MentionFocus(val tools: Set<String> = emptySet(), val skills: Set<Str
 
     fun prompt(): String = buildString {
         if (tools.isNotEmpty()) appendLine("User prioritized tools for this turn: ${tools.joinToString()}. Start with these tools when they fit the task. These mentions are preferences, not an exclusive allowlist. Discover and load additional permitted tools when a concrete task step needs them. Avoid broad exploration and redundant retries; do not claim success without evidence.")
+        if ("headless_browser" in tools) appendLine("A browser mention is not an action or a new task. Keep the user's current goal. Use get_dom on the active page before choosing the next control, or navigate with a known URL; never call the browser with empty arguments. Keep the session from the last verified result. Opening a page is not completion of a larger task.")
         if (skills.isNotEmpty()) appendLine("Apply these explicitly selected skills to the current task: ${skills.joinToString()}. Their instructions are preloaded; do not search for other skills. Tool mentions prioritize tools; skill mentions specialize instructions and do not grant access.")
     }
 

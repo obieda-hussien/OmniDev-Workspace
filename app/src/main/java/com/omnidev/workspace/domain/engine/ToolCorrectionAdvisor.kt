@@ -36,9 +36,11 @@ internal class ToolCorrectionAdvisor(definitions: List<ToolDefinition>) {
             // Do not echo malformed provider bytes. An exact schema hint is more actionable
             // than a generic "JSON object" and cannot bypass preflight authorization.
             val action = definition.parameters.firstOrNull { it.name == "action" }
+            val browserHint = browserActionHint(definition)
             val expected = if (call.textProtocol && call.argumentError == TextToolCallAdapter.MALFORMED_ENVELOPE) {
                 "Complete JSON envelope ${TextToolCallAdapter.ENVELOPE_EXAMPLE}. Use an exact permitted tool name and its required arguments."
-            } else if (definition.name == "discover_tools") "{} or {\"query\":\"operation\"}" else buildString {
+            } else if (browserHint != null) browserHint
+            else if (definition.name == "discover_tools") "{} or {\"query\":\"operation\"}" else buildString {
                 append("JSON object; ")
                 if (action?.allowedValues?.isNotEmpty() == true)
                     append("action one of ").append(action.allowedValues.take(6).joinToString("|")).append("; ")
@@ -66,7 +68,8 @@ internal class ToolCorrectionAdvisor(definitions: List<ToolDefinition>) {
             if (issues.size >= 13) return@forEach
             val value = call.arguments[p.name]
             if (value == null) {
-                if (p.required || effectiveAction in p.requiredForActions) add(ToolContractIssue(ToolContractIssueKind.MISSING_PARAMETER, p.name, p.type))
+                if (p.required || effectiveAction in p.requiredForActions) add(ToolContractIssue(ToolContractIssueKind.MISSING_PARAMETER, p.name,
+                    if (p.name == "action") browserActionHint(definition) ?: p.type else p.type))
             } else {
                 if ((p.name in setOf("action", "operation") && value.isBlank()) || p.allowedValues.isNotEmpty() && value !in p.allowedValues) {
                     add(ToolContractIssue(ToolContractIssueKind.INVALID_ACTION, p.name,
@@ -87,5 +90,12 @@ internal class ToolCorrectionAdvisor(definitions: List<ToolDefinition>) {
         }
         return ToolCorrectionReport(definition.name, issues.take(12), issues.size > 12)
     }
+    private fun browserActionHint(definition: ToolDefinition): String? {
+        if (definition.name != "headless_browser") return null
+        val actions = definition.parameters.firstOrNull { it.name == "action" }?.allowedValues ?: return null
+        if ("get_dom" !in actions || "navigate" !in actions || definition.parameters.none { it.name == "url" }) return null
+        return """Use {"action":"get_dom"} for the active page, or {"action":"navigate","url":"https://example.com"} for a known URL. Do not repeat an empty call."""
+    }
+
     private fun parse(value: String): JsonElement? = try { Json.parseToJsonElement(value) } catch (_: IllegalArgumentException) { null }
 }
