@@ -3,6 +3,9 @@ package com.omnidev.workspace.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -18,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import com.omnidev.workspace.data.autopilot.YouTubeUploadWatch
 import com.omnidev.workspace.domain.autopilot.YouTubeWatchPolicy
 import kotlinx.coroutines.CancellationException
@@ -41,6 +45,11 @@ private fun YouTubeWatchDialog(onDismiss: () -> Unit) {
     var rule by remember { mutableStateOf<YouTubeUploadWatch.Rule?>(null) }
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
+    val notifications = remember(context) { NotificationManagerCompat.from(context) }
+    var notificationsEnabled by remember(notifications) { mutableStateOf(notifications.areNotificationsEnabled()) }
+    val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        notificationsEnabled = notifications.areNotificationsEnabled()
+    }
     suspend fun refresh() {
         rule = withContext(Dispatchers.IO) { YouTubeUploadWatch.current(context.applicationContext) }
     }
@@ -75,6 +84,16 @@ private fun YouTubeWatchDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Looks for new uploads to one public channel. Android can delay the 15-minute checks.")
                 Text("No sign-in, likes, or transcript summaries.")
+                if (supported && !notificationsEnabled) {
+                    Text("Notifications are off. You can still see the latest detected upload here.")
+                    TextButton(onClick = {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        if (runCatching { notificationSettings.launch(intent) }.isFailure) {
+                            message = "Could not open notification settings. Enable notifications in Android Settings."
+                        }
+                    }) { Text("Open notification settings") }
+                }
                 val active = rule
                 when {
                     !supported -> Text("Requires Android 11 or newer.")
@@ -90,7 +109,10 @@ private fun YouTubeWatchDialog(onDismiss: () -> Unit) {
                             }) { Text("Open video") }
                         } else Text("No new upload recorded yet.")
                         TextButton(onClick = { change(false) }, enabled = !busy) { Text("Stop watching") }
-                        TextButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Text("Refresh status") }
+                        TextButton(onClick = {
+                            notificationsEnabled = notifications.areNotificationsEnabled()
+                            scope.launch { refresh() }
+                        }, enabled = !busy) { Text("Refresh status") }
                     }
                     !busy -> {
                         OutlinedTextField(value = input, onValueChange = { input = it.take(180) },
