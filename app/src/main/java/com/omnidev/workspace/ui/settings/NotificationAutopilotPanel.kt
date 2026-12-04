@@ -92,6 +92,10 @@ private fun NotificationAutopilotDialog(onDismiss: () -> Unit) {
                     candidate != null -> {
                         Text("${appName(candidate.packageName)}: ${candidate.label.take(80)}")
                         Text("Omni will watch only this conversation, starting with new notifications.")
+                        candidate.directReplyOffered?.let { offered ->
+                            Text(if (offered) "This notification offers a direct-reply action. Omni won't use it in this pilot."
+                                 else "This notification doesn't offer a supported direct-reply action.")
+                        }
                     }
                     else -> {
                         if (rule != null) {

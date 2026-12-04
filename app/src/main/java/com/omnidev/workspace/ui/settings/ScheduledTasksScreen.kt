@@ -187,7 +187,10 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            NotificationAutopilotEntry()
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                NotificationAutopilotEntry()
+                WorkActivityEntry()
+            }
             YouTubeWatchEntry()
             // ── Filter tabs ───────────────────────────────────────────
             Row(

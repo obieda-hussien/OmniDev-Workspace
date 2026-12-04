@@ -71,11 +71,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -83,9 +85,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import com.omnidev.workspace.data.tools.BrowserAlerts
+import com.omnidev.workspace.data.tools.PasswordAutofillTarget
 import com.omnidev.workspace.data.vault.VaultAccessPolicy
 import com.omnidev.workspace.ui.motion.OmniAnimatedVisibility as AnimatedVisibility
 import com.omnidev.workspace.ui.motion.OmniIconButton
@@ -134,12 +139,14 @@ fun BrowserViewerScreen(
     val browserError by viewModel.browserError.collectAsStateWithLifecycle()
     val browserHostResumed = rememberHostResumed()
     var autofillHelp by remember { mutableStateOf(false) }
+    var pendingAutofill by remember { mutableStateOf<Pair<String, String>?>(null) }
     var adBlockHelp by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var notificationHelp by remember { mutableStateOf(false) }
     LaunchedEffect(browserHostResumed) {
         if (!browserHostResumed) {
             autofillHelp = false
+            pendingAutofill = null
             adBlockHelp = false
             showMenu = false
             notificationHelp = false
@@ -174,6 +181,23 @@ fun BrowserViewerScreen(
         )
     }
     val activeSession = sessions.firstOrNull { it.isActive } ?: sessions.firstOrNull()
+    val windowInfo = LocalWindowInfo.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentAutofillTarget = activeSession?.takeUnless { it.isIncognito }?.let { it.id to it.currentUrl }
+    LaunchedEffect(pendingAutofill, currentAutofillTarget, showMenu, browserHostResumed, windowInfo, lifecycle) {
+        val request = pendingAutofill ?: return@LaunchedEffect
+        if (showMenu || !browserHostResumed || request != currentAutofillTarget) {
+            pendingAutofill = null
+            return@LaunchedEffect
+        }
+        // The popup keeps window focus through its exit animation.
+        val focused = PasswordAutofillTarget.awaitWindowFocus(snapshotFlow { windowInfo.isWindowFocused })
+        if (pendingAutofill != request || showMenu) return@LaunchedEffect
+        pendingAutofill = null
+        if (focused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !viewModel.requestPasswordAutofill(request.first, request.second)
+        ) autofillHelp = true
+    }
 
     // Pass the Activity context to the manager on every composition so that
     // WebViews created for new sessions use it for hardware-accelerated rendering.
@@ -252,7 +276,10 @@ fun BrowserViewerScreen(
                     }
                 },
                 actions = {
-                    OmniIconButton(onClick = { showMenu = true }) {
+                    OmniIconButton(onClick = {
+                        pendingAutofill = null
+                        showMenu = true
+                    }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "Browser menu")
                     }
                     DropdownMenu(expanded = showMenu && browserHostResumed, onDismissRequest = { showMenu = false }) {
@@ -273,7 +300,7 @@ fun BrowserViewerScreen(
                         if (activeSession != null && !activeSession.isIncognito) {
                             DropdownMenuItem(text = { Text("Passwords & Autofill") }, onClick = {
                                 showMenu = false
-                                if (!viewModel.requestPasswordAutofill(activeSession.id, activeSession.currentUrl)) autofillHelp = true
+                                pendingAutofill = activeSession.id to activeSession.currentUrl
                             })
                             if (activeSession.currentUrl.startsWith("https://")) {
                                 DropdownMenuItem(text = { Text("Open full browser for Web Push") }, onClick = {
