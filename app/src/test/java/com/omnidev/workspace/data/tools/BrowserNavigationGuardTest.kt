@@ -114,4 +114,19 @@ class BrowserNavigationGuardTest {
             "https://example.com", "about:blank", "", true
         )?.classification)
     }
+    @Test fun `passkey rejection and required two factor are distinct from completed login`() {
+        val page = "https://example.com/users/sign_in"
+        assertEquals("BROWSER_PASSKEY_FAILED", BrowserNavigationGuard.verify(
+            page, page, page, "Two-factor authentication", true, authSignal = "PASSKEY_FAILED"
+        )?.classification)
+        assertEquals("BROWSER_MFA_REQUIRED", BrowserNavigationGuard.verify(
+            page, page, page, "Sign in", true, authSignal = "MFA_REQUIRED"
+        )?.classification)
+        assertEquals("BROWSER_HTTP_ERROR", BrowserNavigationGuard.verify(
+            page, page, page, "Sign in", true, httpStatus = 401
+        )?.classification)
+        assertEquals("BROWSER_CHALLENGE", BrowserNavigationGuard.verify(
+            page, page, page, "Just a moment", true, httpStatus = 403, authSignal = "MFA_REQUIRED"
+        )?.classification)
+    }
 }
