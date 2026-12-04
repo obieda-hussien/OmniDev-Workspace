@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.omnidev.workspace.data.admin.CredentialInputGate
 import com.omnidev.workspace.util.normalizeLeadingSlashHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -242,7 +243,9 @@ class HeadlessBrowserManager(context: Context) {
         val view = session.webView ?: return false
         if (!PasswordAutofillTarget.matches(
                 visibleSessionId, visibleUrl, session.id, view.url, session.isIncognito, session.isPageLoading,
-                rendererVisible = view.isAttachedToWindow && view.isShown && view.windowVisibility == View.VISIBLE
+                rendererVisible = view.isAttachedToWindow && view.isShown && view.windowVisibility == View.VISIBLE,
+                windowFocused = view.hasWindowFocus(),
+                protectedInput = CredentialInputGate.entering
             )) return false
         val manager = view.context.getSystemService(android.view.autofill.AutofillManager::class.java) ?: return false
         if (!manager.isEnabled) return false

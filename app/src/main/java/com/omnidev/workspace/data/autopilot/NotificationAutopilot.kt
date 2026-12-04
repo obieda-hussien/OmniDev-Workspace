@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.omnidev.workspace.R
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
+import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -42,6 +43,7 @@ internal data class AutopilotCandidate(
     val conversationKey: String,
     val label: String,
     val observedAtMs: Long = 0,
+    val directReplyOffered: Boolean? = null,
 )
 
 internal data class AutopilotStatus(
@@ -183,7 +185,8 @@ internal object NotificationAutopilot {
         val request = change.get()
         val candidate = if (snapshot.discovering) {
             val label = sender.name.toString().filterNot(Char::isISOControl).trim().take(72)
-            if (label.isBlank()) null else AutopilotCandidate(pkg, key, label, now)
+            if (label.isBlank()) null else AutopilotCandidate(pkg, key, label, now,
+                directReplyOffered = whatsappReplyPreview(sbn))
         } else null
         io.launch {
             if (listener.get() !== token || change.get() != request || !available(app) || !ensureLoaded(app)) return@launch
@@ -205,6 +208,28 @@ internal object NotificationAutopilot {
             }
             if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }
+    }
+
+    /** Only observes action metadata; never retains or invokes the PendingIntent. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun whatsappReplyPreview(sbn: StatusBarNotification): Boolean? {
+        if (!WhatsAppReplyPreview.isWhatsApp(sbn.packageName)) return null
+        val actions = sbn.notification.actions.orEmpty()
+            .filter { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY }
+            .map { action ->
+                val intent = action.actionIntent
+                val restricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (action.isAuthenticationRequired || intent?.isImmutable == true)
+                WhatsAppReplyPreview.Action(
+                    creatorMatches = intent?.creatorPackage == sbn.packageName,
+                    sameProfile = intent?.creatorUserHandle == sbn.user,
+                    standardAction = !action.isContextual && !restricted,
+                    freeFormFields = action.remoteInputs.orEmpty().count {
+                        it.allowFreeFormInput && it.resultKey.isNotBlank()
+                    },
+                )
+            }
+        return WhatsAppReplyPreview.available(sbn.packageName, actions)
     }
 
     private fun fresh(at: Long, now: Long): Boolean = at > 0 && at <= now && now - at <= MAX_EVENT_AGE_MS
