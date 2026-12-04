@@ -95,6 +95,10 @@
     "sha256": "e169326c07e98035ca996e087bffceb1782184e9b2cdb131a9ee38546172d66e",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/domain/autopilot/WhatsAppWatchCommand.kt": {
+    "sha256": "03a4fcc83499ba3cff1f87b4f7d1e411252671bf79b0bcfee6be2cf7103da9f4",
+    "purpose": "Match explicit Arabic and English WhatsApp watch requests; not displayed as authored prose."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/AutomaticToolRouter.kt": {
     "sha256": "5528d59883f8d754e5b79443d6443fc546bcfd4119c57e660b6d88dec1e248fc",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -139,6 +143,10 @@
     "purpose": "Functional multilingual input matching and localized fixed responses.",
     "sha256": "8be92692ac294739c8d1ed45737b8adb82fc9aa706cf4320e65e5366b5547d71"
   },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/ResumeCommand.kt": {
+    "sha256": "34e60e3f60124744a7b6719526327b8fa7d44a7a2d30f3742044ac9181ca31c0",
+    "purpose": "Recognize bare Arabic resume commands, never display prose."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/RunToolCatalog.kt": {
     "sha256": "2d5227226010f4b06567db56daf73d7a59ba81022e9c2015a4056d22537ba78b",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -160,7 +168,7 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/UnfulfilledPromiseDetector.kt": {
-    "sha256": "0b41f32354147eb493629da63296c00aa52979a90475088080e69aa824ad6a8c",
+    "sha256": "faa834ef54bebb17cc9c5efd4b1b9bbdb42eeab53d90d0c8b5746251160e027c",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishGate.kt": {
@@ -174,10 +182,6 @@
   "app/src/main/java/com/omnidev/workspace/domain/planning/StructuredPlan.kt": {
     "sha256": "ded03f56d699efdaa36bf6d29d70f4fb1bd99d23681a7eda3618b5ed5eccc39b",
     "purpose": "Recognize explicit Arabic user constraints during planning; never display prose."
-  },
-  "app/src/main/java/com/omnidev/workspace/ui/chat/ChatViewModel.kt": {
-    "purpose": "Functional multilingual input matching.",
-    "sha256": "40f3192296fad1fb1afcd312e879017b0a65415f9ac2a525506f556041031155"
   },
   "app/src/main/java/com/omnidev/workspace/ui/settings/SettingsCatalog.kt": {
     "sha256": "326546fae5f661806d1ce238f531f205dd3f7ff5027ff3bab1bf93e75bf1d59b",

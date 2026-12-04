@@ -44,6 +44,7 @@ import com.omnidev.workspace.ui.companion.ChatCompanionHost
 import com.omnidev.workspace.ui.companion.companionViewport
 import com.omnidev.workspace.ui.companion.companionActivity
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
+import com.omnidev.workspace.ui.settings.NotificationAutopilotDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,6 +53,15 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     var exportSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
     val hostResumed = rememberHostResumed()
     val actionApproval by viewModel.actionConfirmation.request.collectAsStateWithLifecycle()
+    val watchSetup by viewModel.whatsAppWatchSetup.collectAsStateWithLifecycle()
+    watchSetup?.let { setup ->
+        if (setup.sessionId == state.currentSessionId && actionApproval == null) {
+            NotificationAutopilotDialog(
+                onDismiss = { viewModel.dismissWhatsAppWatchSetup(setup) },
+                request = setup.request,
+            )
+        }
+    }
     DisposableEffect(viewModel, hostResumed, state.currentSessionId) {
         viewModel.actionConfirmation.setHostActive(hostResumed)
         onDispose { viewModel.actionConfirmation.setHostActive(false) }

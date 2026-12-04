@@ -670,7 +670,7 @@ ACTIONS:
                 ToolParameter("quality", "string", "Screenshot JPEG quality 1-100 (default 80)", false),
                 ToolParameter("min_score", "string", "Min readiness score 0.0-1.0 (set_min_readiness_score)", false),
                 ToolParameter("wait_network_idle", "string", "true to wait for network idle before action (default true)", false)
-            )
+            ).map(BrowserToolPolicy::bindActionRequirements)
         )
     )
 

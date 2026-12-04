@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.data.db.entities.ChatSessionEntity
 import com.omnidev.workspace.data.model.AttachmentMediaType
 import com.omnidev.workspace.data.model.AttachmentMeta
@@ -24,6 +25,7 @@ import com.omnidev.workspace.data.repository.SettingsRepository
 import com.omnidev.workspace.data.tools.CompositeToolManager
 import com.omnidev.workspace.data.tools.FileToolManager
 import com.omnidev.workspace.domain.attachment.AttachmentProcessor
+import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import com.omnidev.workspace.domain.engine.AdaptiveModeRouter
 import com.omnidev.workspace.domain.engine.AgentExecutionPhase
 import com.omnidev.workspace.domain.engine.AgentEvent
@@ -151,6 +153,13 @@ class ChatViewModel(
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
     private val activeRunId = AtomicLong(0L)
+    internal data class WhatsAppWatchSetup(val sessionId: Long, val request: WhatsAppWatchCommand)
+    private val _whatsAppWatchSetup = MutableStateFlow<WhatsAppWatchSetup?>(null)
+    internal val whatsAppWatchSetup = _whatsAppWatchSetup.asStateFlow()
+
+    internal fun dismissWhatsAppWatchSetup(setup: WhatsAppWatchSetup) {
+        _whatsAppWatchSetup.compareAndSet(setup, null)
+    }
     @Volatile private var currentAgentJob: Job? = null
     @Volatile private var resumePreparationJob: Job? = null
     private var resumeTargetSessionId: Long? = null
@@ -970,8 +979,9 @@ class ChatViewModel(
         }
         val state = _uiState.value
         if (!state.isProcessing && state.activeMode == OmniMode.AGENT && state.pendingAttachments.isEmpty() &&
-            state.replyingTo == null && state.inputText.trim().lowercase() in setOf("continue", "resume", "كمل", "كمّل") &&
-            state.messages.lastOrNull()?.content?.startsWith("Execution checkpoint (auto-saved)") == true) {
+            state.replyingTo == null && com.omnidev.workspace.domain.engine.ResumeCommand.matches(state.inputText) &&
+            state.messages.lastOrNull()?.let { it.role == MessageRole.ASSISTANT &&
+                it.content.startsWith("Execution checkpoint (auto-saved)") } == true) {
             val lastRequest = state.messages.lastOrNull { it.role == MessageRole.USER }
             val task = state.recoveryTasks.singleOrNull { it.sessionId != null && it.sessionId == state.currentSessionId &&
                 (it.originalRequest == lastRequest?.userInput || it.originalRequest == lastRequest?.content) }
@@ -1076,13 +1086,15 @@ class ChatViewModel(
             _uiState.update { it.copy(errorMessage = error.message) }; return
         }
         val mode = OmniMode.constrain(state.activeMode)
+        val whatsAppWatch = if (!focus.active && replacing == null && state.replyingTo == null &&
+            assistantWorkspace == null && attachments.isEmpty()) WhatsAppWatchCommand.parse(input) else null
         val inventoryRequest = if (!focus.active && attachments.isEmpty() && assistantWorkspace == null &&
             (replacing?.user?.replyToMessageId ?: state.replyingTo?.messageId) == null && compositeToolManager != null) {
             val priorUser = (replacing?.prefix ?: state.messages).filter { it.role == MessageRole.USER }
                 .takeLast(5).map { it.userInput ?: it.content }
             com.omnidev.workspace.domain.engine.GoogleToolInventory.request(input, priorUser)
         } else null
-        val matchingRoutine = if (inventoryRequest == null && !focus.active && mode != OmniMode.CHAT && attachments.isEmpty())
+        val matchingRoutine = if (whatsAppWatch == null && inventoryRequest == null && !focus.active && mode != OmniMode.CHAT && attachments.isEmpty())
             compositeToolManager?.learnedRoutineTool?.let {
                 com.omnidev.workspace.data.routines.RoutineMatcher.match(input, it.hub.store.list())
             } else null
@@ -1091,13 +1103,15 @@ class ChatViewModel(
             scopePath == null && !state.isGodModeEnabled) {
             _uiState.update { it.copy(errorMessage = "These tools need Agent mode. Set a Target Context before sending.") }; return
         }
-        if (mode != OmniMode.CHAT && mode != OmniMode.AUTO && scopePath == null && !state.isGodModeEnabled && matchingRoutine == null && inventoryRequest == null && !isLearnedTaskRequest(input)) {
+        if (whatsAppWatch == null && mode != OmniMode.CHAT && mode != OmniMode.AUTO && scopePath == null &&
+            !state.isGodModeEnabled && matchingRoutine == null && inventoryRequest == null && !isLearnedTaskRequest(input)) {
             _uiState.update { it.copy(errorMessage = "Please set a Target Context before sending messages.") }
             return
         }
 
+        _whatsAppWatchSetup.value = null
         val runId = activeRunId.incrementAndGet()
-        currentSteering = if (matchingRoutine == null && (mode == OmniMode.AGENT || mode == OmniMode.SWARM)) RunSteering() else null
+        currentSteering = if (whatsAppWatch == null && matchingRoutine == null && (mode == OmniMode.AGENT || mode == OmniMode.SWARM)) RunSteering() else null
         val sessionReady = CompletableDeferred<Long>()
         runSessionReady = sessionReady
         val followUpIds = linkedSetOf<String>()
@@ -1193,6 +1207,22 @@ class ChatViewModel(
                     }
                 }
                 sessionReady.complete(sessionId)
+                if (whatsAppWatch != null) {
+                    val supported = NotificationAutopilot.supported(context)
+                    val answer = when {
+                        !supported -> "WhatsApp Notification Autopilot is not available on this build or Android version. No watch or reply was started."
+                        whatsAppWatch.requestedAutoReply ->
+                            "Automatic WhatsApp replies are not available. Notification Autopilot can alert you after you select the exact conversation."
+                        else -> "Choose the exact WhatsApp conversation in Notification Autopilot to start alerts."
+                    }
+                    val message = ChatMessage(MessageRole.ASSISTANT, answer)
+                    if (isPersistableSessionId(sessionId)) chatRepository?.saveMessage(sessionId, message)
+                    if (runId == activeRunId.get() && _uiState.value.currentSessionId == sessionId) {
+                        _uiState.update { it.copy(messages = it.messages + message) }
+                        if (supported) _whatsAppWatchSetup.value = WhatsAppWatchSetup(sessionId, whatsAppWatch)
+                    }
+                    return@launch
+                }
                 if (inventoryRequest != null) {
                     val settings = _uiState.value.chatSettings
                     val permitted = if (settings.toolAccessMode.name == "DISABLED") emptyList()
