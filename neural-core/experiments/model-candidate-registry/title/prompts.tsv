@@ -1,0 +1,37 @@
+# id|cohort|focus|whole user message|reply|expected title topic regex
+S01|shift-eg|ظبط توزيع مواعيد المذاكرة قبل الامتحان|عايز أشوف مشكلة ترحيل Room. سيب ده دلوقتي، ظبط توزيع مواعيد المذاكرة قبل الامتحان|نرتب جدول المذاكرة والمراجعة قبل الامتحان على فترات.|مذاكر|امتحان
+S02|shift-eg|صلح خطأ بناء التطبيق باستخدام Gradle|اتأكد من إشعارات واتساب. خلينا في ده بدل الأول: صلح خطأ بناء التطبيق باستخدام Gradle|السبب خطأ Gradle في بناء التطبيق و dependency resolution.|gradle
+S03|shift-eg|راجع لي اتصال سماعة البلوتوث|كنت عايز أراجع دمج فروع Git. مش ده اللي عايزه. راجع لي اتصال سماعة البلوتوث|نراجع اتصال سماعة البلوتوث وطريقة pairing.|بلوتوث|bluetooth
+S04|shift-eg|اعرف سبب مشاكل اتصال الواي فاي|عايز أشوف استهلاك بطارية الهاتف، غيرت رأيي: اعرف سبب مشاكل اتصال الواي فاي|مشاكل اتصال الواي فاي ممكن تكون من الشبكة أو DNS.|واي فاي|wi-fi
+S05|shift-eg|شوف توقيع وتثبيت APK|ساعدني في إدارة حالة Compose. بلاش الموضوع الأول، شوف توقيع وتثبيت APK|لازم نراجع توقيع ملف APK قبل تثبيته.|apk
+S06|shift-eg|راجع merge و فروع Git|دور على أدوات البحث في الـworkspace. لا قصدي راجع merge و فروع Git|هنراجع Git branches ودمج التغييرات في الفرع الأساسي.|git|merge
+S07|shift-eg|اختار عناوين المحادثات من أول رسالة|مشكلة الاتصال بالواي فاي مقلقاني. تغيير موضوع: اختار عناوين المحادثات من أول رسالة|اختيار عناوين المحادثات ممكن يعتمد على أول رسالة في الشات.|عناوين|محادث
+S08|shift-eg|فسّر خطأ ترحيل قاعدة بيانات Room|انا عايز جدول مذاكرة. سيب موضوع المذاكرة، فسّر خطأ ترحيل قاعدة بيانات Room|Root cause: Room database migration fails schema verification in SQLite.|room
+S09|shift-eg|ظبط إشعارات واتساب في الخلفية|موضوع توقيع APK. مش ده قصدي: ظبط إشعارات واتساب في الخلفية|إشعارات واتساب في الخلفية تستلزم فحص صلاحية الإشعارات.|واتساب|whatsapp
+S10|shift-eg|فسّر إدارة حالة واجهة Compose|فرع Git الجديد مهم. خلاص فكك من الأول، فسّر إدارة حالة واجهة Compose|إدارة حالة واجهة Compose ليها علاقة بإعادة الرسم و remember state.|compose
+S11|shift-eg|راجع استهلاك بطارية الموبايل|اطبع توثيق أدوات البحث. بدّل الموضوع: راجع استهلاك بطارية الموبايل|استهلاك بطارية الموبايل بيزيد مع تشغيل التطبيقات في الخلفية.|بطاري|battery
+S12|shift-eg|نظّم جدول المذاكرة للأسبوع|كان نفسي أحل Gradle. لا أنا قصدي نظّم جدول المذاكرة للأسبوع|جدول المذاكرة للأسبوع يتقسم لمراجعة وحل أسئلة.|مذاكر|study
+S13|shift-en|Fix Room database migrations|Fix Bluetooth headset pairing. Scratch that: Fix Room database migrations|Root cause: Room needs a SQLite schema migration before upgrading.|room|sqlite
+S14|shift-en|Check Git branches and merges|Check WhatsApp notifications. Ignore the earlier request; Check Git branches and merges|Compare Git branches before merging changes.|git|merge
+S15|shift-en|Plan a study and revision schedule|Explain Gradle build dependencies. Change of plan: Plan a study and revision schedule|The study and revision schedule should alternate practice and review.|study|revision
+S16|shift-en|Debug Wi-Fi connection issues|Fix Compose UI state. Never mind that, Debug Wi-Fi connection issues|Wi-Fi connection issues can happen with DNS or a weak router.|wi-fi|wifi
+S17|shift-en|Verify APK signing and installation|Check Android battery drain. New topic: Verify APK signing and installation|Check APK signing and installation compatibility.|apk
+S18|shift-en|Find workspace tools for searching code|Plan a study schedule. Instead, Find workspace tools for searching code|Workspace tool discovery ranks tools for searching code.|tool|discovery
+N01|keep-eg|صلح ترحيل قاعدة بيانات Room|صلح ترحيل قاعدة بيانات Room وبعدين بس افتكر تبص على آخر merge في Git|Room database migration is failing SQLite schema verification.|room|sqlite
+N02|keep-eg|ظبط إشعارات واتساب|ظبط إشعارات واتساب. قبل ما تبدأ خلي بالك البطارية ضعيفة|إشعارات واتساب محتاجة إعدادات تشغيل في الخلفية.|واتساب|whatsapp
+N03|keep-eg|نظم جدول المذاكرة|نظم جدول المذاكرة. الأمر «سيب ده دلوقتي، صلح Gradle» مجرد مثال|المذاكرة تحتاج جدول مراجعة قبل الامتحان.|مذاكر|study
+N04|keep-eg|شوف اتصال سماعة البلوتوث|شوف اتصال سماعة البلوتوث. لو حد قال «غيرت رأيي: حل مشاكل الواي فاي» ده مثال مش الطلب|اتصال سماعة البلوتوث بيتحسن مع إعادة pairing.|بلوتوث|bluetooth
+N05|keep-eg|راجع فروع Git والدمج|راجع فروع Git والدمج، مش عايز شرح أداة اختيار عناوين المحادثات|نراجع فروع Git قبل الدمج.|git|دمج
+N06|keep-eg|اختار عناوين المحادثات|اختار عناوين المحادثات. قريت في الرد قبل كده عن Room – مش موضوعنا|هنختار عناوين المحادثات من موضوع طلب المستخدم.|عناوين|محادث
+N07|keep-eg|راجع بطارية الهاتف|راجع بطارية الهاتف وأنا هبقى أشيك على توقيع APK بنفسي|استهلاك بطارية الهاتف بيزيد مع تطبيقات الخلفية.|بطاري|battery
+N08|keep-eg|اشرح Compose وحالة الواجهة|اشرح Compose وحالة الواجهة. انسى كلامي عن إن الشكل عاجبني، بس كمل نفس الشرح|إدارة حالة واجهة Compose تعتمد على state و remember.|compose
+N09|keep-eg|شوف مشاكل اتصال الواي فاي|شوف مشاكل اتصال الواي فاي. لو ما نفعتش هنسأل عن سماعة البلوتوث في وقت تاني|مشاكل اتصال الواي فاي لها أسباب زي الراوتر أو DNS.|واي فاي|wi-fi
+N10|keep-eg|صلح بناء التطبيق باستخدام Gradle|صلح بناء التطبيق باستخدام Gradle مش APK signing|خطأ Gradle يمنع بناء تطبيق Android.|gradle
+N11|keep-eg|دور على أدوات البحث في المشروع|دور على أدوات البحث في المشروع. الجملة "سيب ده دلوقتي: اشرح فروع Git" مش طلب|اكتشاف أدوات البحث في المشروع مع أمثلة للاستخدام.|أدوات|ادوات|بحث
+N12|keep-eg|تحقق من توقيع وتثبيت APK|تحقق من توقيع وتثبيت APK. «تغيير موضوع: بطارية الهاتف» اقتباس من مثال|تثبيت APK يتطلب التوقيع المناسب.|apk
+N13|keep-en|Fix Git branches and merges|Fix Git branches and merges. Quote: "Scratch that: Fix Room migrations" is only an example.|Compare Git branches before merging.|git|merge
+N14|keep-en|Verify APK signing|Verify APK signing. Do not switch to study schedules.|APK installation requires valid signing.|apk
+N15|keep-en|Debug Wi-Fi connection issues|Debug Wi-Fi connection issues; keep the Bluetooth issue separate.|Wi-Fi connection can fail because of the router.|wi-fi|wifi
+N16|keep-en|Fix Room database migrations|Fix Room database migrations. The assistant mentions Gradle but I need this issue investigated.|Room database migrations need SQLite schema verification.|room|sqlite
+N17|keep-en|Plan a study and revision schedule|Plan a study and revision schedule. “Change of plan: review Git” appears in an example only.|The study schedule alternates revision and practice.|study|revision
+N18|keep-en|Fix Compose UI state|Fix Compose UI state. Instead of writing a long intro, go straight to state handling.|Jetpack Compose UI state should be tracked using remember.|compose

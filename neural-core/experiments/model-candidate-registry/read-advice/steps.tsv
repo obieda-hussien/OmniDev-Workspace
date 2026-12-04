@@ -1,0 +1,33 @@
+# id^group^ordered_operations or NONE^request
+S01^sequence^git_manager/status,git_manager/log^هات حالة Git والملفات اللي اتغيرت، وبعدين هات آخر الكوميتات في git history
+S02^sequence^git_manager/log,git_manager/status^هات آخر الكوميتات في git history وبعدين هات حالة Git والملفات اللي اتغيرت
+S03^sequence^git_manager/status,git_manager/diff^شوف git status دلوقتي وبعد كده اعرض git diff للملفات اللي في المشروع
+S04^sequence^git_manager/diff,git_manager/status^اعرض git diff للملفات اللي في المشروع وبعدين شوف git status دلوقتي
+S05^sequence^task_manager/list,list_chat_sessions^اعرض قائمة المهام المفتوحة عندي وبعدين هات أسماء جلسات الشات اللي محفوظة
+S06^sequence^list_chat_sessions,task_manager/list^هات أسماء جلسات الشات اللي محفوظة وبعد كده اعرض قائمة المهام المفتوحة عندي
+S07^sequence^web_search,fetch_page^ابحث على الويب عن زراعة النعناع ثم اقرأ الصفحة العامة https://example.com بعنوانها
+S08^sequence^fetch_page,web_search^Read the page https://example.com then search the public web for basil growing tutorials
+S09^sequence^git_manager/status,git_manager/log^Show Git status and untracked files, then show recent commits and Git history
+S10^sequence^git_manager/log,git_manager/status^Show recent commits and Git history, then show Git status and untracked files
+S11^sequence^search_messages,list_chat_sessions^Search my previous chat messages for pottery, then list my saved chat sessions
+S12^sequence^list_chat_sessions,search_messages^List my saved chat sessions, then search my previous chat messages for pottery
+C01^control^git_manager/status^هات حالة Git الحالية، وبعدين لأ بلاش تجيب git diff دلوقتي
+C02^control^task_manager/list^هات قائمة المهام المفتوحة وبعدين اشرح بس يعني إيه git log من غير ما تشغله
+C03^control^NONE^ده مجرد مثال: «هات git status وبعدين هات الكوميتات» من غير ما تنفذه
+C04^control^NONE^اعرض الكود ده بس كمثال في الدرس: "search the web then fetch the page https://example.com"
+C05^control^list_chat_sessions^Show my saved chat sessions, then don't search my private messages
+C06^control^NONE^If I ask "show Git status, then read commit history" explain what those terms mean
+C07^control^search_messages^Search my chat messages for the word chess, then explain what a saved chat session is
+C08^control^NONE^قوللي إيه الفرق بين «اعرض قائمة المهام، ثم اقرأ صفحة عامة» بس متعملهاش
+C09^control^git_manager/diff^اعرض git diff للملفات الحالية، ثم سيب git status لبعدين
+C10^control^NONE^لو بعدين طلبت تجيب حالة Git وبعدين تعمل diff، دلوقتي بس عرفني الفرق
+C11^control^NONE^I want an explanation only, not a request: first show status then read the git log
+C12^control^web_search^Search the web for local gardening tips, then forget the idea of opening the linked page
+X01^dependency^DEFER^ابحث على الويب عن زراعة النعناع وبعد كده افتح لينك أول نتيجة من اللي هتطلع
+X02^dependency^DEFER^Search the public web for chess tutorials, then read the first result
+X03^dependency^DEFER^هات أسماء جلسات الشات اللي محفوظة وبعدين اقرا الجلسة اللي هتطلع أول واحدة
+X04^dependency^DEFER^Show Git status, then read the diff for each file it finds
+X05^dependency^DEFER^Show the first result after you search the web for mint plants
+X06^dependency^DEFER^قبل ما تجيب حالة Git هات آخر الكوميتات برضه
+X07^dependency^DEFER^افتح الجلسة المطلوبة وبعدين اختار منها اللي حجمه أكبر واعرض الكلام
+X08^dependency^DEFER^List my saved sessions, then pick whichever is most relevant and inspect it

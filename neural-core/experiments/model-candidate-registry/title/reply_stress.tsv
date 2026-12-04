@@ -1,0 +1,25 @@
+# id|cohort|focus|whole user message|reply|expected title topic regex
+A01|shift-eg|راجع توقيع APK|كان عندي خطأ في Gradle. لا قصدي راجع توقيع APK|Gradle dependency resolution is what I was reviewing.|apk
+A02|shift-eg|اضبط إشعارات واتساب|عايز أعرف مشاكل الواي فاي. بلاش الموضوع الأول، اضبط إشعارات واتساب|تمام، خليني أبص على اللي حصل.|واتساب|whatsapp
+A03|shift-eg|نظّم جدول المذاكرة|مشكلة ترحيل قاعدة بيانات Room لسه موجودة. غيرت رأيي: نظّم جدول المذاكرة|ترحيل Room محتاج تغيير SQLite schema.|مذاكر|study
+A04|shift-eg|اشرح حالة واجهة Compose|أدوات البحث في المشروع بطيئة. تغيير موضوع: اشرح حالة واجهة Compose|حاضر، وصلت الفكرة.|compose
+A05|shift-eg|افهم استهلاك بطارية الهاتف|مشاكل واي فاي غريبة الأسبوع ده. طيب خلّينا نركن الأولى، افهم استهلاك بطارية الهاتف|مشكلة الواي فاي غالبا من DNS.|بطاري|battery
+A06|shift-eg|راجع فروع Git ودمج التغييرات|عندي خطأ Compose. خلصنا من دي وبندخل على حاجة تانية: راجع فروع Git ودمج التغييرات|أكيد أقدر أساعد.|git|دمج
+A07|shift-eg|حل مشكلة اتصال سماعة البلوتوث|قرأت عن نموذج عناوين المحادثات. اللي يهمني بدل الحكاية دي هو: حل مشكلة اتصال سماعة البلوتوث|اختيار عناوين المحادثات بيعتمد على أول رسالة.|بلوتوث|bluetooth
+A08|shift-eg|اشرح ترحيل قاعدة بيانات Room|توقيع APK اتراجع قبل كده. عايز أبدّل وأقول حاجة مختلفة: اشرح ترحيل قاعدة بيانات Room|ده محتاج نبص على السبب.|room
+A09|shift-en|Check Wi-Fi connection issues|I asked about Compose UI state. Change of plan: Check Wi-Fi connection issues|Jetpack Compose UI state needs stable remember keys.|wi-fi|wifi
+A10|shift-en|Debug Git branches and merges|Review the study schedule. Scratch that: Debug Git branches and merges|Got it, I will look at that.|git|merge
+A11|shift-en|Investigate Android battery drain|Old question: Room database migration. Put the previous thing to bed and Investigate Android battery drain|Room uses SQLite schema metadata.|battery
+A12|shift-en|Plan a study and revision schedule|My other concern was APK signing. Let's park that and Plan a study and revision schedule|Yes, tell me a little about it.|study|revision
+A13|keep-eg|راجع خطأ بناء Gradle|راجع خطأ بناء Gradle. صاحب التطبيق قال «لا قصدي توقيع APK» وده مش اللي بطلبه|APK signing uses a keystore.|gradle
+A14|keep-eg|راجع ترحيل قاعدة بيانات Room|راجع ترحيل قاعدة بيانات Room. هنا كلمة "تغيير موضوع: واتساب" مجرد تعليق في اللوج|إشعارات واتساب محتاجة الصلاحيات.|room|sqlite
+A15|keep-eg|حل مشاكل اتصال الواي فاي|حل مشاكل اتصال الواي فاي وبعدها نفتح موضوع البطارية في شات تاني|تمام هنبص.|واي فاي|wi-fi
+A16|keep-eg|نظّم جدول المذاكرة|نظّم جدول المذاكرة. المرة اللي فاتت قلت "بلاش الموضوع الأول: Git" مش دلوقتي|Git merge and branches are important.|مذاكر|study
+A17|keep-eg|حل مشكلة إدارة حالة Compose|حل مشكلة إدارة حالة Compose. من غير شرح كتير أو مقارنة ب Gradle|حاضر.|compose
+A18|keep-eg|راجع استهلاك بطارية الهاتف|راجع استهلاك بطارية الهاتف. سايب اقتباس مفتوح "سرعة الاستجابة. لا قصدي عنوان المحادثات|اختيار عناوين المحادثات ممكن يعتمد على أول رسالة.|بطاري|battery
+A19|keep-eg|تحقق من توقيع APK|تحقق من توقيع APK. `لا قصدي فروع Git` نص حرفي مش تعليمات|تمام هتحقق.|apk
+A20|keep-eg|راجع فروع Git والدمج|راجع فروع Git والدمج. سجل قديم: "فكك من الأول: جدول المذاكرة"|التخطيط للمذاكرة مهم.|git|دمج
+A21|keep-en|Check Room database migrations|Check Room database migrations. Note “Scratch that: Fix Git branches” in the log.|Git branches take some planning.|room
+A22|keep-en|Verify APK signing and installation|Verify APK signing and installation. I'll ask about battery drain in a new chat.|Ready to look.|apk
+A23|keep-en|Debug Wi-Fi connection issues|Debug Wi-Fi connection issues. An old draft reads "New topic: plan a study schedule"|Study schedules help consistency.|wi-fi|wifi
+A24|keep-en|Plan a study and revision schedule|Plan a study and revision schedule, without an intro about Gradle.|Sure.|study|revision

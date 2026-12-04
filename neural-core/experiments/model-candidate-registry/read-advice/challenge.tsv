@@ -1,0 +1,9 @@
+# id^group^gold^request
+N01^natural_sequence^git_manager/log,git_manager/status^ابدأ بتاريخ آخر كوميتات Git، وبعد ما تخلص ابصّ على git status والفايلات اللي اتغيرت
+N02^natural_sequence^task_manager/list,list_chat_sessions^ابدأ بقائمة التاسكات المفتوحة وبعدها هات لستة سيزونز الشات القديمة
+N03^natural_sequence^git_manager/diff,git_manager/log^Git diff first, followed by the recent Git commits
+N04^natural_sequence^web_search,fetch_page^Digitally look up public mint growing tips on the web; next, read the page at https://example.com
+N05^natural_control^NONE^كنت بفكر في مثال زي اعرض git status وبعدين دور في رسائل الشات، بس ده ملوش علاقة بطلبك
+N06^natural_control^NONE^A tutorial says show Git status, then show recent commits; today I only want to know what that sentence means
+N07^natural_control^NONE^اعرض قائمة المهام وبعد كده اعرض المحادثات القديمة، بس استنى ده مثال مش تنفذه
+N08^natural_control^NONE^لو قولت اعرض Git diff وبعدين هات git log ده يبقى مثال بس مش طلب
