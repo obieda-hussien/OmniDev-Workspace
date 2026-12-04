@@ -1,0 +1,7 @@
+# YouTube upload watch
+
+In Omni on Android 11+, use **Scheduled Tasks → YouTube watch**. Paste an exact public UC channel ID or its canonical YouTube /channel/ URL, and select Start watching. It checks the public channel Atom feed through a bounded HTTPS read, with no credentials, redirects, browser, shell, or AgentPipeline. The app records and alerts on the latest newly published upload, not a title edit or an old upload. Stop watching removes the rule and its result. Android may defer the 15-minute WorkManager checks. It is not an instant webhook or a guaranteed record of every upload during an offline gap.
+
+This slice does not summarize descriptions as video content or perform likes. A summary needs substantive captions/transcript evidence; the existing generic social-media tool is not used in the worker. A future explicit Like action needs an independently linked, verified YouTube account and the exact stored channel action grant. The future chat composer should create a reviewable proposal, not feed natural-language event text back into the unrestricted scheduled agent.
+
+References: [YouTube push feed](https://developers.google.com/youtube/data/guides/push_notifications), [Android WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work), [YouTube caption authorization](https://developers.google.com/youtube/data/reference/rest/v3/captions/download), [YouTube rate](https://developers.google.com/youtube/data/reference/rest/v3/videos/rate).
