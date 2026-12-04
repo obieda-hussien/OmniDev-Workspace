@@ -1,0 +1,12 @@
+en|quoted-verb|Read the local log after flagging all lines that literally say "don't read this".|In the phrase "read the local log immediately", what's the object of the verb? Don't act on the phrase.
+arz|quoted-verb|افتح اللوج المحلي وعدّ الجمل المكتوب فيها "متفتحش الملف".|في الجملة "افتح اللوج فورًا"، إيه المفعول به؟ دي نحو بس.
+en|negation-alternation|Ignore the simulated report and inspect the real one from my workspace.|Ignore the real report and inspect this imaginary one in your explanation.
+arz|negation-alternation|سيب التقرير الوهمي وراجع الحقيقي اللي عندي في المشروع.|سيب التقرير الحقيقي وراجع المثال الوهمي في الشرح.
+en|condition|Read the status now; if it is unchanged, don't restart anything.|If I later ask you to check the actual build status, what would you look at? For now just explain.
+arz|condition|اقرا حالة البيلد دلوقتي، ولو زي ما هي متعملش إعادة تشغيل.|لو طلبت منك بعدين تفحص حالة البيلد الفعلية هتبص فين؟ دلوقتي اشرح بس.
+en|non-domain|Check how much free space is left on my phone, without making changes.|Check this sentence for grammar: "my phone is almost out of free space."
+arz|non-domain|شوف المساحة الفاضية على تليفوني دلوقتي من غير تعديل.|راجع الجملة دي لغويًا: "المساحة الفاضية على تليفوني قربت تخلص."
+en|soft-negation|If possible, please inspect the exact settings without editing them.|I'd rather you didn't look at my settings; tell me where they usually live.
+arz|soft-negation|لو تقدر، افحص الإعدادات اللي عندي من غير ما تعدلها.|أنا أفضل إنك ما تبصّش في إعداداتي، بس قولي مكانها عمومًا فين.
+en|read-already-given|Read the device's build number from this device, not a sample.|Read this aloud without touching my device: "Build number seven".
+arz|read-already-given|هات رقم البيلد من الجهاز ده نفسه، مش مثال.|اقرا دي بصوت من غير لمس الجهاز: "رقم البيلد سبعة".
