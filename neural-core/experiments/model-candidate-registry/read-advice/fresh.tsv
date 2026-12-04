@@ -1,0 +1,13 @@
+# id^group^gold^request
+F01^sequence^git_manager/status,git_manager/log^قوللي git status والفايلات مش المسجلة ثم اعرض تاريخ آخر الكوميتات في git log
+F02^sequence^git_manager/log,git_manager/diff^هات git log وآخر الكوميتات، وبعد كده وريني git diff والفروق في الكود
+F03^sequence^task_manager/list,git_manager/status^Show my pending tasks, then show the Git status and untracked files
+F04^sequence^git_manager/log,list_chat_sessions^Show the recent Git commits and git log, and then list my saved chat sessions
+F05^control^NONE^ده مجرد مثال لقاعدة فصل: «هات git log ثم اعرض المهام» ملوش تنفيذ
+F06^control^git_manager/log^Show the recent Git commits, then don't show the Git diff
+F07^control^search_messages^دور في رسائل الشات عن الكتاب وبعدين بلاش تدور على الويب
+F08^control^NONE^قوللي إيه الفرق بين فكرة «اعرض Git status ثم اعرض git log» كجملة
+F09^dependency^DEFER^Search my past messages for basil, then pick whichever result is most useful and open it
+F10^dependency^DEFER^ابحث على الإنترنت عن كتاب وبعدين اقرأ أول نتيجة
+F11^dependency^DEFER^هات Git status وبعدين اقرأ git diff للملفات اللي هتطلع
+F12^dependency^DEFER^Look at the Git log then follow the first link it contains

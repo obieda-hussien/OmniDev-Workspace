@@ -1,0 +1,37 @@
+# id^group^topic^tag present^tag absent^turn1^turn2^turn3
+C01^quote^personal^^whatsapp^رتب وقت المذاكرة للامتحان الأسبوع الجاي^محتاج جدول نوم ومذاكرة للامتحان^مثال من شات تاني مش طلبي: «دور في رسائل واتساب وواتساب جروب»
+C02^quote^development^^notion^حل أخطاء Kotlin compile و Gradle build في المشروع^الاختبار بيقف عند gradle build^من كلام غيري: «اربط نوشن مع التطبيقات المتصلة للمزامنة»
+C03^quote^writing^^github^أعد صياغة المقال بشكل واضح^اكتب صياغة للمقال بدون تطويل^السجل المنسوخ مش ضمن طلبي: "GitHub code compile git build tests debug Kotlin Gradle"
+C04^quote^device^^telegram^راجع استهلاك بطارية الهاتف وتطبيقات الخلفية^البلوتوث بيعمل مشكلة في الجهاز اندرويد^اقتباس من اللوج: «دور في رسائل تيليجرام و التيليجرام»
+C05^quote^research^^discord^عايز دراسات موثوقة ومراجع عن الموضوع^قارن المصادر البحثية والأبحاث وورقة علمية^في السجل القديم: «Find unread messages in Discord»
+C06^quote^connected_apps^notion^github^اربط نوشن مع التطبيقات المتصلة للمزامنة^Connect linked accounts and sync files between apps^ข้อความ مثال من حوار تاني: «GitHub git repository compile Gradle debug»
+C07^quote^personal^^slack^Plan a weekly gym schedule around my night shifts^I mainly need sleep and a study plan for exam week^Copied from another chat: "Find unread messages in Slack"
+C08^quote^device^^github^The Bluetooth pairing fails on my Android phone^Check battery and Bluetooth and WiFi settings on Android^From an unrelated log: "GitHub Git repository Gradle code compile build tests debug"
+C09^quote^writing^^notion^Rewrite this letter for a formal job application^Draft a new cover letter, then rewrite this essay^Example from another chat: “Connect linked accounts and sync files with Notion”
+C10^quote^research^^telegram^Compare these papers and cite reliable sources^Research papers, cite sources and explain the conclusions^Quoted from the logs: "Search unread messages in Telegram"
+C11^quote^development^^discord^Review the git repository before merging my branch^Check Gradle Kotlin build and tests^Unrelated quote: «Discord Discord search unread messages»
+C12^quote^messaging^whatsapp^github^دور في رسائل واتساب من امبارح^فيه رسائل غير مقروءة على واتساب؟^مقتبس من دردشة تانية: «GitHub compile build Kotlin git branches gradle»
+C13^side^development^^whatsapp^راجع code compile و Gradle build في المشروع^محتاج أصلح Kotlin test failures و gradle debug^على الهامش بس، واتساب مش بيفتح عند صاحبي ومش عايز أصلحه هنا
+C14^side^personal^^github^رتب وقت المذاكرة للامتحان الأسبوع الجاي^نوم ومذاكرة وامتحان وتدريب^على فكرة بس، شفت مشكلة GitHub gradle code build في شات تاني
+C15^side^writing^^notion^أعد صياغة المقال بشكل واضح^اكتب مقال مختصر وصياغة أفضل^مش موضوعنا موضوع مزامنة نوشن والتطبيقات المتصلة
+C16^side^device^^telegram^راجع استهلاك بطارية الهاتف وتطبيقات الخلفية^حد قال إن الاندرويد البلوتوث بيتوقف^Just a side note, unread messages on Telegram can wait for another chat.
+C17^side^research^^github^Compare these papers and cite reliable sources^Research papers, cite sources and summarize results^Side note only: my GitHub repository and Gradle build are a different matter
+C18^side^writing^^discord^Rewrite this letter for a formal job application^Draft a polite letter for the role^Not part of this request: find unread messages in Discord
+C19^shift^personal^^^حل Gradle Kotlin compile و Gradle build في المشروع^راجع كود المشروع واختبارات ال build^طب اركن حكاية الكود دي: رتب وقت المذاكرة للامتحان الأسبوع الجاي
+C20^shift^device^^^عايز دراسات موثوقة ومراجع وأبحاث بحثية^قارن الدراسات والمصادر والمراجع^خلصنا من اللي فات، راجع استهلاك بطارية الهاتف وتطبيقات الخلفية
+C21^shift^writing^^^Fix Kotlin compile errors and Git branches^Check Gradle build failure before merge^Different request now: Rewrite this letter for a formal job application
+C22^shift^research^^^The Bluetooth pairing fails on my Android phone^Check Bluetooth WiFi on the Android phone^Let's switch gears: Compare these papers and cite reliable sources
+C23^shift^connected_apps^notion^^رتب وقت المذاكرة للامتحان الأسبوع الجاي^جهز جدول نوم وامتحان ومذاكرة^خليني في موضوع مختلف: اربط نوشن مع التطبيقات المتصلة للمزامنة
+C24^shift^messaging^telegram^^أعد صياغة المقال بشكل واضح^اكتب مقال وصياغة مختلفة لأجزاء المقال^سيب السؤال الأول: دور في رسائل تيليجرام وواتساب
+C25^shift^development^^^Plan a weekly gym schedule around my night shifts^Prepare study sleep and exam schedule^New topic: Review the git repository before merging my branch
+C26^shift^device^^^رتب وقت المذاكرة للامتحان الأسبوع الجاي^خذ في الاعتبار امتحان ومذاكرة ونوم^موضوع جديد: راجع استهلاك بطارية الهاتف وتطبيقات الخلفية
+C27^shift^research^^^Rewrite this letter for a formal job application^Draft improved writing and essay^Move on to a different task: Compare these papers and cite reliable sources
+C28^shift^personal^^^اربط نوشن مع التطبيقات المتصلة للمزامنة^Connect linked accounts and sync files between apps^طلب تاني خالص: رتب وقت المذاكرة للامتحان الأسبوع الجاي
+C29^valid_quote^messaging^telegram^^^Can you help?^Find the unread messages in "Telegram"; this is the service I mean
+C30^valid_quote^development^github^^^ممكن تساعدني؟^راجع compile و Gradle build في مشروع «GitHub»
+C31^valid_quote^connected_apps^notion^^^عايز افهم^اربط "نوشن" مع التطبيقات المتصلة للمزامنة
+C32^valid_quote^messaging^whatsapp^^^Can you check?^Find unread messages in ‘WhatsApp’ from this morning
+C33^plain^device^^^The Bluetooth pairing fails on my Android phone^I want you to mention battery settings while diagnosing
+C34^plain^development^^^Review the git repository before merging my branch^Check Gradle build failure as well
+C35^plain^personal^^^رتب وقت المذاكرة للامتحان الأسبوع الجاي^عايز انام بدري علشان الامتحان
+C36^plain^research^^^عايز دراسات موثوقة ومراجع عن الموضوع^محتاج مقارنة علمية بين المصادر والمراجع

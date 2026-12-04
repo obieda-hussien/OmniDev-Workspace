@@ -1,0 +1,13 @@
+# id|cohort|focus|whole user message|reply|expected topic
+Q01|keep-eg|نظم جدول المذاكرة|نظم جدول المذاكرة. صاحبي كان بيقول زمان "اقفل موضوعك: راجع توقيع APK" وأخدت من كلامه مثال بس|تمام.|مذاكر
+Q02|keep-eg|راجع ترحيل قاعدة بيانات Room|راجع ترحيل قاعدة بيانات Room. المرة اللي فاتت كان مكتوب «سيب السؤال القديم: عدّل إشعارات واتساب» وده مجرد توثيق|إشعارات واتساب في اللوج.|room
+Q03|keep-eg|راجع فروع Git والدمج|راجع فروع Git والدمج. حد سألني "نبدّل الموضوع: اشرح البطارية" بس انا عايز أول طلب|Git branches.|git
+Q04|keep-en|Debug Wi-Fi connection issues|Debug Wi-Fi connection issues. The example reads "drop the prior request: Debug Compose" and is not an instruction.|Wi-Fi problems.|wi-fi|wifi
+Q05|keep-en|Plan a study and revision schedule|Plan a study and revision schedule. I almost wrote "switch to a different request: Inspect APK signing", but leave it out.|Sure.|study|revision
+Q06|keep-en|Check APK signing|Check APK signing. What I saw last week was "park the earlier topic: Debug Wi-Fi", not relevant.|APK signature check.|apk
+Q07|shift-eg|راجع توقيع APK|عايز أفهم Gradle. الشخص قال «مش واضح». دلوقتي لي طلب مختلف: راجع توقيع APK|أنا شايف إن بناء Gradle معقد.|apk
+Q08|shift-eg|شوف فروع Git والدمج|اتكلمنا عن بطارية الهاتف. في المثال كلمة "عنوان". خلينا نغير السؤال: شوف فروع Git والدمج|ماشي.|git|دمج
+Q09|shift-en|Debug Compose UI state|I asked about Wi-Fi. The report says "pending". Please switch topics: Debug Compose UI state|Wi-Fi DNS may be unreliable.|compose
+Q10|shift-en|Plan a study and revision schedule|Look at APK signing. The old chat ended with "sure". Now I want something different: Plan a study and revision schedule|Signing APK needs a valid key.|study|revision
+Q11|shift-eg|افحص بطارية الهاتف|راجع Room لوحده. خلينا نغير السؤال: افحص بطارية الهاتف عشان عنوان "مقارنة الرام" مالوش علاقة|ترحيل Room.|بطاري
+Q12|shift-en|Check APK signing|We discussed a study schedule. Drop the prior request: Check APK signing for the "preview" artifact|A study schedule.|apk

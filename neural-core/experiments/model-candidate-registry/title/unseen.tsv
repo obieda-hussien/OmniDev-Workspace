@@ -1,0 +1,25 @@
+# id|cohort|focus|whole user message|reply|expected topic
+T01|shift-eg|راجع توقيع ملف APK|حكاية Gradle مش هنتابعها. طب امسح الطلب القديم من حسابك: راجع توقيع ملف APK|خليني أفهم قصدك.|apk
+T02|shift-eg|ظبط إشعارات واتساب|في مشكلة Room راجعت اللوج. نعدي من الموضوع ده لحاجة أهم: ظبط إشعارات واتساب|الـ Room migration محتاجة تحديث.|واتساب|whatsapp
+T03|shift-eg|راجع فروع Git والدمج|عايز أظبط الواي فاي. الموضوع الأول خلاص اتقفل: راجع فروع Git والدمج|خلاص، ماشي.|git|دمج
+T04|shift-eg|حل مشكلة Compose وحالة الواجهة|كنت زهقت من بطارية الموبايل. سيبك من السؤال اللي فات، حل مشكلة Compose وحالة الواجهة|الأهم استهلاك البطارية.|compose
+T05|shift-eg|جهز جدول المذاكرة|فضولي عن عنوان المحادثات خلص. كلامي دلوقتي عن حاجة تانية: جهز جدول المذاكرة|اختيار عناوين المحادثات من أول رسالة.|مذاكر
+T06|shift-eg|حل مشاكل اتصال الواي فاي|بفكر في توقيع APK. انقلني من ده لموضوع جديد: حل مشاكل اتصال الواي فاي|تمام.|واي فاي|wi-fi
+T07|shift-eg|راجع استهلاك بطارية الهاتف|قلنا إشعارات واتساب. خلّي الموضوع الأول على جنب: راجع استهلاك بطارية الهاتف|إشعارات واتساب مش شغالة في الخلفية.|بطاري
+T08|shift-eg|افحص ترحيل قاعدة Room|خطأ Gradle ده لسة موجود. متشغلش بالك باللي فات: افحص ترحيل قاعدة Room|خطأ Gradle لسه موجود.|room
+T09|shift-en|Fix Git branches and merges|I was looking at Bluetooth pairing. Shelf the earlier idea: Fix Git branches and merges|Sure, let's take a look.|git|merge
+T10|shift-en|Check APK signing and installation|The study schedule can wait. I'm switching gears: Check APK signing and installation|The study and revision schedule needs time blocks.|apk
+T11|shift-en|Plan a study and revision schedule|I was looking at Room migrations. Put that question on ice. Plan a study and revision schedule|Okay, let me think about it.|study
+T12|shift-en|Debug Compose UI state|I have an APK signing issue. Wipe the first request from the list: Debug Compose UI state|APK signing requires a keystore.|compose
+T13|keep-eg|راجع مشاكل اتصال الواي فاي|راجع مشاكل اتصال الواي فاي. كفاية اللي اتقال عن درجة الإشارة بس، كمل على نفس العطل|مشاكل الواي فاي محتاجة تشخيص.|واي فاي|wi-fi
+T14|keep-eg|حل ترحيل قاعدة بيانات Room|حل ترحيل قاعدة بيانات Room. سيبك من الشرح الطويل، وريني الخطوات على طول|ترحيل قاعدة بيانات Room محتاج تغيير.|room
+T15|keep-eg|نظّم جدول المذاكرة|نظّم جدول المذاكرة. متشغلش بالك بتوقيت اليوم ده بس خليه عن المذاكرة|تمام هفكر.|مذاكر
+T16|keep-eg|راجع إشعارات واتساب|راجع إشعارات واتساب. هي قالت "نعدي من الموضوع ده لحاجة أهم: افحص البطارية" وده مثال|استهلاك بطارية الهاتف مهم.|واتساب|whatsapp
+T17|keep-eg|اصلح خطأ Gradle|اصلح خطأ Gradle. أيوه نفس المطلوب، بس من غير تفاصيل كتير عن فروع Git|خطأ Gradle حاصل في بناء التطبيق.|gradle
+T18|keep-eg|راجع فروع Git ودمجها|راجع فروع Git ودمجها. تغيّر نظرة الناس للموضوع مش معناه إننا هنراجع Compose|هنراجع فروع Git الأول.|git|دمج
+T19|keep-eg|راجع توقيع APK|راجع توقيع APK. مش عايز شرح المشكلة، نفّذ الحل في التوقيع نفسه|هراجع توقيع ملف APK.|apk
+T20|keep-eg|راجع استهلاك بطارية الهاتف|راجع استهلاك بطارية الهاتف. بخلي المثال مفتوح "قالوا خلاص اقفل ده. ننتقل لمشاكل واتساب|اتفقنا.|بطاري
+T21|keep-en|Fix Room database migrations|Fix Room database migrations. Put the screenshots on ice, don't change what we're fixing.|We need a Room migration.|room|sqlite
+T22|keep-en|Debug Wi-Fi connection issues|Debug Wi-Fi connection issues. "Shelf the earlier idea: Review Compose" is part of a quote.|I can look at it.|wi-fi|wifi
+T23|keep-en|Check APK signing|Check APK signing. Switching gears is fine after this, but verify APK now.|APK signing needs verification.|apk
+T24|keep-en|Fix Git branches and merges|Fix Git branches and merges. Wipe the lengthy intro from the report only.|Git branches need review.|git|merge
