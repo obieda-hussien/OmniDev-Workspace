@@ -111,6 +111,10 @@
     "sha256": "a547a33fcbe5436565c83081d9b9ebe4946cc161d4f32636721c66f3af0dbed8",
     "purpose": "Functional multilingual matching for requested Google service operations; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/GoogleToolInventory.kt": {
+    "sha256": "597239bab7900592383e5d3b06890962ab167d6adfd64b471c114c5832b3a569",
+    "purpose": "Match Arabic and Egyptian Google-tool inventory requests; input matching only."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/GroundedContinuation.kt": {
     "purpose": "Functional multilingual input matching and localized fixed responses.",
     "sha256": "4ff9902ed413df4b57e0522773629e6785fefdd56f05d9665487c2abbcf51044"
