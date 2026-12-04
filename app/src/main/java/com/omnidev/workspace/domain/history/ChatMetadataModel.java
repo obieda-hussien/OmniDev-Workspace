@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Bounded local extractive baseline. It neither trains on chats nor authorizes tools. */
 public final class ChatMetadataModel {
-  public static final int VERSION = 11,
+  public static final int VERSION = 12,
       MAX_TEXTS = 12,
       MAX_TEXT_CHARS = 3072,
       MAX_REPLY_CHARS = 24000,
@@ -244,8 +244,21 @@ public final class ChatMetadataModel {
 
   public static String openingTitle(String user, String reply, String fallback) {
     if (user != null && fallback != null && fallback.startsWith("ملف README لمشروع ")) return fallback;
-    if (user == null || reply == null || reply.trim().isEmpty()) return fallback;
-    String request = clean(clipChars(user, MAX_TEXT_CHARS));
+    if (user == null) return fallback;
+    String clipped = clipChars(user, MAX_TEXT_CHARS);
+    String request = clean(clipped);
+    if (reply == null || reply.trim().isEmpty()) {
+      if (request.isEmpty() || SECRET.matcher(clipped).find() || IDENTIFIER.matcher(clipped).find()
+          || GREETING.matcher(request).matches() || isSocialCheckIn(request)
+          || GENERIC_OPENING.matcher(normalize(request)).matches()) return fallback;
+      // Short, self-contained first messages are already suitable lexical titles.
+      if (normalize(request).split(" ").length <= 4) return fallback;
+      String label = OpeningPromptHead.label(request);
+      if (label == null) return fallback;
+      boolean arabic = hasArabic(request);
+      if ("notifications".equals(label)) return arabic ? "إشعارات التطبيق" : "App notifications";
+      return categoryTitle(label, arabic, fallback);
+    }
     boolean generic = GENERIC_OPENING.matcher(normalize(request)).matches();
     String evidence = FENCES.matcher(clipChars(reply, MAX_REPLY_CHARS)).replaceAll(" ");
     java.util.regex.Matcher conclusion = CONCLUSION.matcher(evidence);
@@ -270,8 +283,11 @@ public final class ChatMetadataModel {
         return sharedPhrase(request, terms, fallback);
     }
     if (best < 0) return fallback;
-    boolean ar = hasArabic(request);
-    switch (OpeningTitleWeights.LABELS[best]) {
+    return categoryTitle(OpeningTitleWeights.LABELS[best], hasArabic(request), fallback);
+  }
+
+  private static String categoryTitle(String label, boolean ar, String fallback) {
+    switch (label) {
       case "chat_titles": return ar ? "اختيار عناوين المحادثات" : "Chat title generation";
       case "tool_discovery": return ar ? "اكتشاف أدوات البحث واختيارها" : "Workspace tool discovery";
       case "gradle": return ar ? "بناء التطبيق باستخدام Gradle" : "Android build with Gradle";

@@ -35,6 +35,18 @@ class ChatHistoryMetadataRoomTest {
         ))
     }
 
+    @Test fun bundledModelTitlesTheSessionBeforeAnyAssistantMessage() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, OmniDevDatabase::class.java).build()
+        try {
+            val repo = ChatRepository(db.chatSessionDao(), db.chatMessageDao())
+            val id = repo.createSession("New conversation")
+            repo.saveMessage(id, ChatMessage(MessageRole.USER,
+                "Add a column to my Room database with a migration that preserves rows"))
+            assertEquals("Room database migration", db.chatSessionDao().getById(id)!!.title)
+            assertEquals("Room database migration", db.chatSessionDao().historyMetadata(id)!!.generatedTitle)
+        } finally { db.close() }
+    }
+
     @Test fun automaticTitlesLabelsAndManualChoicesSurviveRestart() = runBlocking {
         val name = "history-metadata-reopen.db"
         context.deleteDatabase(name)

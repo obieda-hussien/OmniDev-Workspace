@@ -14,6 +14,7 @@ import com.omnidev.workspace.core.policy.TierPolicyBootstrap
 import com.omnidev.workspace.core.policy.TierPolicyHolder
 import com.omnidev.workspace.core.privileged.PrivilegedExecutionFacadeBootstrap
 import com.omnidev.workspace.core.privileged.PrivilegedExecutionFacadeHolder
+import com.omnidev.workspace.domain.history.OpeningPromptHead
 import com.omnidev.workspace.data.auth.CopilotModelRefresher
 import com.omnidev.workspace.data.brain.CausalChainPlanner
 import com.omnidev.workspace.data.brain.EpisodicMemoryStore
@@ -136,6 +137,7 @@ class OmniDevApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        OpeningPromptHead.setSource { assets.open(OpeningPromptHead.ASSET_PATH) }
 
         // Direct-boot-aware services can create the Application before first unlock. Most of
         // OmniDev's preferences, Room, DataStore and WorkManager use credential-encrypted
