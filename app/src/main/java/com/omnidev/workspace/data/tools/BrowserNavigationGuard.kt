@@ -16,7 +16,8 @@ internal object BrowserNavigationGuard {
         currentUrl: String,
         title: String,
         fullyReady: Boolean,
-        httpStatus: Int? = null
+        httpStatus: Int? = null,
+        authSignal: String = ""
     ): Failure? {
         val requested = httpUri(requestedUrl)
         val finished = httpUri(finishedUrl)
@@ -33,9 +34,15 @@ internal object BrowserNavigationGuard {
         if (CHALLENGE_TITLES.any { it in pageTitle })
             return Failure("BROWSER_CHALLENGE",
                 "An anti-bot or security-check page loaded, not verified destination content. " +
-                    "User interaction or another permitted source may be needed.")
+                    "Open the current browser session to complete the site's security check manually. Do not retry automatically.")
         if (httpStatus != null && httpStatus >= 400)
             return Failure("BROWSER_HTTP_ERROR", "The main page returned HTTP $httpStatus.")
+        when (authSignal) {
+            "PASSKEY_FAILED" -> return Failure("BROWSER_PASSKEY_FAILED",
+                "Passkey authentication failed. Use the site's supported manual sign-in options in this browser session.")
+            "MFA_REQUIRED" -> return Failure("BROWSER_MFA_REQUIRED",
+                "The page requests two-factor authentication. Finish the site's verification yourself in this browser session.")
+        }
         if (!samePage(requested, current))
             return Failure("BROWSER_UNVERIFIED_REDIRECT",
                 "The browser landed on a different path, query or fragment. Inspect the URL and page before continuing.")

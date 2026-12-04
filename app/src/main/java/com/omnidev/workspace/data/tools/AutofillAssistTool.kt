@@ -49,7 +49,9 @@ Actions:
 - status: report Accessibility/IME/system Autofill availability.
 - open_autofill_settings: open Android Autofill provider settings.
 - request_vault_card_field: request local user review of a named card and last four digits, for one field (card_number, cardholder, expiry, cvv). No secret is returned; stop automation for user takeover.
-- request_user_handoff: notify the user and switch to Browser Viewer for a password, passkey, OTP/recovery code, CAPTCHA, biometric prompt, account consent, payment confirmation, or any other secret/high-trust browser step.
+- request_user_handoff: notify the user and switch to Browser Viewer for a password, passkey, OTP/recovery code, CAPTCHA, biometric prompt, account consent, payment confirmation, or any other secret/high-trust browser step. This does not query saved credentials.
+
+OMNIVAULT LOGIN: The model cannot check whether a site credential exists. Do not infer an empty vault from a failed sign-in, a blocked page, status, or private browsing. Passwords & Autofill is available from the Browser Viewer menu in a regular tab only. Keep the chosen private tab private unless the user changes it; do not move sign-in or credential entry into another tab automatically.
 
 CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model and never place it in tool arguments, logs, memory, clipboard automation, or notifications. When a sensitive input is encountered, call request_user_handoff, tell the user to enter it directly in Browser Viewer/system UI, then STOP automation until the user confirms completion.
 """.trimIndent(),
@@ -131,10 +133,11 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
             )
         )
 
-        val suffix = if (posted.isError) " Notification could not be posted." else ""
         return ToolExecutionResult(
-            "USER_ACTION_REQUIRED: Browser Viewer takeover requested. " +
-                "STOP browser automation until the user confirms the sensitive step is complete.$suffix"
+            output = AutofillHandoffMessage.waitingForBrowserUser(notificationPosted = !posted.isError),
+            isError = true,
+            classification = "USER_ACTION_REQUIRED",
+            retryable = false
         )
     }
 

@@ -343,6 +343,24 @@ class TelegramPollingService : Service() {
             var autopilot: Pair<TelegramOwnerLinkStore.Owner, TelegramAutopilot.Rule>? = null
             var lastDelegationResult: String? = null
             var activeOwnerRun: Job? = null
+            data class HeldText(val sender: String, val text: String)
+            val held = TelegramPendingSlot<HeldText>()
+            fun launchOwner(owner: TelegramOwnerLinkStore.Owner, id: Long, sender: String, text: String) {
+                val run = TelegramConfirmation.Run(token, owner, id) { delegationAuthorized(token, owner) }
+                activeOwnerRun = launch(run) {
+                    try {
+                        if (delegationAuthorized(token, owner)) {
+                            handleIncoming(token, owner.chatId, id, sender, text, null, null)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (delegationAuthorized(token, owner)) {
+                            sendReply(token, owner.chatId, id, "The Omni run stopped before it could return a result.")
+                        }
+                    }
+                }
+            }
 
             val botUsername = fetchBotUsername(token) ?: "OmniBot"
             updateNotification("✅ $botUsername listening — use /mode_agent or /mode_swarm to upgrade a chat")
@@ -356,6 +374,8 @@ class TelegramPollingService : Service() {
                         stopSelf()
                         return@launch
                     }
+                    val linkedOwner = ownerLinkStore.owner(token)
+                    if (linkedOwner == null || held.peek(linkedOwner.chatId, linkedOwner.userId, SystemClock.elapsedRealtime()) == null) held.clear()
                     val updates = fetchUpdates(token, nextOffset)
                     autopilot?.let { (owner, rule) ->
                         if (!rule.isOpen(System.currentTimeMillis() / 1000L) || ownerLinkStore.owner(token) != owner) {
@@ -455,6 +475,7 @@ class TelegramPollingService : Service() {
                                 val linked = ownerLinkStore.pair(token, chatId, userId, chatType, code)
                                 if (linked) {
                                     activeOwnerRun?.cancel()
+                                    held.clear()
                                     delegation = null
                                     autopilot = null
                                     lastDelegationResult = null
@@ -506,6 +527,22 @@ class TelegramPollingService : Service() {
                                 }
                             }
                             sendReply(token, chatId, messageId, status)
+                            continue
+                        }
+                        val owner = TelegramOwnerLinkStore.Owner(chatId, userId)
+                        if (command?.name == "pending") {
+                            if (!advanceOffset(token, updateId)) continue
+                            val entry = held.peek(chatId, userId, SystemClock.elapsedRealtime())
+                                ?.takeIf { it.id == command.argument.toLongOrNull() }
+                            if (entry == null) {
+                                sendReply(token, chatId, messageId, "No matching unexpired request. Send the request again when ready.")
+                            } else if (activeOwnerRun?.isCompleted == false) {
+                                sendReply(token, chatId, messageId, "Omni is still working. Use /pending ${entry.id} after it finishes, or /cancel to discard it.")
+                            } else {
+                                val ready = held.take(chatId, userId, entry.id, SystemClock.elapsedRealtime())
+                                if (ready == null) sendReply(token, chatId, messageId, "The held request expired. Send it again when ready.")
+                                else launchOwner(owner, ready.id, ready.value.sender, ready.value.text)
+                            }
                             continue
                         }
                         val contact = when (command?.name) {
@@ -676,35 +713,40 @@ class TelegramPollingService : Service() {
                         )
 
                         when (TelegramRunControl.route(command?.name, activeOwnerRun?.isCompleted == false)) {
-                            TelegramRunControl.Route.COMMAND ->
+                            TelegramRunControl.Route.COMMAND -> {
+                                if (command?.name in setOf("new_session", "mode", "mode_chat", "mode_agent", "mode_swarm", "clear", "reset")) held.clear()
                                 handleIncoming(token, chatId, messageId, senderName, text, command, lastDelegationResult)
+                            }
                             TelegramRunControl.Route.CANCEL -> {
+                                val hadHeld = held.clear()
                                 val pending = activeOwnerRun?.takeUnless { it.isCompleted }
                                 pending?.cancel()
                                 sendReply(token, chatId, messageId, if (pending == null)
-                                    "No Omni run is active."
+                                    if (hadHeld) "Dropped the held request. No Omni run is active." else "No Omni run is active."
                                 else "Stop requested. An action already sent to a tool may still have happened. No automatic retry.")
                             }
-                            TelegramRunControl.Route.BUSY ->
-                                sendReply(token, chatId, messageId,
-                                    "An Omni run is active; this new request was not queued. Use /status or /sessions, or /cancel to stop it.")
+                            TelegramRunControl.Route.BUSY -> {
+                                if (command == null && msg.has("text") && !msg.has("forward_origin") &&
+                                    text.length <= 4096 && advanceOffset(token, updateId)
+                                ) {
+                                    val now = SystemClock.elapsedRealtime()
+                                    val entry = held.peek(chatId, userId, now)
+                                    if (entry != null) {
+                                        sendReply(token, chatId, messageId, "Another request is held. This message wasn't queued. Use /pending ${entry.id} when idle, or /cancel.")
+                                    } else if (held.offer(chatId, userId, messageId, HeldText(senderName, text), now)) {
+                                        sendReply(token, chatId, messageId, "Omni is still working. This request is held for up to 2 minutes, not scheduled. Use /pending $messageId when idle, or /cancel to discard it.")
+                                    } else {
+                                        sendReply(token, chatId, messageId, "Omni is still working. This message wasn't queued.")
+                                    }
+                                } else {
+                                    sendReply(token, chatId, messageId, "Omni is still working. This message wasn't queued. Use /status or /cancel.")
+                                }
+                            }
                             TelegramRunControl.Route.START -> {
                                 if (!advanceOffset(token, updateId)) continue
-                                val owner = TelegramOwnerLinkStore.Owner(chatId, userId)
-                                val run = TelegramConfirmation.Run(token, owner, messageId) { delegationAuthorized(token, owner) }
-                                activeOwnerRun = launch(run) {
-                                    try {
-                                        if (delegationAuthorized(token, owner)) {
-                                            handleIncoming(token, chatId, messageId, senderName, text, null, null)
-                                        }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        if (delegationAuthorized(token, owner)) {
-                                            sendReply(token, chatId, messageId, "The Omni run stopped before it could return a result.")
-                                        }
-                                    }
-                                }
+                                val dropped = held.clear()
+                                if (dropped) sendReply(token, chatId, messageId, "Starting this new request. The earlier held message was discarded.")
+                                launchOwner(owner, messageId, senderName, text)
                             }
                         }
                         } finally {
@@ -938,7 +980,8 @@ class TelegramPollingService : Service() {
                     "/mode_swarm — multi-agent team\n\n" +
                     "📋 Session management:\n" +
                     "/status — show mode and statistics\n" +
-                    "/cancel — stop the current run without retrying actions\n" +
+                    "/pending <id> — manually start a held request when idle\n" +
+                    "/cancel — stop the current run and discard held work without retrying actions\n" +
                     "/delivery_checked [id] — acknowledge an uncertain text send after checking the paired chat\n" +
                     "/new_session [name] — start a new session and save the current one\n" +
                     "/sessions — show saved sessions\n" +

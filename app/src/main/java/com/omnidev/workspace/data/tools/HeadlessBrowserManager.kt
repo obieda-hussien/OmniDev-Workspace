@@ -345,6 +345,23 @@ class HeadlessBrowserManager(context: Context) {
         }).length;
         result.pendingResources = pending;
     } catch(e) { result.pendingResources = 0; }
+    // Export only a bounded enum, never authentication-page text or input data.
+    var authTitle = (document.title || '').toLowerCase();
+    var authPath = window.location.pathname || '';
+    if (/(^|\/)(?:sign[-_]?in|login|sessions?|auth|two[-_]?factor|mfa|2fa)(\/|$)/i.test(authPath) ||
+        /two[- ]factor authentication|passkey|sign in/.test(authTitle)) {
+        var authText = (document.body && document.body.innerText || '').slice(0, 4608)
+            .toLowerCase().replace(/\s+/g, ' ');
+        if (authText.includes('authentication failed') &&
+            (authText.includes('authenticate using your passkey') || authText.includes('retry passkey'))) {
+            result.authSignal = 'PASSKEY_FAILED';
+        } else if (authText.includes('2fa is now required') ||
+                   (authText.includes('must set up two-factor authentication') &&
+                    authText.includes('before logging in')) ||
+                   (authText.includes('two-factor authentication') && authText.includes('authentication code'))) {
+            result.authSignal = 'MFA_REQUIRED';
+        }
+    }
     return JSON.stringify(result);
 })();
 """.trimIndent()
@@ -453,7 +470,8 @@ class HeadlessBrowserManager(context: Context) {
         val pendingResources: Int = 0,
         val frameworkType: String = "unknown",
         val readyScore: Float = 0f,
-        val waitedMs: Long = 0L
+        val waitedMs: Long = 0L,
+        val authSignal: String = ""
     ) {
         val isFullyReady: Boolean get() = readyScore >= MIN_READINESS_SCORE
         fun describe(): String = buildString {
@@ -950,7 +968,8 @@ ACTIONS:
             pendingImages = pendingImages,
             pendingResources = pendingResources,
             frameworkType = frameworkType,
-            readyScore = score.coerceIn(0f, 1f)
+            readyScore = score.coerceIn(0f, 1f),
+            authSignal = probe?.optString("authSignal", "").orEmpty()
         )
     }
 
@@ -1205,16 +1224,15 @@ ACTIONS:
                     actualUrl to actualTitle
                 }
 
-                val readinessNote = if (readiness.isFullyReady) {
-                    "Page fully ready ✅ (${readiness.describe()})"
-                } else {
-                    "⚠️ Page partially ready — ${readiness.describe()} — agent should wait_for_network_idle if issues arise"
-                }
-
                 val problem = BrowserNavigationGuard.verify(
                     normalizedUrl, normalizeLeadingSlashHttpUrl(loaded.url), currentUrl, currentTitle,
-                    readiness.isFullyReady, loaded.httpStatus
+                    readiness.isFullyReady, loaded.httpStatus, readiness.authSignal
                 )
+                val readinessNote = when {
+                    problem != null -> "Destination not verified; load diagnostics only (${readiness.describe()})"
+                    readiness.isFullyReady -> "Page fully ready ✅ (${readiness.describe()})"
+                    else -> "Page partially ready (${readiness.describe()})"
+                }
                 ToolExecutionResult(
                     (if (problem == null) "✅ Navigated to: $currentUrl\n"
                     else "⚠️ Navigation not verified: ${currentUrl.ifBlank { "(unknown)" }}\n${problem.explanation}\n") +
