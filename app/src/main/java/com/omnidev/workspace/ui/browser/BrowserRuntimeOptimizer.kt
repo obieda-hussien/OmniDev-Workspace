@@ -18,6 +18,7 @@ import android.webkit.URLUtil
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -494,10 +495,12 @@ internal object BrowserRuntimeOptimizer {
 
         val dialog = AlertDialog.Builder(activity)
             .setTitle(issue.title)
-            .setMessage(issue.message)
+            .setMessage(issue.message + "\n\nOnly the site address opens; this tab’s sign-in state isn't copied.")
             .setPositiveButton("Open in secure browser") { _, _ ->
-                if (BrowserDialogSafety.isUsable(activity, webView)) {
-                    openInSecureBrowser(activity, currentUrl)
+                if (BrowserDialogSafety.isUsable(activity, webView) && webView.url == currentUrl &&
+                    !openInSecureBrowser(activity, currentUrl)
+                ) {
+                    Toast.makeText(activity, "No compatible secure browser is available.", Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton("Continue here", null)
@@ -548,23 +551,23 @@ internal object BrowserRuntimeOptimizer {
         }.isSuccess
     }
 
-    internal fun openInSecureBrowser(context: Context, url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return false
-        val customTabResult = runCatching {
-            CustomTabsIntent.Builder()
-                .setShowTitle(true)
-                .build()
-                .launchUrl(context, uri)
-        }
-        if (customTabResult.isSuccess) return true
-
+    /** Browser owns passkey / 2FA dialogs. Omni receives no authentication result or session. */
+    internal fun openInSecureBrowser(context: Context, url: String, privateTab: Boolean = false): Boolean {
+        if (SecureSignInTarget.originOnly(url) == null) return false
         return runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, uri).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                }
-            )
+            val activity = context.findActivity()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return false
+            val provider = CustomTabsClient.getPackageName(activity, null)
+            val privateSupported = privateTab && provider != null &&
+                CustomTabsClient.isEphemeralBrowsingSupported(activity, provider)
+            val launch = SecureSignInTarget.plan(url, privateTab, provider, privateSupported) ?: return false
+            val tab = CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .setInstantAppsEnabled(false)
+                .setEphemeralBrowsingEnabled(launch.ephemeral)
+                .build()
+            // A browser confirmed to support ephemeral browsing must be the one launched.
+            tab.intent.setPackage(launch.provider)
+            tab.launchUrl(activity, Uri.parse(launch.origin))
         }.isSuccess
     }
 

@@ -4,6 +4,9 @@
     <permission android:name="com.omnilink.sdk.permission.BIND_AGENT" android:protectionLevel="signature" />
     <queries>
         <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>

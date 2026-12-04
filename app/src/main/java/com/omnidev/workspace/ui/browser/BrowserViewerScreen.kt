@@ -138,6 +138,8 @@ fun BrowserViewerScreen(
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val browserError by viewModel.browserError.collectAsStateWithLifecycle()
     val browserHostResumed = rememberHostResumed()
+    data class SecureSignInRequest(val id: String, val url: String, val isPrivate: Boolean)
+    var pendingSecureSignIn by remember { mutableStateOf<SecureSignInRequest?>(null) }
     var autofillHelp by remember { mutableStateOf(false) }
     var pendingAutofill by remember { mutableStateOf<Pair<String, String>?>(null) }
     var adBlockHelp by remember { mutableStateOf(false) }
@@ -146,6 +148,7 @@ fun BrowserViewerScreen(
     LaunchedEffect(browserHostResumed) {
         if (!browserHostResumed) {
             autofillHelp = false
+            pendingSecureSignIn = null
             pendingAutofill = null
             adBlockHelp = false
             showMenu = false
@@ -204,6 +207,35 @@ fun BrowserViewerScreen(
     // Also trigger a refresh of any existing sessions that were created
     // before the Activity context was available (e.g., by the background agent).
     val ctx = LocalContext.current
+    if (browserHostResumed) pendingSecureSignIn?.let { request ->
+        val origin = SecureSignInTarget.originOnly(request.url).orEmpty()
+        AlertDialog(
+            onDismissRequest = { pendingSecureSignIn = null },
+            title = { Text(if (request.isPrivate) "Continue sign-in privately" else "Continue secure sign-in") },
+            text = {
+                Text("Open $origin in your browser for Passkey, fingerprint or device unlock, or the website’s two-step verification. " +
+                    "No passwords, codes, cookies or current sign-in step are copied. Sign in again from the site." +
+                    if (request.isPrivate) " This only opens if the browser confirms private tab support." else "")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSecureSignIn = null
+                    val current = viewModel.sessions.value.firstOrNull { it.isActive } ?: viewModel.sessions.value.firstOrNull()
+                    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                        current == null || current.id != request.id || current.currentUrl != request.url ||
+                        current.isIncognito != request.isPrivate || current.isLoading
+                    ) {
+                        android.widget.Toast.makeText(ctx, "The page changed. Open secure sign-in again.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, request.url, request.isPrivate)) {
+                        android.widget.Toast.makeText(ctx,
+                            if (request.isPrivate) "Private sign-in isn’t supported by this browser. No regular tab was opened."
+                            else "No compatible secure browser available.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Open browser") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSecureSignIn = null }) { Text("Cancel") } }
+        )
+    }
     var alertsEnabled by remember(ctx) { mutableStateOf(BrowserAlerts.enabled(ctx)) }
     val siteView = activeSession?.let { viewModel.getWebView(it.id) }
     val siteOrigin = activeSession?.takeUnless { it.isIncognito }?.currentUrl?.let(VaultAccessPolicy::canonicalOrigin)
@@ -309,13 +341,17 @@ fun BrowserViewerScreen(
                                         android.widget.Toast.makeText(ctx, "No supported browser available.", android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 })
-                                DropdownMenuItem(text = { Text("Open secure sign-in") }, onClick = {
-                                    showMenu = false
-                                    if (!BrowserRuntimeOptimizer.openInSecureBrowser(ctx, activeSession.currentUrl)) {
-                                        android.widget.Toast.makeText(ctx, "Could not open your secure browser.", android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                })
                             }
+                        }
+                        if (activeSession != null && SecureSignInTarget.originOnly(activeSession.currentUrl) != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (activeSession.isIncognito) "Private sign-in · Passkey / 2FA" else "Secure sign-in · Passkey / 2FA") },
+                                enabled = !activeSession.isLoading,
+                                onClick = {
+                                    showMenu = false
+                                    pendingSecureSignIn = SecureSignInRequest(activeSession.id, activeSession.currentUrl, activeSession.isIncognito)
+                                }
+                            )
                         }
                         if (activeSession != null) {
                             DropdownMenuItem(
