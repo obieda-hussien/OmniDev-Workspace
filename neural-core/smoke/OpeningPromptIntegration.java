@@ -28,7 +28,18 @@ public final class OpeningPromptIntegration {
     expect("Android build with Gradle", "Can you take a look?",
         "Gradle build and dependencies fail during the Android build");
     if (loads.get() != 1) throw new AssertionError("Expected one asset load, got " + loads.get());
-    System.out.println("Bundled prompt titles, confidence, redaction, reply and fallback passed.");
+    String inquiry = "Find published papers on small models for dialect understanding";
+    String legacy = ChatMetadataModel.analyze(java.util.Collections.singletonList(inquiry), "app", "").topic;
+    OpeningPromptHead.setTopicSource(() -> { throw new FileNotFoundException(); });
+    if (!legacy.equals(ChatMetadataModel.analyze(java.util.Collections.singletonList(inquiry), "app", "").topic))
+      throw new AssertionError("Missing topic asset changed the fallback");
+    OpeningPromptHead.setTopicSource(() -> new FileInputStream(args[1]));
+    String prompt = "Connect my Google Calendar account to Omni";
+    String actualTopic = ChatMetadataModel.analyze(java.util.Collections.singletonList(prompt), "app", "").topic;
+    if (!"connected_apps".equals(actualTopic)) throw new AssertionError("Expected connected_apps, got " + actualTopic);
+    if (!"general".equals(ChatMetadataModel.analyze(java.util.Collections.singletonList("Hello"), "app", "").topic))
+      throw new AssertionError("Greeting gained a topic");
+    System.out.println("Bundled prompt titles, topic, confidence, redaction, reply and fallback passed.");
   }
 
   private static void expect(String expected, String request, String reply) {

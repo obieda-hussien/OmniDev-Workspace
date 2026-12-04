@@ -6,6 +6,7 @@ import java.io.InputStream;
 /** Loads the bundled first-message title model on the first history refresh that needs it. */
 public final class OpeningPromptHead {
   public static final String ASSET_PATH = "omni-models/opening-prompt-title-v1.omh.gz";
+  public static final String TOPIC_ASSET_PATH = "omni-models/history-topic-v1.omh.gz";
   // Margin is in the quantized asset's integer score units.
   private static final long MIN_MARGIN = 33;
 
@@ -14,31 +15,51 @@ public final class OpeningPromptHead {
     InputStream open() throws IOException;
   }
 
-  private static Source pending;
-  private static PortableHead model;
+  private static final Asset title = new Asset();
+  private static final Asset topic = new Asset();
 
   private OpeningPromptHead() {}
 
-  public static synchronized void setSource(Source source) {
-    pending = source;
-    model = null;
+  private static final class Asset {
+    private Source pending;
+    private PortableHead model;
+
+    synchronized void setSource(Source source) {
+      pending = source;
+      model = null;
+    }
+
+    synchronized PortableHead get() {
+      if (pending != null) {
+        try (InputStream input = pending.open()) {
+          model = PortableHead.load(input);
+        } catch (IOException ignored) {
+          // The incumbent model handles missing or unreadable weights.
+        } finally {
+          pending = null;
+        }
+      }
+      return model;
+    }
   }
 
-  private static synchronized PortableHead model() {
-    if (pending != null) {
-      try (InputStream input = pending.open()) {
-        model = PortableHead.load(input);
-      } catch (IOException ignored) {
-        // Existing lexical title generation remains available if the asset cannot be read.
-      } finally {
-        pending = null;
-      }
-    }
-    return model;
+  public static void setSource(Source source) {
+    title.setSource(source);
+  }
+
+  public static void setTopicSource(Source source) {
+    topic.setSource(source);
+  }
+
+  static String topic(String request) {
+    return bestLabel(topic.get(), request, 700);
   }
 
   static String label(String request) {
-    PortableHead head = model();
+    return bestLabel(title.get(), request, MIN_MARGIN);
+  }
+
+  private static String bestLabel(PortableHead head, String request, long margin) {
     if (head == null) return null;
     long[] scores = head.scores(request);
     long best = Long.MIN_VALUE;
@@ -51,6 +72,6 @@ public final class OpeningPromptHead {
         second = score;
       }
     }
-    return best - second >= MIN_MARGIN ? head.label(scores) : null;
+    return best - second >= margin ? head.label(scores) : null;
   }
 }

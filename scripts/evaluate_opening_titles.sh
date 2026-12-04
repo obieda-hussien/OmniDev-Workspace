@@ -7,4 +7,4 @@ if command -v javac >/dev/null; then compiler=(javac); else compiler=(java -m jd
     app/src/main/java/com/omnidev/workspace/domain/history/{ChatMetadataModel,OpeningTitleWeights,HistoryTopicWeights,OpeningPromptHead,PortableHead}.java \
     neural-core/smoke/{OpeningTitleEvaluation,OpeningPromptIntegration}.java
 java -cp "$out" OpeningTitleEvaluation neural-core/fixtures/opening-titles/pairs.tsv neural-core/fixtures/history-topics/requests.tsv
-java -cp "$out" OpeningPromptIntegration app/src/main/assets/omni-models/opening-prompt-title-v1.omh.gz
+java -cp "$out" OpeningPromptIntegration app/src/main/assets/omni-models/opening-prompt-title-v1.omh.gz app/src/main/assets/omni-models/history-topic-v1.omh.gz

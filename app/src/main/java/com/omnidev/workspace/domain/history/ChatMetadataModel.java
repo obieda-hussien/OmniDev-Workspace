@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Bounded local extractive baseline. It neither trains on chats nor authorizes tools. */
 public final class ChatMetadataModel {
-  public static final int VERSION = 12,
+  public static final int VERSION = 13,
       MAX_TEXTS = 12,
       MAX_TEXT_CHARS = 3072,
       MAX_REPLY_CHARS = 24000,
@@ -185,6 +185,14 @@ public final class ChatMetadataModel {
     if (chosen.isEmpty()) chosen = arabic ? "محادثة جديدة" : "New conversation";
     Topic inferred = learnedTopic(turns);
     if (inferred != Topic.GENERAL) topic = inferred;
+    if (inferred == Topic.GENERAL && "app".equals(source) && turns.size() == 1) {
+      String turn = turns.get(0);
+      if (!turn.isEmpty() && !GREETING.matcher(turn).matches() && !isSocialCheckIn(turn)
+          && !GENERIC_OPENING.matcher(turn).matches()) {
+        Topic compact = Topic.fromId(OpeningPromptHead.topic(turn));
+        if (compact != Topic.UNCATEGORIZED && compact != Topic.GENERAL) topic = compact;
+      }
+    }
     return new Result(chosen, topic, services);
   }
 
