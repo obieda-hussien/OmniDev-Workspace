@@ -340,6 +340,7 @@ class TelegramPollingService : Service() {
             }
             restoreOffset(token)
             var delegation: TelegramDelegation.Session? = null
+            var autopilot: Pair<TelegramOwnerLinkStore.Owner, TelegramAutopilot.Rule>? = null
             var lastDelegationResult: String? = null
             var activeOwnerRun: Job? = null
 
@@ -356,6 +357,11 @@ class TelegramPollingService : Service() {
                         return@launch
                     }
                     val updates = fetchUpdates(token, nextOffset)
+                    autopilot?.let { (owner, rule) ->
+                        if (!rule.isOpen(System.currentTimeMillis() / 1000L) || ownerLinkStore.owner(token) != owner) {
+                            autopilot = null
+                        }
+                    }
                     delegation?.let { session ->
                         if (ownerLinkStore.owner(token) != session.owner) {
                             delegation = null
@@ -392,6 +398,39 @@ class TelegramPollingService : Service() {
                         val userId = fromObj.optLong("id")
                         val chatType = chatObj.optString("type")
                         val rawText = msg.optString("text", "").trim()
+                        val watched = autopilot
+                        if (watched != null) {
+                            val (owner, rule) = watched
+                            val now = System.currentTimeMillis() / 1000L
+                            if (!msg.has("forward_origin") && rule.accepts(chatId, userId, chatType == "private",
+                                    fromBot, updateId, now, rawText, msg.optLong("date"))) {
+                                if (!advanceOffset(token, updateId) || !delegationAuthorized(token, owner)) continue
+                                if (TelegramAutopilot.optsOut(rawText)) {
+                                    autopilot = null
+                                    sendReply(token, owner.chatId, 0, "Autopilot stopped: the watched contact opted out.")
+                                } else if (rule.canAct(now)) {
+                                    autopilot = owner to rule.copy(lastActionSec = now, actions = rule.actions + 1)
+                                    val fixedReply = rule.setup.reply
+                                    if (fixedReply == null) {
+                                        sendReply(token, owner.chatId, 0, "Autopilot: a new message arrived in your watched Telegram chat.")
+                                    } else {
+                                        val result = TelegramPeerApi.send(token, rule.setup.peer.toString(), fixedReply, messageId)
+                                        val sent = (result as? TelegramPeerApi.Result.Accepted)?.value as? JSONObject
+                                        val confirmed = (sent?.optLong("message_id") ?: 0) > 0 &&
+                                            sent?.optJSONObject("chat")?.optLong("id") == rule.setup.peer
+                                        if (!confirmed) autopilot = null
+                                        if (delegationAuthorized(token, owner)) {
+                                            sendReply(token, owner.chatId, 0, if (confirmed) {
+                                                "Autopilot: Telegram confirmed your saved reply."
+                                            } else {
+                                                "Autopilot stopped: Telegram did not confirm the reply. Check the chat; it will not retry."
+                                            })
+                                        }
+                                    }
+                                }
+                                continue
+                            }
+                        }
                         val session = delegation
                         if (session != null && chatType == "private" && rawText.isNotBlank()) {
                             val incoming = TelegramDelegation.Incoming(chatId, messageId, userId,
@@ -417,6 +456,7 @@ class TelegramPollingService : Service() {
                                 if (linked) {
                                     activeOwnerRun?.cancel()
                                     delegation = null
+                                    autopilot = null
                                     lastDelegationResult = null
                                 }
                                 sendReply(token, chatId, messageId, if (linked)
@@ -426,6 +466,48 @@ class TelegramPollingService : Service() {
                             continue
                         }
                         if (!ownerLinkStore.isAuthorized(token, chatId, userId, chatType)) continue
+                        if (command?.name == "autopilot_stop" || command?.name == "autopilot_status") {
+                            if (advanceOffset(token, updateId)) {
+                                val active = autopilot
+                                if (command?.name == "autopilot_stop") {
+                                    autopilot = null
+                                    sendReply(token, chatId, messageId, if (active == null) "No active watch." else "Autopilot stopped.")
+                                } else {
+                                    sendReply(token, chatId, messageId, active?.second?.let {
+                                        val mode = if (it.setup.reply == null) "Watch only" else "Fixed reply"
+                                        "$mode for chat ${it.setup.peer}; ${it.actions}/${TelegramAutopilot.MAX_ACTIONS} actions attempted."
+                                    } ?: "No active watch.")
+                                }
+                            }
+                            continue
+                        }
+                        val autoSetup = when (command?.name) {
+                            "autopilot_watch" -> false to command.argument
+                            "autopilot_reply" -> true to command.argument
+                            null -> TelegramAutopilot.naturalRequest(rawText)
+                            else -> null
+                        }
+                        if (autoSetup != null) {
+                            if (!advanceOffset(token, updateId)) continue
+                            val owner = TelegramOwnerLinkStore.Owner(chatId, userId)
+                            if (!delegationAuthorized(token, owner)) continue
+                            val now = System.currentTimeMillis() / 1000L
+                            val setup = TelegramAutopilot.parse(autoSetup.second, userId, autoSetup.first)
+                            val status = when {
+                                !BuildConfig.ALLOW_AGENT -> "Telegram Autopilot is not available in this edition."
+                                delegation != null -> "Stop the delegated chat with /contact_stop first."
+                                autopilot != null -> "Stop the existing watch with /autopilot_stop first."
+                                !TelegramAutopilot.isFresh(msg.optLong("date"), now) -> "This request is not fresh. Send it again to start a watch."
+                                setup == null -> "Use /autopilot_watch USER_ID or /autopilot_reply USER_ID | exact text (no links)."
+                                else -> {
+                                    autopilot = owner to TelegramAutopilot.Rule(setup, now, updateId)
+                                    val mode = if (setup.reply == null) "Follow-only" else "Fixed reply"
+                                    "$mode armed for private chat ${setup.peer}. This works only while the listener runs, up to 12 hours. Use /autopilot_stop."
+                                }
+                            }
+                            sendReply(token, chatId, messageId, status)
+                            continue
+                        }
                         val contact = when (command?.name) {
                             "contact" -> command.argument
                             null -> TelegramDelegation.naturalRequest(rawText)
@@ -435,8 +517,8 @@ class TelegramPollingService : Service() {
                             val mode = chatModes[chatId] ?: OmniMode.CHAT
                             if (!BuildConfig.ALLOW_AGENT || mode == OmniMode.CHAT) {
                                 sendReply(token, chatId, messageId, "Switch to Agent mode with /mode agent before contacting someone.")
-                            } else if (delegation != null) {
-                                sendReply(token, chatId, messageId, "A conversation is active. Use /contact_stop before starting another.")
+                            } else if (delegation != null || autopilot != null) {
+                                sendReply(token, chatId, messageId, "Stop the active /contact or /autopilot watch first.")
                             } else if (advanceOffset(token, updateId)) {
                                 val request = TelegramDelegation.parse(contact, botUsername, userId)
                                 if (request == null) {
@@ -863,6 +945,9 @@ class TelegramPollingService : Service() {
                     "/contact @bot_or_user_id message — start a delegated conversation\n" +
                     "/contact_stop — stop the delegated conversation\n" +
                     "/contact_status — show the delegated conversation status\n" +
+                    "/autopilot_watch USER_ID — notify on new direct messages\n" +
+                    "/autopilot_reply USER_ID | exact text — send a fixed reply\n" +
+                    "/autopilot_status and /autopilot_stop — manage the current watch\n" +
                     "/sticker — send an Omni sticker, or reply to a sticker to send it again\n" +
                     "/photo_latest — send the newest photo Android lets Omni read\n" +
                     "/attach photo|video|file path — send a file from your workspace\n" +
@@ -1355,6 +1440,10 @@ class TelegramPollingService : Service() {
                 "contact" to "Contact a bot or a person and wait for their replies",
                 "contact_stop" to "End the delegated conversation",
                 "contact_status" to "Show the status of the delegated conversation",
+                "autopilot_watch" to "Watch a private Telegram chat",
+                "autopilot_reply" to "Reply with your saved text",
+                "autopilot_status" to "Show the current Autopilot watch",
+                "autopilot_stop" to "Stop the current Autopilot watch",
                 "sticker" to "Send an Omni sticker",
                 "photo_latest" to "Send the latest accessible Android photo",
                 "attach" to "Upload a photo, video, or file from the workspace",
@@ -1470,10 +1559,10 @@ class TelegramPollingService : Service() {
                     val body = JSONObject().apply {
                         put("chat_id", chatId)
                         put("text", chunk)
-                        if (idx == 0) put("reply_to_message_id", replyToId)
+                        if (idx == 0 && replyToId > 0) put("reply_to_message_id", replyToId)
                     }
                     val firstCode = postTelegramMessage(token, body)
-                    if (firstCode == 400 && idx == 0) {
+                    if (firstCode == 400 && idx == 0 && replyToId > 0) {
                         body.remove("reply_to_message_id")
                         val retryCode = postTelegramMessage(token, body)
                         if (retryCode !in 200..299) throw java.io.IOException("sendMessage HTTP $retryCode")
