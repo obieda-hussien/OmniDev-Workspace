@@ -1,0 +1,13 @@
+expected	text
+git_manager/status	Which tracked files still have uncommitted edits here?
+git_manager/log	هات آخر كام كوميت للمشروع ده
+git_manager/diff	Show the patch in my checkout, line by line.
+clipboard/read	إيه آخر حاجة اتنسخت في الحافظة؟
+task_manager/list	Show my unfinished tasks for the week
+DEFER	Explain how git log formats recent commits. Please leave the repo alone.
+DEFER	Don't check my clipboard. I am asking what copied text means.
+DEFER	لو قلتلك شوف حالة الريبو كنت هتعمل إيه؟ ده سؤال بس
+DEFER	I'm writing a novel about tasks and forgotten conversations.
+DEFER	هات معاد الماتش الجاي
+DEFER	I'm looking for sample output from git diff in a textbook
+DEFER	Write a paragraph about the history of calendars

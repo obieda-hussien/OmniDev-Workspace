@@ -29,13 +29,15 @@ public final class ContextRetention {
       order.add(i);
       scores[i] = score(lines.get(i));
     }
-    order.sort(Comparator.<Integer>comparingInt(i -> scores[i]).reversed()
+    // Prefer shorter excerpts among positive evidence when transcript space is scarce.
+    order.sort(Comparator.<Integer>comparingDouble(i -> scores[i] <= 0 ? scores[i]
+        : scores[i] / Math.sqrt(1.0 + lines.get(i).length())).reversed()
         .thenComparing(Comparator.reverseOrder()));
 
     boolean[] chosen = new boolean[size];
     int remaining = maxChars;
     for (int i : order) {
-      int cost = lines.get(i).length() + 1;
+      int cost = lines.get(i).length() + (remaining == maxChars ? 0 : 1);
       if (cost > remaining) continue;
       chosen[i] = true;
       remaining -= cost;

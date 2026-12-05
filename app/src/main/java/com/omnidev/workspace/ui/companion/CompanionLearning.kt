@@ -90,14 +90,15 @@ internal data class CompanionDecision(
 internal class CompanionPolicy(
     val exploitation: CompanionNetwork = CompanionNetwork(CompanionMindContext.INPUTS, 16, 719, .5f),
     val exploration: CompanionNetwork = CompanionNetwork(SKETCH, 12, 911),
-    val observations: Int = 0
+    val observations: Int = 0,
+    private val localRewards: CompanionLocalRewards = CompanionLocalRewards(emptyList())
 ) {
     fun evaluate(context: CompanionMindContext, action: CompanionAction): CompanionDecision {
         val features = context.features(action)
         val (prediction, fullGradient) = exploitation.evaluate(features)
         val gradient = sketch(fullGradient)
         val correction = exploration.evaluate(gradient).first.coerceIn(-.5f, .5f)
-        return CompanionDecision(action, features, gradient, prediction, prediction + correction)
+        return CompanionDecision(action, features, gradient, prediction, localRewards.score(features, action, prediction + correction))
     }
     fun choose(context: CompanionMindContext, allowed: List<CompanionAction>): CompanionDecision? = allowed
         .map { evaluate(context, it) }.maxByOrNull { it.score }
@@ -115,6 +116,33 @@ internal class CompanionPolicy(
 
 internal data class CompanionExperience(val decision: CompanionDecision, val reward: Float)
 
+/** Shrink recent rewards for the same activity and action toward the neural estimate. */
+internal class CompanionLocalRewards(history: List<CompanionExperience>) {
+    private val actionCount = CompanionAction.values().size
+    private val totals = FloatArray(4 * actionCount)
+    private val counts = FloatArray(totals.size)
+
+    init {
+        var weight = 1f
+        for ((decision, reward) in history.asReversed()) {
+            val index = index(decision.features, decision.action)
+            totals[index] += weight * reward
+            counts[index] += weight
+            weight *= .96f
+        }
+    }
+
+    private fun index(features: FloatArray, action: CompanionAction): Int {
+        val activity = (if (features[0] > 0f) 2 else 0) + (if (features[1] > 0f) 1 else 0)
+        return activity * actionCount + action.ordinal
+    }
+
+    fun score(features: FloatArray, action: CompanionAction, prior: Float): Float {
+        val index = index(features, action)
+        return (4f * prior + totals[index]) / (4 + counts[index])
+    }
+}
+
 /** Only the background store owns this mutable learner; UI receives immutable network copies. */
 internal class CompanionLearner {
     private val f1 = CompanionNetwork(CompanionMindContext.INPUTS, 16, 719, .5f)
@@ -124,7 +152,7 @@ internal class CompanionLearner {
     var feeling = CompanionFeeling()
     var savedAt = 0L
     private var replayCursor = 0
-    fun policy() = CompanionPolicy(f1.copy(), f2.copy(), observations)
+    fun policy() = CompanionPolicy(f1.copy(), f2.copy(), observations, CompanionLocalRewards(experiences))
     fun learn(decision: CompanionDecision, reward: Float) {
         if (!reward.isFinite() || decision.features.size != CompanionMindContext.INPUTS ||
             decision.gradient.size != CompanionPolicy.SKETCH || !decision.prediction.isFinite() ||
