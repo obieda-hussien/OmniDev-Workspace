@@ -1,6 +1,6 @@
 # Local model candidate registry: December wrap-up
 
-Host replays, not Android assets. Nothing here is discovered, loaded, or used by the app, and nothing executes tools. Run `bash neural-core/experiments/model-candidate-registry/verify.sh` with a JDK, Python, NumPy, SciPy and scikit-learn (and the original baseline git commit available). The runner checks exact replay digests. Device latency, memory, power, ASR and private account behaviors are not asserted.
+Host replays, not Android assets. Nothing here is discovered, loaded, or used by the app, and nothing executes tools. Run `bash neural-core/experiments/model-candidate-registry/verify.sh` with a JDK, Python, NumPy, SciPy and scikit-learn (and the original baseline git commit available). Use `bash neural-core/experiments/model-candidate-registry/verify.sh --check-inputs` to check the three archived checkpoints without training (Bash, Git, awk and sha256sum only). The default command first checks those same committed bytes, then rebuilds and checks the exact replay digests in a temporary directory. The rebuild does not evaluate the original checkpoint bytes directly. Device latency, memory, power, ASR and private account behaviors are not asserted.
 
 | Family | Selected candidate or disposition | Evidence and release gap |
 |---|---|---|

@@ -2,6 +2,30 @@
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
 root="$repo/neural-core/experiments/model-candidate-registry"
+usage() { printf 'Usage: bash %s [--check-inputs]\n' "$0" >&2; exit 2; }
+case "${1-}" in
+  ""|--check-inputs) (( $# <= 1 )) || usage ;;
+  *) usage ;;
+esac
+
+# The manifests list both checked-in inputs and regenerable outputs. Verify the
+# archived weights before copying anything or running scripts that rebuild them.
+check_archived_weight() (
+  cd "$root/$1"
+  awk -v file="$3" '
+    $2 == file && NF == 2 {
+      if (length($1) != 64 || $1 !~ /^[0-9a-f]+$/) exit 2
+      print $1 "  " file
+      n++
+    }
+    END { if (n != 1) exit 2 }
+  ' "$2" | sha256sum --check --strict
+)
+check_archived_weight title cycle17.sha256 redirect-int8.npz
+check_archived_weight history cycle20.sha256 pointwise-switch-int8.npz
+check_archived_weight read-advice step-repeat.sha256 scoped-int8.npz
+if [[ "${1-}" == --check-inputs ]]; then exit 0; fi
+
 snapshot=6c9e94e6a6a7ba996101c51cf11c6627713402b6
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
