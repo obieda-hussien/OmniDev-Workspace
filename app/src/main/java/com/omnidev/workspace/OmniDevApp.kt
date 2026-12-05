@@ -138,6 +138,7 @@ class OmniDevApp : Application(), Configuration.Provider {
         super.onCreate()
         instance = this
         OpeningPromptHead.setSource { assets.open(OpeningPromptHead.ASSET_PATH) }
+        OpeningPromptHead.setQualitySource { assets.open(OpeningPromptHead.QUALITY_ASSET_PATH) }
         OpeningPromptHead.setTopicSource { assets.open(OpeningPromptHead.TOPIC_ASSET_PATH) }
 
         // Direct-boot-aware services can create the Application before first unlock. Most of

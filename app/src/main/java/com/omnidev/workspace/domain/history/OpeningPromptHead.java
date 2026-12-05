@@ -5,8 +5,10 @@ import java.io.InputStream;
 
 /** Loads the bundled first-message title model on the first history refresh that needs it. */
 public final class OpeningPromptHead {
-  public static final String ASSET_PATH = "omni-models/opening-prompt-title-v1.omh.gz";
-  public static final String TOPIC_ASSET_PATH = "omni-models/history-topic-v1.omh.gz";
+  public static final String ASSET_PATH = "omni-models/opening-prompt-title-v1.bin";
+  public static final String TOPIC_ASSET_PATH = "omni-models/history-topic-v1.bin";
+  public static final String QUALITY_ASSET_PATH = "omni-models/opening-prompt-title-v11.bin";
+  private static final double QUALITY_MIN_MARGIN = 0.5;
   // Margin is in the quantized asset's integer score units.
   private static final long MIN_MARGIN = 33;
 
@@ -17,6 +19,8 @@ public final class OpeningPromptHead {
 
   private static final Asset title = new Asset();
   private static final Asset topic = new Asset();
+  private static Source pendingQuality;
+  private static TfidfHead quality;
 
   private OpeningPromptHead() {}
 
@@ -55,7 +59,40 @@ public final class OpeningPromptHead {
     return bestLabel(topic.get(), request, 700);
   }
 
+  public static synchronized void setQualitySource(Source source) {
+    pendingQuality = source;
+    quality = null;
+  }
+
+  private static synchronized TfidfHead qualityModel() {
+    if (pendingQuality != null) {
+      try {
+        quality = TfidfHead.load(pendingQuality.open());
+      } catch (IOException ignored) {
+        // The existing title head stays available when the quality weights cannot be loaded.
+      } finally {
+        pendingQuality = null;
+      }
+    }
+    return quality;
+  }
+
   static String label(String request) {
+    TfidfHead head = qualityModel();
+    if (head != null) {
+      double[] scores = head.scores(request);
+      double first = Double.NEGATIVE_INFINITY;
+      double second = Double.NEGATIVE_INFINITY;
+      for (double score : scores) {
+        if (score > first) {
+          second = first;
+          first = score;
+        } else if (score > second) {
+          second = score;
+        }
+      }
+      if (scores.length > 1 && first - second >= QUALITY_MIN_MARGIN) return head.label(scores);
+    }
     return bestLabel(title.get(), request, MIN_MARGIN);
   }
 

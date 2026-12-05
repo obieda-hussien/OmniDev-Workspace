@@ -39,7 +39,17 @@ public final class OpeningPromptIntegration {
     if (!"connected_apps".equals(actualTopic)) throw new AssertionError("Expected connected_apps, got " + actualTopic);
     if (!"general".equals(ChatMetadataModel.analyze(java.util.Collections.singletonList("Hello"), "app", "").topic))
       throw new AssertionError("Greeting gained a topic");
-    System.out.println("Bundled prompt titles, topic, confidence, redaction, reply and fallback passed.");
+    String batteryRequest = "الشحن بينزل بسرعة طول الليل مع إن الشاشة مطفية";
+    expect("Fallback", batteryRequest, null);
+    OpeningPromptHead.setQualitySource(() -> new ByteArrayInputStream(new byte[] {1, 2, 3}));
+    expect("Room database migration", request, null);
+    OpeningPromptHead.setQualitySource(() -> new FileInputStream(args[2]));
+    expect("استهلاك بطارية الهاتف", batteryRequest, null);
+    expect("Room database migration", request, null);
+    expect("Fallback", "My token: abc123. " + request, null);
+    expect("Android build with Gradle", "Can you take a look?",
+        "Gradle build and dependencies fail during the Android build");
+    System.out.println("Bundled titles, TF-IDF quality model, topic, redaction, reply and fallback passed.");
   }
 
   private static void expect(String expected, String request, String reply) {

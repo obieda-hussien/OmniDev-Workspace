@@ -12,6 +12,9 @@ import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.repository.ChatRepository
 import com.omnidev.workspace.domain.history.ChatMetadataModel
+import com.omnidev.workspace.domain.history.OpeningPromptHead
+import com.omnidev.workspace.domain.history.PortableHead
+import com.omnidev.workspace.domain.history.TfidfHead
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,6 +36,15 @@ class ChatHistoryMetadataRoomTest {
             "The conversation title generator chooses text for the chat history list.",
             "Fallback"
         ))
+    }
+
+    @Test fun openingTitleWeightsAreReadableFromPackagedAssets() {
+        val request = "Add a column to my Room database with a migration that preserves rows"
+        val compact = PortableHead.load(context.assets.open(OpeningPromptHead.ASSET_PATH))
+        val quality = TfidfHead.load(context.assets.open(OpeningPromptHead.QUALITY_ASSET_PATH))
+        assertEquals("room", compact.label(compact.scores(request)))
+        assertEquals("room", quality.label(quality.scores(request)))
+        PortableHead.load(context.assets.open(OpeningPromptHead.TOPIC_ASSET_PATH))
     }
 
     @Test fun bundledModelTitlesTheSessionBeforeAnyAssistantMessage() = runBlocking {
