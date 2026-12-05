@@ -1,0 +1,9 @@
+expected	text
+git_manager/log	Show the commit history for the checked-out branch.
+git_manager/diff	وريني السطور اللي اتشالت واتضافت في الكود
+task_manager/list	اعرض التودوز اللي لسه مفتوحة
+DEFER	Explain why people run git status frequently
+DEFER	What does git diff mean in this tutorial?
+DEFER	لو طلبت منك تقرا الحافظة، بتاخد إذن؟
+DEFER	عايز مثال لسجل الكوميتات في درس
+DEFER	Which bus goes to the central station?
