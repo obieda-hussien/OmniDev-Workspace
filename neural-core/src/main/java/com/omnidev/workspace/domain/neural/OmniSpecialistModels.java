@@ -237,12 +237,145 @@ public final class OmniSpecialistModels {
         }
     }
 
+    /** A second opinion for low-margin suggestions. Only read operations may be recovered. */
+    public static final class ReadFallback {
+        private final Map<String,Integer> vocabulary = new java.util.HashMap<>();
+        private final String[] labels;
+        private final float[] bias, idf;
+        private final float[][] weights, exampleValues;
+        private final int[][] exampleTerms;
+        private final int[] exampleLabel;
+        private final boolean[] eligible;
+        private final float cutoff;
+
+        private static int bounded(DataInputStream in, int limit) throws IOException {
+            int n = in.readInt();
+            if (n < 1 || n > limit) throw new IOException("Invalid read advisor dimension");
+            return n;
+        }
+
+        private static String term(DataInputStream in) throws IOException {
+            byte[] bytes = new byte[bounded(in, 256)];
+            in.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+
+        public static ReadFallback read(InputStream stream) throws IOException {
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(stream)))) {
+                return new ReadFallback(in);
+            }
+        }
+
+        private ReadFallback(DataInputStream in) throws IOException {
+            if (in.readInt() != 0x4f524131) throw new IOException("Unsupported read advisor");
+            int classes = bounded(in, 32), terms = bounded(in, 32768), examples = bounded(in, 2048);
+            cutoff = finite(in.readFloat());
+            labels = new String[classes];
+            bias = new float[classes];
+            eligible = new boolean[classes];
+            for (int i = 0; i < classes; i++) {
+                labels[i] = term(in);
+                bias[i] = finite(in.readFloat());
+                eligible[i] = in.readBoolean();
+            }
+            idf = new float[terms];
+            weights = new float[terms][];
+            for (int i = 0; i < terms; i++) {
+                vocabulary.put(term(in), i);
+                idf[i] = finite(in.readFloat());
+                weights[i] = floats(in, classes);
+            }
+            exampleLabel = new int[examples];
+            exampleTerms = new int[examples][];
+            exampleValues = new float[examples][];
+            for (int i = 0; i < examples; i++) {
+                int label = in.readInt();
+                if (label < 0 || label >= classes) throw new IOException("Invalid example label");
+                exampleLabel[i] = label;
+                int count = bounded(in, Math.min(terms, 1024));
+                exampleTerms[i] = new int[count];
+                exampleValues[i] = new float[count];
+                for (int j = 0; j < count; j++) {
+                    int t = in.readInt();
+                    if (t < 0 || t >= terms) throw new IOException("Invalid example term");
+                    exampleTerms[i][j] = t;
+                    exampleValues[i][j] = finite(in.readFloat());
+                }
+            }
+            if (in.read() != -1) throw new IOException("Unexpected read advisor data");
+        }
+
+        // Ambiguous suggestions remain advisory-only; the rescue path requires request wording.
+        private static final Pattern READ_REQUEST = Pattern.compile(
+                "^(?:(?:please|can you|could you|ممكن|لو سمحت)\\s+)?"
+                + "(?:show|list|check|read|find|search|display|who|what|which|"
+                + "git|هات|اعرض|وريني|شوف|دور|مين|ايه|إيه|عايز|عايزة)(?:\\s|$)",
+                Pattern.CASE_INSENSITIVE);
+        private static final Pattern DISCUSSION = Pattern.compile(
+                "\\b(?:explain|example|hypothetical|fictional|textbook|means?|would|without|"
+                + "do not|don't|don't run)\\b|اشرح|مثال|يعني|لو قلت|من غير|متفتحش",
+                Pattern.CASE_INSENSITIVE);
+
+        private boolean agrees(String text, String expected) {
+            if (text.length() > 1024 || !READ_REQUEST.matcher(text.trim()).find()
+                    || DISCUSSION.matcher(text).find()) return false;
+            int target = java.util.Arrays.asList(labels).indexOf(expected);
+            if (target < 0 || !eligible[target]) return false;
+            Map<Integer,Integer> counts = new java.util.HashMap<>();
+            for (String word : text.trim().toLowerCase(Locale.ROOT).split("[\\s\\p{Z}\u0085]+")) {
+                if (word.isEmpty()) continue;
+                int[] padded = (" " + word + " ").codePoints().toArray();
+                for (int n = 2; n <= Math.min(5, padded.length); n++) {
+                    for (int start = 0; start + n <= padded.length; start++) {
+                        Integer id = vocabulary.get(new String(padded, start, n));
+                        if (id != null) counts.put(id, counts.getOrDefault(id, 0) + 1);
+                    }
+                }
+            }
+            double[] query = new double[idf.length];
+            double norm = 0;
+            for (Map.Entry<Integer,Integer> entry : counts.entrySet()) {
+                int id = entry.getKey();
+                query[id] = (1 + Math.log(entry.getValue())) * idf[id];
+                norm += query[id] * query[id];
+            }
+            if (norm == 0) return false;
+            norm = Math.sqrt(norm);
+            double[] scores = new double[bias.length];
+            for (int i = 0; i < bias.length; i++) scores[i] = bias[i];
+            for (int id : counts.keySet()) {
+                query[id] /= norm;
+                for (int i = 0; i < scores.length; i++) scores[i] += weights[id][i] * query[id];
+            }
+            for (int i = 0; i < scores.length; i++)
+                if (i != target && scores[target] - scores[i] <= cutoff) return false;
+            double best = 0;
+            int nearest = -1;
+            for (int i = 0; i < exampleLabel.length; i++) {
+                double similarity = 0;
+                for (int j = 0; j < exampleTerms[i].length; j++)
+                    similarity += query[exampleTerms[i][j]] * exampleValues[i][j];
+                if (similarity > best) {
+                    best = similarity;
+                    nearest = exampleLabel[i];
+                }
+            }
+            return nearest == target;
+        }
+    }
+
     public Operation adviseOperation(String text) {
+        return adviseOperation(text, null);
+    }
+
+    public Operation adviseOperation(String text, ReadFallback fallback) {
         if (text.trim().isEmpty()) return null;
         float[] scores = operations.score(vector(text));
         int best = operations.best(scores);
         String key = operations.labels[best];
-        if (key.equals("NO_TOOL") || operations.margin(scores, best) <= operationMargin) return null;
+        if (key.equals("NO_TOOL")) return null;
+        if (operations.margin(scores, best) <= operationMargin &&
+                (fallback == null || !fallback.agrees(text, key))) return null;
         return new Operation(key, operationUsage[best], operationRequired[best]);
     }
 

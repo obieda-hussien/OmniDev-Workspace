@@ -16,6 +16,15 @@ internal object LocalSpecialistAdvice {
         }
     }
 
+    private val readFallback: OmniSpecialistModels.ReadFallback? by lazy {
+        try {
+            OmniDevApp.instance.assets.open("omni-models/read-advice-v1.bin").use(OmniSpecialistModels.ReadFallback::read)
+        } catch (error: java.io.IOException) {
+            Log.w("OmniSpecialists", "Read advice fallback unavailable", error)
+            null
+        }
+    }
+
     fun diagnostics(): String {
         val decision = if (BundledDecisionModels.isAvailable()) "available" else "unsupported (vocabulary mismatch)"
         val specialists = if (models != null) "available" else "unavailable (weights could not be loaded)"
@@ -28,7 +37,7 @@ internal object LocalSpecialistAdvice {
 
     fun operationContext(query: String, definitions: List<ToolDefinition>): String {
         if (definitions.isEmpty() || query.isBlank()) return ""
-        val suggestion = models?.adviseOperation(query) ?: return ""
+        val suggestion = models?.adviseOperation(query, readFallback) ?: return ""
         val name = suggestion.key.substringBefore('/')
         val action = suggestion.key.substringAfter('/', "")
         val definition = definitions.firstOrNull { it.name == name } ?: return ""
@@ -58,7 +67,7 @@ internal object LocalSpecialistAdvice {
     }
 
     private val explanationQuestion = Regex(
-        "^(?:\\s*)(?:what (?:is|does)|which (?:tool|catalog)|explain|tell me what|يعني ايه|يعني إيه|اشرح|إيه وظيفة|ايه وظيفة|إيه الأداة|ايه الاداة|à quoi sert|quel outil|qué herramienta|¿qué herramienta)",
+        "^(?:\\s*)(?:what (?:is|does)|which (?:tool|catalog|entry|descriptor|item|card)|explain|tell me what|what summarizes|مين (?:بيجمع|مسؤول)|تعريف الأداة|إيه اللي بيوضح|ممكن أعرف وظيفة|اسم الأداة|عايز أعرف دور|يعني ايه|يعني إيه|اشرح|إيه وظيفة|ايه وظيفة|إيه الأداة|ايه الاداة|à quoi sert|quel (?:outil|élément)|quelle fiche|à quoi correspond|¿?(?:qué (?:herramienta|entrada|ficha)|cuál es la (?:herramienta|ficha)|dónde se explica))",
         RegexOption.IGNORE_CASE
     )
 }

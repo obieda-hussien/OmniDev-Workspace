@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BundledDecisionRoutingTest {
+    @Test fun inspectionRequiresAnArtifactAsItsSubject() {
+        assertEquals(OmniMode.CHAT, IntentClassifier.classify("Check my understanding of Bluetooth: does it use radio waves?"))
+        assertEquals(OmniMode.CHAT, IntentClassifier.classify("Review my explanation of Bluetooth; is the wording clear?"))
+        assertEquals(OmniMode.AGENT, IntentClassifier.classify("Inspect my current APK"))
+    }
+
     @Test fun incompatibleVocabularyDisablesInspection() {
         val prompt = "Inspect the GitHub repository branch and git status"
         assertTrue(BundledDecisionModels.vocabularyMatches("same", "same", "same"))

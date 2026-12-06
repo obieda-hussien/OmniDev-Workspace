@@ -128,7 +128,7 @@
     "sha256": "4ff9902ed413df4b57e0522773629e6785fefdd56f05d9665487c2abbcf51044"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/IntentClassifier.kt": {
-    "sha256": "cbefd419836ac52b2766c3a04bf9e6ce18c907aa791a268f620d6530e48efdb2",
+    "sha256": "339e99897999c4da98d42266d3e4d17e79d18ae1eed29abb317c30cf470b1e61",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/LauncherExecutionLedger.kt": {
@@ -136,7 +136,7 @@
     "purpose": "Functional Arabic input matching for Launcher execution intent and negation; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/LocalSpecialistAdvice.kt": {
-    "sha256": "0226f0928e4e636040e4dd497798ffa88f075bd067b9aa6b92bb889675141737",
+    "sha256": "0b364b81f6001440b4c41981a994421f476a457831464edbc2ece425e5abe9d5",
     "purpose": "Recognize multilingual tool explanation questions in user input before reference lookup."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/OmniIdentityReply.kt": {

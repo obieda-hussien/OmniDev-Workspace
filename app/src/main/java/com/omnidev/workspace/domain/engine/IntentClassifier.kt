@@ -335,6 +335,39 @@ object IntentClassifier {
 
     private val inspectionRequest = Regex("""^(?:inspect|check|review|افحص|راجع|راجعلي|اتأكد من|شوف)(?:\s|$)""", RegexOption.IGNORE_CASE)
 
+    // A concrete read request can contain polite or possessive wording absent from short topic labels.
+    private val readRequest = Regex(
+        """^(?:please\s+|ممكن\s+|لو سمحت\s+)?(?:inspect|check|review|look at|read|open|افحص|راجع|اتأكد من|شوف|بص على|افتح|اقرأ)(?:\s|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val concreteReference = Regex(
+        """\b(?:my|this|current|actual|our|last)\b|(?:^|\s)(?:عندي|الحالي|الحالية|ده|دي|بتاعي|بتاعتي|آخر)(?:\s|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val technicalArtifact = Regex(
+        """\b(?:worktrees?|submodules?|commits?|gradle|lint|apk|adb|logcat|manifests?|repository|checkout|dependencies|build|bluetooth)\b|(?:ريبو|المستودع|كوميت|البيلد|البرانش|البلوتوث)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val illustrativeRequest = Regex(
+        """\b(?:examples?|sample|fictional|imaginary|invented|hypothetical|explain|aloud|translate|without touching|do not inspect|do not open)\b|مثال|خيالي|افتراضي|اشرح|من غير ما|متفتحش""",
+        RegexOption.IGNORE_CASE
+    )
+    private val artifactModifiers = Regex(
+        """(?:(?:my|our|this|the|actual|current|last|latest|local|second|android|whether|الـ|ال)\s*)*""",
+        RegexOption.IGNORE_CASE
+    )
+    private fun concreteInspection(input: String): Boolean {
+        if (input.length > 1024 || input.any { it in "\"“”«»`" }) return false
+        val text = input.trim()
+        val request = readRequest.find(text) ?: return false
+        val subject = text.substring(request.range.last + 1).substringBefore(':').substringBefore(';')
+        val artifact = technicalArtifact.find(subject) ?: return false
+        // Accept only a determiner or an artifact modifier before the artifact noun.
+        val modifiers = subject.substring(0, artifact.range.first).trim()
+        return artifactModifiers.matches(modifiers) && concreteReference.containsMatchIn(subject) &&
+            !illustrativeRequest.containsMatchIn(text)
+    }
+
     private val inspectReference = Regex(
         """(?:inspect it|check it|review it|check that|inspect that|افحصه|افحصها|راجعها|راجعه|شوفه|شوفها)[.!؟?]?""",
         RegexOption.IGNORE_CASE
@@ -375,6 +408,8 @@ object IntentClassifier {
             signals.conversationalIntent == 0f && signals.mutationIntent == 0f &&
                 inspectionRequest.containsMatchIn(input.trimStart()) &&
                 BundledDecisionModels.supportsInspection(input) -> OmniMode.AGENT
+
+            signals.mutationIntent == 0f && concreteInspection(input) -> OmniMode.AGENT
 
             else -> OmniMode.CHAT
         }
