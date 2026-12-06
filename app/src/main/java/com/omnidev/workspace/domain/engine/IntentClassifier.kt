@@ -352,11 +352,20 @@ object IntentClassifier {
         """\b(?:examples?|sample|fictional|imaginary|invented|hypothetical|explain|aloud|translate|without touching|do not inspect|do not open)\b|مثال|خيالي|افتراضي|اشرح|من غير ما|متفتحش""",
         RegexOption.IGNORE_CASE
     )
+    private val artifactModifiers = Regex(
+        """(?:(?:my|our|this|the|actual|current|last|latest|local|second|android|whether|الـ|ال)\s*)*""",
+        RegexOption.IGNORE_CASE
+    )
     private fun concreteInspection(input: String): Boolean {
         if (input.length > 1024 || input.any { it in "\"“”«»`" }) return false
         val text = input.trim()
-        return readRequest.containsMatchIn(text) && concreteReference.containsMatchIn(text) &&
-            technicalArtifact.containsMatchIn(text) && !illustrativeRequest.containsMatchIn(text)
+        val request = readRequest.find(text) ?: return false
+        val subject = text.substring(request.range.last + 1).substringBefore(':').substringBefore(';')
+        val artifact = technicalArtifact.find(subject) ?: return false
+        // Accept only a determiner or an artifact modifier before the artifact noun.
+        val modifiers = subject.substring(0, artifact.range.first).trim()
+        return artifactModifiers.matches(modifiers) && concreteReference.containsMatchIn(subject) &&
+            !illustrativeRequest.containsMatchIn(text)
     }
 
     private val inspectReference = Regex(
