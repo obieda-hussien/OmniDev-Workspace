@@ -122,6 +122,9 @@ object GitHubDeviceFlowManager {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    fun isPlaceholderClientId(clientId: String): Boolean =
+        clientId.isBlank() || clientId.contains("XXXX", ignoreCase = true)
+
     /**
      * Initiates GitHub Device Flow and polls until the user authorizes (or flow expires).
      *
@@ -151,6 +154,15 @@ object GitHubDeviceFlowManager {
         overrideScope: String? = null
     ): Flow<DeviceFlowState> = flow {
         val clientId = if (subMode == SubMode.COPILOT) COPILOT_CLIENT_ID else MODELS_CLIENT_ID
+        if (isPlaceholderClientId(clientId)) {
+            emit(DeviceFlowState.Error(
+                "GitHub Models requires your own Device Flow-enabled OAuth App client ID. " +
+                    "Register an OAuth App at https://github.com/settings/developers and enable Device Flow. " +
+                    "Copilot mode does not require registration."
+            ))
+            return@flow
+        }
+
         val scope    = overrideScope?.takeIf { it.isNotBlank() }
             ?: if (subMode == SubMode.COPILOT) COPILOT_SCOPE else MODELS_SCOPE
 
