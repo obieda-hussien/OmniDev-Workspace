@@ -1572,7 +1572,7 @@ class TelegramPollingService : Service() {
     private suspend fun fetchUpdates(token: String, offset: Long): List<JSONObject> =
         withContext(Dispatchers.IO) {
             val updateTypes = URLEncoder.encode(
-                JSONArray(listOf("message", "callback_query", "business_connection", "business_message")).toString(), Charsets.UTF_8.name()
+                JSONArray(com.omnidev.workspace.domain.autopilot.MessagingEventPolicy.telegramUpdates).toString(), Charsets.UTF_8.name()
             )
             val urlStr = "https://api.telegram.org/bot$token/getUpdates" +
                 "?offset=$offset&limit=50&timeout=$LONG_POLL_TIMEOUT_SEC&allowed_updates=$updateTypes"
