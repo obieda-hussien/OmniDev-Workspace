@@ -66,7 +66,10 @@ export function incomingText(message, phone, sentIds = new Set()) {
   const jid = key?.remoteJid;
   if (jid !== ownerJid(phone) || !key.id || sentIds.has(key.id)) return null;
   const content = message.message?.ephemeralMessage?.message ?? message.message;
-  const body = content?.conversation ?? content?.extendedTextMessage?.text;
-  if (typeof body !== 'string' || !body.trim()) return null;
-  return { waKey: `${jid}:${key.id}`, from: jid, body: body.trim(), senderName: 'Owner', fromMe: !!key.fromMe };
+  const mediaType = ['imageMessage', 'stickerMessage', 'videoMessage'].find(type => content?.[type]);
+  const media = mediaType ? { type: mediaType, payload: content[mediaType] } : null;
+  const body = content?.conversation ?? content?.extendedTextMessage?.text ??
+    (media ? (media.payload.caption || '') : '');
+  if (typeof body !== 'string' || (!body.trim() && !media)) return null;
+  return { waKey: `${jid}:${key.id}`, from: jid, body: body.trim(), media, senderName: 'Owner', fromMe: !!key.fromMe };
 }
