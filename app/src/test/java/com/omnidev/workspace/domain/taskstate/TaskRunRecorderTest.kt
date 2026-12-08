@@ -26,20 +26,19 @@ class TaskRunRecorderTest {
     private fun patch(id: String, content: String = "x", path: String = "/p/Foo.kt") =
         ToolCall(id, "patch_file_content", mapOf("filePath" to path, "searchSnippet" to "old", "replaceSnippet" to content))
 
-    @Test fun `successful send survives recorder and store recreation across tasks`() = runBlocking {
+    @Test fun `unresolved explicit send survives recorder and store recreation across tasks`() = runBlocking {
         val first = recorder(taskId = "send-first")
         val call = ToolCall("send-1", "telegram_bot", mapOf("action" to "send_message", "chat_id" to "42", "message" to "hello"))
         first.start("send"); first.beginTurn()
         first.requested(listOf(call))
         assertEquals(RunGate.Proceed, first.gateRunning(call))
-        first.completed(call, "sent", false, null)
         val reopened = InMemoryTaskStateStore(backend)
         val second = TaskRunRecorder(reopened, "send-second", 7L, "resume send", null, null,
             emptyList(), false, effect, awaitStartupRecovery = {})
         second.start("resume send"); second.beginTurn()
         val retry = call.copy(id = "send-2")
         second.requested(listOf(retry))
-        assertEquals("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED",
+        assertEquals("PRIOR_MUTATION_OUTCOME_UNKNOWN",
             (second.gateRunning(retry) as RunGate.Blocked).classification)
     }
 
