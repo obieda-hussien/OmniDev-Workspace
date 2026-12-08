@@ -274,7 +274,7 @@ class WhatsAppBridgeService : Service() {
             val jid      = msg.optString("from", "")
             val body     = msg.optString("body", "")
             val media = msg.optJSONObject("media")
-            val displayBody = body.ifBlank { media?.let { "[Media received: ${it.optString(\"type\")}; interpretation pending]" }.orEmpty() }
+            val displayBody = body.ifBlank { media?.let { "[Media received: ${it.optString("type")}; interpretation pending]" }.orEmpty() }
             val isFromMe = msg.optBoolean("fromMe", false)
             if (com.omnidev.workspace.domain.autopilot.MessagingEventPolicy.acceptsWhatsAppConversation(ownerJid, jid) && displayBody.isNotBlank()) {
                 activeMessageId = id
