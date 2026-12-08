@@ -55,7 +55,8 @@ class MemoryTaskStateBackend : TaskStateBackend {
                     val matches = if (prior.taskId == invocation.taskId) {
                         prior.idempotencyKey == invocation.idempotencyKey &&
                             (unresolved || (prior.status == InvocationStatus.SUCCEEDED && !prior.isError))
-                    } else crossTask && unresolved && prior.inputHash == invocation.inputHash
+                    } else crossTask && prior.inputHash == invocation.inputHash &&
+                        (unresolved || (prior.status == InvocationStatus.SUCCEEDED && !prior.isError))
                     prior.status.takeIf { matches }
                 }
                 .minByOrNull { if (it == InvocationStatus.SUCCEEDED) 0 else 1 }
