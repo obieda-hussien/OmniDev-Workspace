@@ -17,3 +17,11 @@ Queue is mirrored to branch `agent-state` (file queue.jsonl) in obieda-hussien/O
 
 ## Claude (claude.ai, free plan, bodybody? no: his own account "عبيده", signed in on config-h)
 Role: second opinion / review pass only, never a writer. `agent-chain.sh review-prep <PR>` builds the prompt; paste via cloud browser (form-input --value-file, send with JS click on button[aria-label*=Send]). No headless CLI. Not an automatic failover target. Verify its claims before acting (first review had an unverifiable npm 12 claim).
+
+## Verification rule (standing, from the user, Dec 8 9:16 PM): «اتأكد ورا كل واحد برده عشان ميبقاش كل واحد ماشي بدماغه و مفكر نفسه صح»
+No agent's claim is true because the agent said it. Every claim is checked against the source: the diff, a test run, the GitHub API or the live page. When two agents disagree, evidence decides, not seniority or confidence. This applies to the dispatcher too: my summary of what an agent did is checked against what actually ran (logs, status files, git diff).
+Examples so far (Dec 8):
+- Claude (claude.ai) reviewed PR #482 and called the hardcoded git identity a flaw. Rejected: that identity (obieda-hussien / bis.2410423@eia.edu.eg) is the user's explicit instruction for every agent commit, and this is his own repo. Claude's npm 12 / --allow-scripts claim could not be checked (npm here is 10.9.9), so it was not acted on. Its script-relative root, curl|bash and ordering points were checked against the script and accepted.
+- opencode's script installed @opencode/cli (v2.4.6) while the tool we proved is opencode-ai v1.19.6; found by checking, fixed (agy edit, reviewed diff, script run, commit 9c9d239).
+- ChatGPT's inventory/verdict claims have been wrong before; verified against the GitHub API and repos.
+TODO: copy this rule into AGENTS.md after #480 merges (single writer, avoid a conflict on the same file).
