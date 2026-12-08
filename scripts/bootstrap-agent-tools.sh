@@ -2,16 +2,21 @@
 set -euo pipefail
 
 summary_lines=()
+command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
+git rev-parse --show-toplevel >/dev/null
+export PATH="$HOME/.local/bin:$PATH"
 
 # Install opencode CLI if missing
 if command -v opencode >/dev/null 2>&1; then
   summary_lines+=("opencode: present ($(command -v opencode))")
 else
-  npm install -g opencode-ai
+  command -v node >/dev/null 2>&1 || { echo "Node.js is required to install opencode" >&2; exit 1; }
+  command -v npm >/dev/null 2>&1 || { echo "npm is required to install opencode" >&2; exit 1; }
+  npm install -g @opencode/cli
   if command -v opencode >/dev/null 2>&1; then
     summary_lines+=("opencode: installed ($(command -v opencode))")
   else
-    summary_lines+=("opencode: install attempted (not found on PATH after install)")
+    echo "opencode installation did not produce an executable on PATH" >&2; exit 1
   fi
 fi
 
@@ -19,11 +24,14 @@ fi
 if command -v agy >/dev/null 2>&1; then
   summary_lines+=("agy: present ($(command -v agy))")
 else
+  command -v curl >/dev/null 2>&1 || { echo "curl is required to install agy" >&2; exit 1; }
+  # Google's documented vendor install route. Executes the current HTTPS script without checksum pinning.
+  # https://antigravity.google/docs/cli/tutorial/
   curl -fsSL https://antigravity.google/cli/install.sh | bash
   if command -v agy >/dev/null 2>&1; then
     summary_lines+=("agy: installed ($(command -v agy))")
   else
-    summary_lines+=("agy: install attempted (not found on PATH after install)")
+    echo "agy installation did not produce an executable on PATH" >&2; exit 1
   fi
 fi
 
