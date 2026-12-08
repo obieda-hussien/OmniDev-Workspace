@@ -274,7 +274,7 @@ class WhatsAppBridgeService : Service() {
             val jid      = msg.optString("from", "")
             val body     = msg.optString("body", "")
             val isFromMe = msg.optBoolean("fromMe", false)
-            if (jid == ownerJid && body.isNotBlank()) {
+            if (com.omnidev.workspace.domain.autopilot.MessagingEventPolicy.acceptsWhatsAppConversation(ownerJid, jid) && body.isNotBlank()) {
                 activeMessageId = id
                 val senderName = msg.optString("senderName", jid.substringBefore("@"))
                 val waMsg = WhatsAppMessage(jid, senderName, body, isFromMe)
