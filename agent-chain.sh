@@ -162,6 +162,10 @@ case "${1:-}" in
   dashboard) dashboard ;;
   enqueue) shift; qpy add "$@"; ~/omni-chain/state-sync.sh push >/dev/null 2>&1 || echo "warn: state push failed" ;;
   queue) qpy list ;;
+  review-prep) shift; n="$1"; mkdir -p ~/omni-chain/reviews
+    curl -s -H "Accept: application/vnd.github.v3.diff" "https://api.github.com/repos/obieda-hussien/OmniDev-Workspace/pulls/$n" > ~/omni-chain/reviews/pr$n.diff
+    { echo "You are a code reviewer giving a second opinion on a pull request diff. List concrete bugs, unsafe behavior, idempotency problems and anything that fails on a fresh machine, ranked by severity, max 8 points, then a verdict: merge / fix first. Quote lines."; echo; echo '```diff'; cat ~/omni-chain/reviews/pr$n.diff; echo '```'; } > ~/omni-chain/reviews/pr$n.claude-prompt.txt
+    echo "prompt ready: ~/omni-chain/reviews/pr$n.claude-prompt.txt (claude.ai review runs in the cloud browser; Claude is reviewer only, never a writer)" ;;
   run-next) ~/omni-chain/state-sync.sh pull >/dev/null 2>&1 || true; run_next; ~/omni-chain/state-sync.sh push >/dev/null 2>&1 || echo "warn: state push failed" ;;
   done) shift; qpy set "$1" done "${2:-brain}" "${3:-}"; ~/omni-chain/state-sync.sh push >/dev/null 2>&1 || echo "warn: state push failed" ;;
   *) echo "usage: $0 {enqueue <task> [part]|queue|run-next|done <id> [by] [note]|discover|dispatch <task> [part]|verify [cmd...]|dashboard}"; exit 2 ;;

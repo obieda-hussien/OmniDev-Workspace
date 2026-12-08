@@ -14,3 +14,6 @@ agent-chain.sh: enqueue/queue/run-next/done. Queue in ~/omni-chain/queue/queue.j
 
 ## Durable queue (8:53 PM)
 Queue is mirrored to branch `agent-state` (file queue.jsonl) in obieda-hussien/OmniDev-Workspace by state-sync.sh (push/pull, vault GitHub token). Harness enqueue/run-next/done push automatically; run-next pulls first. Fresh env: restore GitHub token via vault write-file, `~/omni-chain/state-sync.sh pull`. Proven: deleted local queue + clone, pulled, byte-identical.
+
+## Claude (claude.ai, free plan, bodybody? no: his own account "عبيده", signed in on config-h)
+Role: second opinion / review pass only, never a writer. `agent-chain.sh review-prep <PR>` builds the prompt; paste via cloud browser (form-input --value-file, send with JS click on button[aria-label*=Send]). No headless CLI. Not an automatic failover target. Verify its claims before acting (first review had an unverifiable npm 12 claim).
