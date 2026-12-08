@@ -1,0 +1,3 @@
+{"id": "1796755885", "part": "smoke", "task": "Reply only OK", "state": "delivered", "attempts": 2, "by": "muscles", "note": "verify then merge"}
+{"id": "1796755897", "part": "smoke", "task": "exhaustion test", "state": "done", "attempts": 2, "by": "test", "note": "reset"}
+{"id": "1796755961", "part": "smoke", "task": "exhaustion test2", "state": "done", "attempts": 3, "by": "test", "note": "cleanup"}
