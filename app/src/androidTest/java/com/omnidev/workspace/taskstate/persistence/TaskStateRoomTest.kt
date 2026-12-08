@@ -38,6 +38,36 @@ class TaskStateRoomTest {
     private fun inv(id: String, effect: Effect = Effect.SIDE_EFFECT) =
         NewInvocation("t1/t1:c1/$id", id, "t1", "t1:c1", null, "patch_file_content", "patch_file_content", "{}", "h", effect, "k$id", requestedAt = 5)
 
+    @Test fun successfulSendSurvivesReopenButNewTaskCanSendAgain() = runBlocking {
+        fun open() = Room.databaseBuilder(context, OmniDevDatabase::class.java, fileName).build()
+        fun send(id: String, task: String) = NewInvocation(
+            id, id, task, "$task:c1", null, "telegram_bot", "telegram_bot",
+            """{"action":"send_message","chat_id":"42","message":"hello"}""",
+            "same-input", Effect.SIDE_EFFECT, "$task:send", requestedAt = 5)
+        var db = open()
+        var store = roomTaskStateStore(db)
+        store.createTask(NewTask("send", null, "send once", createdAt = 1))
+        store.transitionTask("send", TaskStatus.RUNNING, "start", 2, "start")
+        store.recordInvocationIntent(send("original", "send"))
+        assertEquals(TransitionResult.Applied,
+            store.transitionInvocation("original", InvocationStatus.RUNNING, InvocationPatch(), 6, "run"))
+        store.transitionInvocation("original", InvocationStatus.SUCCEEDED,
+            InvocationPatch(resultSummary = "message_id=123", isError = false), 7, "sent")
+        db.close()
+        db = open()
+        try {
+            store = roomTaskStateStore(db)
+            TaskRecovery(store) { 10L }.recover("send")
+            store.recordInvocationIntent(send("retry", "send"))
+            assertEquals(TransitionResult.Rejected("DUPLICATE_SIDE_EFFECT_ALREADY_SUCCEEDED"),
+                store.transitionInvocation("retry", InvocationStatus.RUNNING, InvocationPatch(), 11, "retry"))
+            store.createTask(NewTask("new-send", null, "send again", createdAt = 12))
+            store.recordInvocationIntent(send("intentional", "new-send"))
+            assertEquals(TransitionResult.Applied,
+                store.transitionInvocation("intentional", InvocationStatus.RUNNING, InvocationPatch(), 13, "new-run"))
+        } finally { db.close() }
+    }
+
     @Test fun taskPlanStepsInvocationsAndFinishRoundTripThroughRoom() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, OmniDevDatabase::class.java).build()
         try {
