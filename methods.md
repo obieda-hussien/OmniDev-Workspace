@@ -7,3 +7,6 @@
 - Use count: 1 (agy -p answered after rebuild). Updated 2026-12-08.
 ### Durable agent state
 - Fix: orphan branch agent-state of obieda-hussien/OmniDev-Workspace holds queue.jsonl, methods.md, harness scripts; ~/omni-chain/state-sync.sh push|pull. Use count: 1. Updated 2026-12-08.
+### Method: muse-active-learning (consulted when stuck)
+- What: upstream skill for recall-then-search-then-ask when blocked. Files: skills/muse-active-learning/ (SKILL.md, LOCAL-RULES.md, templates/). LOCAL-RULES.md overrides: suggest only, no install/run without user or main yes, auto-promotion and AGENTS router disabled.
+- Source: github.com/shuo4476-ship-it/muse-active-learning, MIT, created 2026-12-06. Use count: 0 (installed 2026-12-08 on the user's instruction).

@@ -35,4 +35,5 @@ Applies when an agent is blocked, a result does not match, or it is about to low
 5. After the user/main is satisfied, log the method in methods.md with a use count and date. Reuse bumps the count.
 Refused on purpose: auto-promotion of methods into skills, an AGENTS.md router that makes agents hunt for tools on every stall, installing the muse-active-learning skill itself.
 Source note: the idea comes from https://github.com/shuo4476-ship-it/muse-active-learning (MIT, text only). Observed Dec 8: repo created Dec 6, owner account has 2 repos and 3 followers, yet 156 stars. Popularity is not evidence of quality; judge it by its content only.
+Skill text: ~/omni-chain/skills/muse-active-learning/ (SKILL.md upstream copy + LOCAL-RULES.md, which wins). Consult it, and methods.md, at step 1 and 2 above. Approval gate unchanged.
 TODO: copy this protocol into AGENTS.md after #480 merges.
