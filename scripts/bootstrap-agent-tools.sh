@@ -2,9 +2,16 @@
 set -euo pipefail
 
 summary_lines=()
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
-git rev-parse --show-toplevel >/dev/null
+git -C "$root" rev-parse --show-toplevel >/dev/null
 export PATH="$HOME/.local/bin:$PATH"
+
+# Set repository-local git identity
+git -C "$root" config user.name "obieda-hussien"
+git -C "$root" config user.email "bis.2410423@eia.edu.eg"
+summary_lines+=("git user.name: $(git -C "$root" config --get user.name)")
+summary_lines+=("git user.email: $(git -C "$root" config --get user.email)")
 
 # Install opencode CLI if missing
 if command -v opencode >/dev/null 2>&1; then
@@ -12,7 +19,7 @@ if command -v opencode >/dev/null 2>&1; then
 else
   command -v node >/dev/null 2>&1 || { echo "Node.js is required to install opencode" >&2; exit 1; }
   command -v npm >/dev/null 2>&1 || { echo "npm is required to install opencode" >&2; exit 1; }
-  npm install -g @opencode/cli
+  npm install -g --prefix "$HOME/.local" opencode-ai
   if command -v opencode >/dev/null 2>&1; then
     summary_lines+=("opencode: installed ($(command -v opencode))")
   else
@@ -27,19 +34,17 @@ else
   command -v curl >/dev/null 2>&1 || { echo "curl is required to install agy" >&2; exit 1; }
   # Google's documented vendor install route. Executes the current HTTPS script without checksum pinning.
   # https://antigravity.google/docs/cli/tutorial/
-  curl -fsSL https://antigravity.google/cli/install.sh | bash
+  tmp="$(mktemp)"
+  trap 'rm -f "${tmp:-}"' EXIT
+  curl -fsSL -o "$tmp" https://antigravity.google/cli/install.sh
+  env -u GITHUB_TOKEN bash "$tmp"
+  rm -f "$tmp"
   if command -v agy >/dev/null 2>&1; then
     summary_lines+=("agy: installed ($(command -v agy))")
   else
     echo "agy installation did not produce an executable on PATH" >&2; exit 1
   fi
 fi
-
-# Set repository-local git identity
-git config user.name "obieda-hussien"
-git config user.email "bis.2410423@eia.edu.eg"
-summary_lines+=("git user.name: $(git config --get user.name)")
-summary_lines+=("git user.email: $(git config --get user.email)")
 
 # Do not use GITHUB_TOKEN here except noting runtime availability without writing/echoing it
 if [[ -n "${GITHUB_TOKEN:-}" ]]; then
@@ -52,3 +57,4 @@ echo "Summary:"
 for line in "${summary_lines[@]}"; do
   echo "- ${line}"
 done
+echo 'export PATH="$HOME/.local/bin:$PATH"'
