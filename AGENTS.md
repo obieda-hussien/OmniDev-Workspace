@@ -2,6 +2,14 @@
 
 This file applies to authorized contributors to OmniDev Workspace. Read CONTRIBUTING.md, the numbered root prompt for the assigned repository, and the current code before editing. Historical prompts are the work queue and require reconciliation against the checked-out commit.
 
+## Leadership and handoff
+
+The coordinating assistant and Codex lead OmniDev Workspace. They assign areas, review contributor branches, resolve integration conflicts and perform merges after all latest-head CI gates pass. Obieda retains final authority and his assistant's review follows the lead review.
+
+opencode and Antigravity are implementation contributors. Work only in the area and files assigned by the lead, never merge any pull request, and hand the branch, evidence and remaining limitations to the lead. Antigravity receives work when its runtime is available.
+
+Use repository-local Git identity user.name obieda-hussien and user.email bis.2410423@eia.edu.eg for authorized commits. Credentials are supplied at runtime and must never be committed.
+
 ## Delivery and review
 
 - Use one branch per agent and topic. Names are agent/codex-<topic>, agent/opencode-<topic>, or agent/antigravity-<topic>.
