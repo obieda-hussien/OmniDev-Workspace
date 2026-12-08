@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MessagingEventPolicyTest {
-    @Test fun reactionsAreExplicitlySubscribed() {
-        assertTrue(MessagingEventPolicy.telegramUpdates.contains("message_reaction"))
+    @Test fun reactionsRemainUnsubscribedUntilDurableConsumptionExists() {
+        assertFalse(MessagingEventPolicy.telegramUpdates.contains("message_reaction"))
         assertTrue(MessagingEventPolicy.telegramUpdates.containsAll(
             listOf("message", "callback_query", "business_connection", "business_message")))
     }
