@@ -150,4 +150,16 @@ out="$(cd "$tmp/repo4" && CHAIN_REQUIRE_CHANGES=1 CHAIN_ROOT="$tmp/root4" CHAIN_
 printf '%s\n' "$out" | grep -q 'RESULT: opencode delivered' || fail "an empty run was not failed over: $out"
 grep -q '"state": "retryable"' "$tmp/root4/.agent-logs/codex.status.json" || fail "an empty run was recorded as ok"
 
+# 11. CHAIN_MUSCLES narrows the chain: a muscle that is not named must never be attempted, so a
+# provider account can be taken out of service without editing the script.
+mkdir -p "$tmp/bin5" "$tmp/root5"
+printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "codex ran" > ran-codex.txt; exit 0 ;; esac\n' > "$tmp/bin5/codex"
+printf '#!/bin/sh\ncase "$1" in --version) echo "1.2.3"; exit 0 ;; *) echo "wrote a file" > out.txt; exit 0 ;; esac\n' > "$tmp/bin5/opencode"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin5/agy"
+chmod +x "$tmp/bin5/"*
+out="$(cd "$tmp/repo4" && CHAIN_MUSCLES="opencode agy" CHAIN_ROOT="$tmp/root5" CHAIN_PATH="$tmp/bin5:$PATH" bash "$chain" dispatch "no codex allowed" nomuscle)"
+printf '%s\n' "$out" | grep -q 'RESULT: opencode delivered' || fail "a narrowed chain did not reach the allowed muscle: $out"
+[[ ! -f "$tmp/root5/.agent-logs/codex.status.json" ]] || fail "a muscle excluded by CHAIN_MUSCLES was attempted"
+[[ ! -f "$tmp/repo4/ran-codex.txt" ]] || fail "the excluded muscle's binary was executed"
+
 printf 'self-test: ok\n'

@@ -34,6 +34,11 @@ declare -A CMD=(
 # Muscles in the order the dispatcher tries them. claude, qwen and aider have no adapter in
 # this harness; discovery reports them as unsupported instead of counting them as ready.
 PRIORITY=(codex opencode agy)
+# The dispatcher can narrow the muscles with CHAIN_MUSCLES, for example "opencode agy" while a
+# provider account must not be used at all. An empty or unset value keeps the full list.
+if [[ -n "${CHAIN_MUSCLES:-}" ]]; then
+  read -r -a PRIORITY <<< "$CHAIN_MUSCLES"
+fi
 UNSUPPORTED=(claude qwen aider)
 
 # Output that means the muscle is present but cannot work. Discovery must never call such an
