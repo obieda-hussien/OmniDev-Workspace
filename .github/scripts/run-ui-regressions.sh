@@ -57,6 +57,13 @@ bash .github/scripts/gradle-with-retry.sh --no-daemon --max-workers 1 \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
   -Pandroid.testInstrumentationRunnerArguments.package=com.omnidev.workspace.ui,com.omnidev.workspace.ui.chat,com.omnidev.workspace.taskstate.persistence,com.omnidev.workspace.data.vault || ui_test_status=$?
 
+# Required second instrumentation pass verifies recovery after actual process termination.
+if [[ "$ui_test_status" -eq 0 ]]; then
+  bash .github/scripts/run-resume-process-death.sh \
+    com.omnidev.workspace \
+    com.omnidev.workspace.test/androidx.test.runner.AndroidJUnitRunner || ui_test_status=$?
+fi
+
 # Android 11 restricts shell access to Android/data. Export private test captures
 # as the debuggable Lite app's UID; no shared-storage or root permission is needed.
 preview_archive="$RUNNER_TEMP/omni-chat-previews.tar"
