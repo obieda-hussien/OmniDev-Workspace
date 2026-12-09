@@ -179,6 +179,10 @@ run_one() { # agent task part -> exit code
     return 127
   fi
   log="$LOGS/$agent.log"
+  # Only this attempt's output may decide the state. The log is append-only, so remember
+  # where it ended: an error from an earlier attempt must not mark a later good run retryable.
+  local offset=0 attempt
+  [[ -f "$log" ]] && offset=$(wc -c < "$log")
   start=$(date +%s)
   echo "--- $agent :: $part :: $(date -Is) ---" | tee -a "$log"
   case "$agent" in
@@ -198,11 +202,17 @@ run_one() { # agent task part -> exit code
       ;;
   esac
   rc=$?; end=$(date +%s)
+  attempt="$(mktemp "$LOGS/.$agent.attempt.XXXXXX")"
+  tail -c +$((offset + 1)) "$log" > "$attempt" 2>/dev/null || :
   state="ok"
-  grep -qiE "$ERROR_PATTERN" "$log" && state="retryable"
+  grep -qiE "$ERROR_PATTERN" "$attempt" && state="retryable"
+  rm -f "$attempt"
   [[ $rc -ne 0 && "$state" == "ok" ]] && state="failed"
   status_write "$agent" "$part" "$task" "$start" "$end" "$rc" "$state"
   echo "$agent -> exit=$rc state=$state ($((end - start))s)"
+  # Delivery depends on the classified state, not only the exit code: a muscle can print a
+  # quota or auth error and still exit 0, and that must fail over rather than count as done.
+  [[ "$state" == "ok" ]] || return 75
   return $rc
 }
 
@@ -274,7 +284,7 @@ PY
 
 queue_op() { # add|next|set|list ...
   python3 - "$QF" "$@" <<'PY'
-import json, os, sys, time
+import json, os, sys, time, uuid
 qf, op, a = sys.argv[1], sys.argv[2], sys.argv[3:]
 rows = [json.loads(l) for l in open(qf) if l.strip()] if os.path.exists(qf) else []
 def save():
@@ -282,7 +292,9 @@ def save():
     open(tmp, "w").write("".join(json.dumps(r) + "\n" for r in rows))
     os.replace(tmp, qf)
 if op == "add":
-    i = str(int(time.time()))
+    # Two enqueues inside the same second used to share an id, and `set` then moved both
+    # rows. The id has to be unique per item, not per second.
+    i = f"{time.time_ns()}-{uuid.uuid4().hex[:6]}"
     rows.append({"id": i, "part": a[1] if len(a) > 1 else "general",
                  "task": a[0], "state": "queued", "attempts": 0, "by": "", "note": ""})
     save(); print(i)

@@ -98,4 +98,35 @@ chmod +x "$tmp/bin2/opencode"
 out="$(CHAIN_ROOT="$tmp/root2" CHAIN_PATH="$tmp/bin2:$PATH" bash "$chain" dispatch "no muscle can do this" dead)"
 printf '%s\n' "$out" | grep -q 'needs the brain' || fail "a fully blocked chain did not escalate: $out"
 
+# 6. A muscle that prints a quota error but exits 0 is not a delivery: the chain must fail
+# over, and the queued item must not be marked delivered.
+mkdir -p "$tmp/bin3" "$tmp/root3"
+printf '#!/bin/sh\necho "Error: 429 quota exceeded for this account"\nexit 0\n' > "$tmp/bin3/codex"
+printf '#!/bin/sh\ncase "$1" in --version) echo "1.2.3"; exit 0 ;; *) echo "OK"; exit 0 ;; esac\n' > "$tmp/bin3/opencode"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin3/agy"
+chmod +x "$tmp/bin3/"*
+run3() { CHAIN_ROOT="$tmp/root3" CHAIN_PATH="$tmp/bin3:$PATH" bash "$chain" "$@"; }
+id="$(run3 enqueue "quota-with-zero-exit" zeroexit)"
+out="$(run3 run-next)"
+printf '%s\n' "$out" | grep -q 'RESULT: opencode delivered' || fail "a zero-exit quota error did not fail over: $out"
+grep -q '"state": "retryable"' "$tmp/root3/.agent-logs/codex.status.json" || fail "the zero-exit quota error was not recorded retryable"
+run3 queue | grep -q "^$id delivered" || fail "the item was not delivered by the muscle that worked: $(run3 queue)"
+
+# 7. A queue id must be unique per item, not per second: two immediate enqueues, one run.
+a="$(run3 enqueue "first item" t)"; b="$(run3 enqueue "second item" t)"
+[[ "$a" != "$b" ]] || fail "two enqueues in the same second shared the id $a"
+run3 run-next > /dev/null || fail "run-next failed for the first of two queued items"
+run3 queue | grep -q "^$b queued" || fail "the second item was consumed by the first run: $(run3 queue)"
+
+# 8. Only the current attempt's output classifies the run: an old error in the log must not
+# mark a later good attempt retryable.
+printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "Error: 429 quota exceeded"; exit 0 ;; esac\n' > "$tmp/bin3/codex"
+chmod +x "$tmp/bin3/codex"
+run3 dispatch "first attempt fails" twice > /dev/null
+printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "OK"; exit 0 ;; esac\n' > "$tmp/bin3/codex"
+chmod +x "$tmp/bin3/codex"
+out="$(run3 dispatch "second attempt works" twice)"
+printf '%s\n' "$out" | grep -q 'RESULT: codex delivered' || fail "a recovered muscle was not used again: $out"
+grep -q '"state": "ok"' "$tmp/root3/.agent-logs/codex.status.json" || fail "an earlier attempt's error leaked into the new attempt's state"
+
 printf 'self-test: ok\n'
