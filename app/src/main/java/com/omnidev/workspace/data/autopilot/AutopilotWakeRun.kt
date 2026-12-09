@@ -1,7 +1,11 @@
 package com.omnidev.workspace.data.autopilot
 
 import android.content.Context
+import android.util.AtomicFile
 import com.omnidev.workspace.data.background.BackgroundChatRun
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 internal sealed interface WakeRunPlan {
     data object NotEnabled : WakeRunPlan
@@ -16,6 +20,7 @@ internal sealed interface WakeRunPlan {
 
 internal object AutopilotWakeRun {
     private const val COALESCE_MS = 120_000L
+    private const val RUN_EVENT_FILE_NAME = "omni-autopilot-run-events-v1.json"
 
     fun plan(
         state: AutopilotControlState,
@@ -41,7 +46,48 @@ internal object AutopilotWakeRun {
         val plan = plan(state, event.packageName, conversationLabel = null, nowMs = System.currentTimeMillis())
         if (plan !is WakeRunPlan.Start) return null
         val token = HeadlessRunStarter.start(context, null, plan.taskPrompt, plan.eventLine) ?: return null
+        try {
+            runEventStore(context).put(
+                token,
+                AutopilotRunEvent(
+                    packageName = event.packageName,
+                    conversationDigest = event.conversationDigest,
+                    createdAtMs = System.currentTimeMillis(),
+                ),
+            )
+        } catch (_: Exception) {
+            // The run is already started; a missing reply mapping must not fail the wake.
+        }
         AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
         return token
+    }
+
+    private fun runEventStore(context: Context): AutopilotRunEventStore {
+        check(!context.isDeviceProtectedStorage) { "Autopilot needs credential-protected storage" }
+        val file = AtomicFile(File(context.noBackupFilesDir, RUN_EVENT_FILE_NAME))
+        return AutopilotRunEventStore(
+            readSnapshot = {
+                try {
+                    file.readFully().toString(Charsets.UTF_8)
+                } catch (_: FileNotFoundException) {
+                    null
+                }
+            },
+            writeSnapshot = { persist(file, it) },
+        )
+    }
+
+    private fun persist(file: AtomicFile, record: String) {
+        val expected = record.toByteArray(Charsets.UTF_8)
+        val stream = file.startWrite()
+        try {
+            stream.write(expected)
+            stream.fd.sync()
+            file.finishWrite(stream)
+        } catch (failure: Exception) {
+            file.failWrite(stream)
+            throw failure
+        }
+        if (!file.readFully().contentEquals(expected)) throw IOException("Autopilot run event state not committed")
     }
 }
