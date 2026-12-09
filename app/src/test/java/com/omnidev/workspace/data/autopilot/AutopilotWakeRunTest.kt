@@ -3,6 +3,7 @@ package com.omnidev.workspace.data.autopilot
 import com.omnidev.workspace.data.autopilot.ReplyGate.Decision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +66,30 @@ class AutopilotWakeRunTest {
     @Test fun lastRunInTheFutureIsTooSoon() {
         val state = armed.copy(lastRunAtMs = nowMs + 10_000L)
         assertEquals(WakeRunPlan.TooSoon, AutopilotWakeRun.plan(state, whatsapp, null, nowMs))
+    }
+
+    @Test fun replyDecisionDisabledWithInstructionReturnsNull() {
+        val state = armed.copy(enabled = false, instruction = instruction)
+        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
+    }
+
+    @Test fun replyDecisionEnabledWithBlankTextReturnsNull() {
+        val state = armed.copy(instruction = instruction)
+        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, " \t\n"))
+    }
+
+    @Test fun replyDecisionAllowsWhatsAppForWhatsAppInstruction() {
+        val state = armed.copy(instruction = instruction)
+        assertEquals(Decision.Allowed, AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
+    }
+
+    @Test fun replyDecisionDoesNotCoverTelegramForWhatsAppInstruction() {
+        val state = armed.copy(instruction = instruction)
+        assertEquals(Decision.NotCovered, AutopilotWakeRun.replyDecision(state, "org.telegram.messenger", "Hello"))
+    }
+
+    @Test fun replyDecisionWithNullInstructionReturnsNoInstruction() {
+        val state = armed.copy(instruction = null)
+        assertEquals(Decision.NoInstruction, AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
     }
 }

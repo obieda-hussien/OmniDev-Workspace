@@ -41,6 +41,12 @@ internal object AutopilotWakeRun {
         )
     }
 
+    fun replyDecision(control: AutopilotControlState, packageName: String, text: String?): ReplyGate.Decision? {
+        if (!control.enabled) return null
+        if (text.isNullOrBlank()) return null
+        return ReplyGate.decide(control.instruction, packageName, conversationLabel = null)
+    }
+
     suspend fun onWake(context: Context, event: NotificationWakeEvent): String? {
         val state = AutopilotControl.state(context).value
         val plan = plan(state, event.packageName, conversationLabel = null, nowMs = System.currentTimeMillis())
@@ -62,7 +68,7 @@ internal object AutopilotWakeRun {
         return token
     }
 
-    private fun runEventStore(context: Context): AutopilotRunEventStore {
+    internal fun runEventStore(context: Context): AutopilotRunEventStore {
         check(!context.isDeviceProtectedStorage) { "Autopilot needs credential-protected storage" }
         val file = AtomicFile(File(context.noBackupFilesDir, RUN_EVENT_FILE_NAME))
         return AutopilotRunEventStore(
