@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omnidev.workspace.data.tools.AgentNotificationService
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONObject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -56,6 +57,11 @@ class NotificationWakeAfterKillTest {
                 withTimeout(10_000) {
                     NotificationAutopilot.state.first { it.rule?.conversationKey == digest }
                 }
+                // A wake only starts a run when the autopilot is on and a task is armed, so the
+                // proof arms both before the experiments. No instruction is set: nothing may be
+                // sent to the stand-in conversation from this test.
+                AutopilotControl.setEnabled(context, true)
+                AutopilotControl.arm(context, "Read the notification in the watched conversation", "user", null)
                 marker.writeText(digest)
             }
             "verify" -> {
@@ -78,6 +84,16 @@ class NotificationWakeAfterKillTest {
                     it.packageName == "com.whatsapp" && it.conversationDigest == digest &&
                         it.timestampMs > maxOf(rule.startedAtMs, since)
                 })
+                // The wake must also have started a run: a stored event with no run behind it is
+                // the boundary this proof exists to measure.
+                val control = File(context.noBackupFilesDir, "omni-autopilot-control-v1.json")
+                assertTrue("No autopilot control record was written", control.isFile)
+                val controlJson = JSONObject(control.readText())
+                val lastRunAt = controlJson.optLong("lastRunAtMs", 0L)
+                assertTrue(
+                    "No run was started from a wake: lastRunAtMs=$lastRunAt armedAt=${rule.startedAtMs}",
+                    lastRunAt > rule.startedAtMs && !controlJson.isNull("lastRunToken"),
+                )
             }
             else -> error("Unknown phase: $phase")
         }
