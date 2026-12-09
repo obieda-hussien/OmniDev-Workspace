@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,20 +22,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.data.autopilot.AutopilotCandidate
+import com.omnidev.workspace.data.autopilot.AutopilotControl
+import com.omnidev.workspace.data.autopilot.AutopilotControlState
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun NotificationAutopilotEntry() {
@@ -98,6 +109,7 @@ internal fun NotificationAutopilotDialog(
                 modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                AutopilotControls()
                 Text("Local alerts only. No replies are sent. No message content is saved.")
                 if (request != null) {
                     Text("WhatsApp: ${request.label}")
@@ -212,6 +224,84 @@ internal fun NotificationAutopilotDialog(
         }
     )
 }
+
+@Composable
+private fun AutopilotControls() {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var control by remember(context) { mutableStateOf<StateFlow<AutopilotControlState>?>(null) }
+    var loadFailed by remember(context) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        try {
+            control = AutopilotControl.state(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+
+    fun save(change: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        saveFailed = false
+        scope.launch {
+            try {
+                change()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                saveFailed = true
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    val current = control
+    if (current == null) {
+        Text(if (loadFailed) "Autopilot state is unavailable." else "Loading autopilot state…")
+        return
+    }
+    val state by current.collectAsStateWithLifecycle()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (state.enabled) "Autopilot is on" else "Autopilot is off")
+        Switch(
+            checked = state.enabled,
+            onCheckedChange = { enabled -> save { AutopilotControl.setEnabled(context, enabled) } },
+            enabled = !saving,
+            modifier = Modifier.semantics { contentDescription = "Autopilot" },
+        )
+    }
+    val prompt = state.armedTaskPrompt
+    if (prompt == null) {
+        Text("No task armed.")
+    } else {
+        val armedBy = if (state.armedBy == "agent") "the agent" else "you"
+        Text("Armed task: $prompt")
+        Text("Armed by $armedBy on ${formatAutopilotTime(state.armedAtMs)}")
+        TextButton(
+            enabled = !saving,
+            onClick = { save { AutopilotControl.disarm(context, "Disarmed in settings") } },
+        ) { Text("Disarm") }
+    }
+    state.lastRunState?.let { runState ->
+        val label = runState.lowercase().replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
+        Text("Last run: $label on ${formatAutopilotTime(state.lastRunAtMs)}")
+    }
+    if (saveFailed) Text("Couldn't save the autopilot change.", color = MaterialTheme.colorScheme.error)
+}
+
+private fun formatAutopilotTime(timeMs: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timeMs))
 
 private fun appName(packageName: String): String = when (packageName) {
     "com.whatsapp" -> "WhatsApp"
