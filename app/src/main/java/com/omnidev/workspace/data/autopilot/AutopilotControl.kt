@@ -1,0 +1,194 @@
+package com.omnidev.workspace.data.autopilot
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.AtomicFile
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.omnidev.workspace.R
+import com.omnidev.workspace.data.background.BackgroundChatRun
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+internal data class AutopilotControlState(
+    val enabled: Boolean = false,
+    val armedTaskPrompt: String? = null,
+    val armedBy: String? = null,
+    val armedAtMs: Long = 0,
+    val lastRunToken: String? = null,
+    val lastRunState: String? = null,
+    val lastRunAtMs: Long = 0,
+    val instruction: String? = null,
+)
+
+internal fun shouldDisarmOnRunEnd(state: AutopilotControlState, runState: String): Boolean =
+    state.armedBy == "agent" && runState == BackgroundChatRun.STATE_COMPLETED
+
+internal object AutopilotControl {
+    private const val FILE_NAME = "omni-autopilot-control-v1.json"
+    private const val CHANNEL_ID = "omni_autopilot_control"
+    private const val ARMED_NOTIFICATION_ID = 0x4f42
+    private var instance: AutopilotControlStore? = null
+
+    suspend fun state(context: Context): StateFlow<AutopilotControlState> =
+        withContext(Dispatchers.IO) { store(context).state }
+
+    suspend fun setEnabled(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+        store(context).setEnabled(enabled)
+    }
+
+    /** The task prompt is shown to the owner. Keep conversation content out of it. */
+    suspend fun arm(context: Context, taskPrompt: String, by: String, instruction: String?) =
+        withContext(Dispatchers.IO) {
+            store(context).arm(taskPrompt, by, instruction)
+            if (by == "agent") notifyOwner(context, taskPrompt)
+        }
+
+    /** The caller's reason is transient and can contain private context. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun disarm(context: Context, reason: String) = withContext(Dispatchers.IO) {
+        store(context).disarm()
+    }
+
+    suspend fun recordRun(context: Context, token: String, state: String, atMs: Long) =
+        withContext(Dispatchers.IO) {
+            store(context).recordRun(token, state, atMs)
+        }
+
+    @Synchronized
+    private fun store(context: Context): AutopilotControlStore {
+        check(!context.isDeviceProtectedStorage) { "Autopilot needs credential-protected storage" }
+        return instance ?: run {
+            val file = AtomicFile(File(context.noBackupFilesDir, FILE_NAME))
+            AutopilotControlStore(
+                readRecord = { file.readFully().toString(Charsets.UTF_8) },
+                writeRecord = { persist(file, it) },
+            ).also { instance = it }
+        }
+    }
+
+    private fun persist(file: AtomicFile, record: String) {
+        val expected = record.toByteArray(Charsets.UTF_8)
+        val stream = file.startWrite()
+        try {
+            stream.write(expected)
+            stream.fd.sync()
+            file.finishWrite(stream)
+        } catch (failure: Exception) {
+            file.failWrite(stream)
+            throw failure
+        }
+        // AtomicFile can report a failed rename without throwing.
+        if (!file.readFully().contentEquals(expected)) throw IOException("Autopilot control state not committed")
+    }
+
+    @Suppress("MissingPermission")
+    private fun notifyOwner(context: Context, taskPrompt: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "Autopilot control", NotificationManager.IMPORTANCE_LOW)
+                )
+            }
+            manager.notify(
+                ARMED_NOTIFICATION_ID,
+                NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle("The agent armed the autopilot")
+                    .setContentText(taskPrompt)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(taskPrompt))
+                    .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                    .setAutoCancel(true)
+                    .build()
+            )
+        } catch (_: SecurityException) {
+            // The saved control state remains authoritative if permission changes.
+        }
+    }
+}
+
+internal class AutopilotControlStore(
+    readRecord: () -> String,
+    private val writeRecord: (String) -> Unit,
+) {
+    private val mutable = MutableStateFlow(
+        try {
+            decode(JSONObject(readRecord()))
+        } catch (_: FileNotFoundException) {
+            AutopilotControlState()
+        }
+    )
+    val state: StateFlow<AutopilotControlState> = mutable.asStateFlow()
+
+    fun setEnabled(enabled: Boolean) = update { it.copy(enabled = enabled) }
+
+    fun arm(taskPrompt: String, by: String, instruction: String?) {
+        require(taskPrompt.isNotBlank()) { "An autopilot task prompt is required" }
+        require(by == "user" || by == "agent") { "Autopilot must be armed by the user or agent" }
+        update {
+            it.copy(
+                armedTaskPrompt = taskPrompt,
+                armedBy = by,
+                armedAtMs = System.currentTimeMillis(),
+                instruction = instruction,
+            )
+        }
+    }
+
+    fun disarm() = update {
+        it.copy(armedTaskPrompt = null, armedBy = null, armedAtMs = 0, instruction = null)
+    }
+
+    fun recordRun(token: String, state: String, atMs: Long) = update {
+        it.copy(lastRunToken = token, lastRunState = state, lastRunAtMs = atMs)
+    }
+
+    @Synchronized
+    private fun update(transform: (AutopilotControlState) -> AutopilotControlState) {
+        val next = transform(mutable.value)
+        writeRecord(
+            JSONObject()
+                .put("enabled", next.enabled)
+                .put("armedTaskPrompt", next.armedTaskPrompt ?: JSONObject.NULL)
+                .put("armedBy", next.armedBy ?: JSONObject.NULL)
+                .put("armedAtMs", next.armedAtMs)
+                .put("lastRunToken", next.lastRunToken ?: JSONObject.NULL)
+                .put("lastRunState", next.lastRunState ?: JSONObject.NULL)
+                .put("lastRunAtMs", next.lastRunAtMs)
+                .put("instruction", next.instruction ?: JSONObject.NULL)
+                .toString()
+        )
+        mutable.value = next
+    }
+
+    private fun decode(json: JSONObject) = AutopilotControlState(
+        enabled = json.getBoolean("enabled"),
+        armedTaskPrompt = json.nullableString("armedTaskPrompt"),
+        armedBy = json.nullableString("armedBy"),
+        armedAtMs = json.getLong("armedAtMs"),
+        lastRunToken = json.nullableString("lastRunToken"),
+        lastRunState = json.nullableString("lastRunState"),
+        lastRunAtMs = json.getLong("lastRunAtMs"),
+        instruction = json.nullableString("instruction"),
+    )
+
+    private fun JSONObject.nullableString(key: String): String? =
+        if (isNull(key)) null else getString(key)
+}
