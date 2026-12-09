@@ -64,11 +64,36 @@ adbq shell cmd notification allow_listener "$listener"
 adbq logcat -c || true
 ( timeout 3000 adb logcat > "$logcat_file" 2>&1 & ) || true
 
+# The runner crashed at startup on a freshly booted emulator ("UiAutomation not
+# connected"), so wait until the package manager is responsive before instrumenting.
+for _ in $(seq 1 60); do
+  if timeout 20 adb shell pm list packages 2>/dev/null | grep -q 'com.omnidev.workspace.norm'; then
+    break
+  fi
+  sleep 1
+done
+sleep 10
+
 echo '--- arming the watch from the app itself'
-seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
-  -e conversation "$conversation" "$runner")
-printf '%s\n' "$seed"
-grep -q 'OK (1 test)' <<< "$seed" || { echo '::error::Seeding the watch failed'; exit 1; }
+seed_ok=
+for attempt in 1 2 3; do
+  adbq shell am force-stop "$app" || true
+  seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
+    -e conversation "$conversation" "$runner" || true)
+  printf '%s\n' "$seed"
+  if grep -q 'OK (1 test)' <<< "$seed"; then
+    seed_ok=1
+    break
+  fi
+  if [[ "$attempt" -lt 3 ]]; then
+    echo "  the seed attempt $attempt did not pass, retrying"
+    sleep 5
+  fi
+done
+if [[ -z "$seed_ok" ]]; then
+  echo '::error::Seeding the watch failed'
+  exit 1
+fi
 
 echo '--- wake record after seeding'
 seeded_record=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true)
