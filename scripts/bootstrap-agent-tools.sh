@@ -46,6 +46,17 @@ else
   fi
 fi
 
+# Restore the agent sign-ins that live outside this repository. The vault writes each
+# credential into $HOME/.vault (mode 0600) and scripts/restore-agent-credentials.sh
+# rebuilds the tool profile from it without printing any value.
+if [[ -f "$root/scripts/restore-agent-credentials.sh" ]]; then
+  if restore_out="$(bash "$root/scripts/restore-agent-credentials.sh" 2>&1)"; then
+    summary_lines+=("agent credentials: $(printf '%s' "$restore_out" | tr '\n' ';' | sed 's/;$//')")
+  else
+    summary_lines+=("agent credentials: restore failed, a tool that needs a sign-in will not work")
+  fi
+fi
+
 # Do not use GITHUB_TOKEN here except noting runtime availability without writing/echoing it
 if [[ -n "${GITHUB_TOKEN:-}" ]]; then
   summary_lines+=("GITHUB_TOKEN: set (not written to disk, not echoed)")
