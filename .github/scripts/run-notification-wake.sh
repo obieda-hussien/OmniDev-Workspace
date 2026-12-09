@@ -63,21 +63,28 @@ seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
 printf '%s\n' "$seed"
 grep -q 'OK (1 test)' <<< "$seed" || { echo '::error::Seeding the watch failed'; exit 1; }
 
+echo '--- wake record after seeding'
+seeded_record=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true)
+printf '%s\n' "$seeded_record"
+grep -q '"active":true' <<< "$seeded_record" || { echo '::error::The watch was not armed before the experiments'; exit 1; }
+
 echo '--- experiment 1: force-stop, then post'
 echo '  force-stopping the app'; adbq shell am force-stop "$app"
 sleep 1
 # The system rebinds a notification listener service after a force-stop, so a live process
 # here is the platform's doing, not the app refusing to die. It is reported, not asserted.
 force_stop_rebound="$(app_pid)"
-echo '  posting the fixture after the force-stop'; adbq shell am start -W -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-force-stop > /dev/null
+echo '  posting the fixture after the force-stop'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-force-stop > /dev/null || echo '  the post command returned non-zero, continuing'
 sleep 5
 force_stop_pid="$(app_pid)"
 force_stop_pending="$(pending_count)"
 echo "FINDING force-stop: process right after force-stop = ${force_stop_rebound:-absent}; after post = ${force_stop_pid:-absent}; stored wakes = ${force_stop_pending:-unknown}"
+echo '--- wake record after the force-stop post'
+adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
 
 echo '--- experiment 2: process death without the stopped state, then post'
 # Launching once clears Android's stopped state; HOME then makes the process killable.
-adbq shell am start -W -n "$app/com.omnidev.workspace.MainActivity" > /dev/null
+timeout 60 adb shell am start -W -n "$app/com.omnidev.workspace.MainActivity" > /dev/null
 sleep 8
 adbq shell input keyevent KEYCODE_HOME
 sleep 2
@@ -88,10 +95,12 @@ pid_after_kill="$(app_pid)"
 # Any wake already stored is experiment 1's evidence, so the verify phase is told to
 # ignore everything up to this point: otherwise it could pass on the first post.
 since="$(newest_wake_ms)"
-echo '  posting the fixture after am kill'; adbq shell am start -W -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null
+echo '  posting the fixture after am kill'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null || echo '  the post command returned non-zero, continuing'
 sleep 6
 kill_pid="$(app_pid)"
 echo "FINDING am kill: pid before=${pid_before_kill:-absent}; after am kill=${pid_after_kill:-absent}; after post=${kill_pid:-absent}"
+echo '--- wake record after the am kill post'
+adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
 
 # The autopilot control record says whether a wake started a run, and when.
 echo '--- autopilot control record'
