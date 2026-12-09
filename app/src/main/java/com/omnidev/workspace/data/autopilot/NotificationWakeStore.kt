@@ -1,0 +1,74 @@
+package com.omnidev.workspace.data.autopilot
+
+import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
+import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class NotificationWakeEvent(
+    val packageName: String,
+    val conversationDigest: String,
+    val timestampMs: Long,
+)
+
+internal data class NotificationWakeState(
+    val rule: NotificationWatchRule? = null,
+    val pending: List<NotificationWakeEvent> = emptyList(),
+)
+
+/** The watermark and pending wakes share one atomic write. Callers serialize access. */
+internal class NotificationWakeStore(
+    private val readSnapshot: () -> ByteArray?,
+    private val writeSnapshot: (ByteArray) -> Unit,
+) {
+    fun read(): NotificationWakeState {
+        val bytes = readSnapshot() ?: return NotificationWakeState()
+        val json = JSONObject(bytes.toString(Charsets.UTF_8))
+        val rule = if (!json.getBoolean("active")) null else NotificationWatchRule(
+            json.getString("package"),
+            json.getString("key").also { require(it.matches(Regex("[0-9a-f]{64}"))) },
+            json.getLong("startedAt").also { require(it > 0) },
+            json.getLong("watermark").also { require(it >= 0) },
+            json.getInt("matches").also { require(it >= 0) },
+        )
+        val events = if (json.has("pending")) json.getJSONArray("pending") else JSONArray()
+        val pending = List(events.length()) { index ->
+            val event = events.getJSONObject(index)
+            NotificationWakeEvent(
+                event.getString("package"),
+                event.getString("digest"),
+                event.getLong("timestamp"),
+            )
+        }
+        return NotificationWakeState(rule, pending)
+    }
+
+    fun save(state: NotificationWakeState) {
+        val rule = state.rule
+        val json = JSONObject().put("active", rule != null)
+        if (rule != null) {
+            json.put("package", rule.packageName).put("key", rule.conversationKey)
+                .put("startedAt", rule.startedAtMs).put("watermark", rule.lastMatchedAtMs)
+                .put("matches", rule.matchedCount)
+        }
+        val events = JSONArray()
+        state.pending.forEach { event ->
+            events.put(JSONObject().put("package", event.packageName)
+                .put("digest", event.conversationDigest).put("timestamp", event.timestampMs))
+        }
+        json.put("pending", events)
+        writeSnapshot(json.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    fun recordMatch(
+        state: NotificationWakeState,
+        event: NotificationWakeEvent,
+        nowMs: Long,
+    ): NotificationWakeState? {
+        val rule = state.rule ?: return null
+        val next = NotificationWatchPolicy.match(
+            rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs,
+        ) ?: return null
+        return NotificationWakeState(next, state.pending + event).also { save(it) }
+    }
+}
