@@ -26,15 +26,20 @@ conversation=wake-after-kill
 pending_count() {
   # Counts stored wake events without decoding the whole record. An empty backlog is a
   # successful zero, not a failed grep: the force-stop experiment is allowed to find none.
-  adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' | grep -o '"digest"' | wc -l | tr -d ' ' || true
+  local raw
+  raw=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r') || return 0
+  printf '%s\n' "$raw" | grep -o '"digest"' | wc -l | tr -d ' ' || true
 }
 
 newest_wake_ms() {
-  adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' \
-    | grep -o '"timestamp":[0-9]*' | cut -d: -f2 | sort -n | tail -1 || true
+  local raw
+  raw=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r') || return 0
+  printf '%s\n' "$raw" | grep -o '"timestamp":[0-9]*' | cut -d: -f2 | sort -n | tail -1 || true
 }
 
-app_pid() { adbq shell pidof "$app" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+app_pid() {
+  adbq shell pidof "$app" 2>/dev/null | tr -d '\r' | awk '{print $1}' || true
+}
 
 logcat_file="${RUNNER_TEMP:-/tmp}/omni-wake-logcat.log"
 print_evidence() {
@@ -91,8 +96,18 @@ sleep 2
 pid_before_kill="$(app_pid)"
 echo '  killing the process as root'
 timeout 60 adb root || true
-sleep 2
-timeout 30 adb wait-for-device
+root_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid=0'; then
+    root_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$root_ready" ]]; then
+  echo '::error::adbd did not come back as root'
+  exit 1
+fi
 kill_out=$(adbq shell kill -9 "$pid_before_kill" 2>&1) || true
 printf '%s\n' "$kill_out"
 pid_after_kill="$(app_pid)"
@@ -105,7 +120,18 @@ for _ in $(seq 1 20); do
   sleep 1
 done
 timeout 30 adb unroot || true
-timeout 30 adb wait-for-device
+unroot_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid='; then
+    unroot_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$unroot_ready" ]]; then
+  echo '::error::adbd did not come back after unroot'
+  exit 1
+fi
 # Any wake already stored is experiment 1's evidence, so the verify phase is told to
 # ignore everything up to this point: otherwise it could pass on the first post.
 since="$(newest_wake_ms)"
