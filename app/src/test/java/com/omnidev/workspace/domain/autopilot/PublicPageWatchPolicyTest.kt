@@ -313,6 +313,10 @@ class PublicPageWatchPolicyTest {
         val negativeTimestamps = validBaseline.copy(capturedAtMs = -1L)
         assertTrue(PublicPageWatchPolicy.evaluate(negativeTimestamps, validBodyV1, 10_000L, 12, minIntervalMs, null).result is Decision.Result.Rejected)
 
+        val invalidHour = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, 24, minIntervalMs, null)
+        assertTrue(invalidHour.result is Decision.Result.Rejected)
+        assertFalse(invalidHour.pageChanged)
+
         val invalidQuiet = QuietHours(startHour = 25, endHour = 6)
         assertTrue(PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, 12, minIntervalMs, invalidQuiet).result is Decision.Result.Rejected)
     }
