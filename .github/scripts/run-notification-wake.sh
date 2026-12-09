@@ -3,12 +3,13 @@
 # that does not work instead of hiding it.
 #
 # Two experiments, same armed watch:
-#   1. am force-stop, then a conversation notification from the stand-in com.whatsapp app.
-#      force-stop leaves the package in Android's stopped state. This experiment is
-#      reported, never asserted: if the listener does not wake, that is the finding.
-#   2. background the app, am kill (process death without the stopped state), then post.
-#      This one is asserted, because it is the state a user is actually in when Omni is
-#      killed by the system and a message arrives.
+#   1. background the app, am kill (process death without the stopped state), then post.
+#      This one is asserted: the killed-state wake must start a run, because it is the
+#      state a user is actually in when Omni is killed by the system and a message arrives.
+#   2. am force-stop, then a conversation notification from the stand-in com.whatsapp app.
+#      force-stop leaves the package in Android's stopped state. This experiment runs on
+#      whatever state is left and is reported, never asserted: if the listener does not
+#      wake, that is the finding.
 set -Eeuo pipefail
 
 # Every adb call is bounded. The first run of this proof hung inside experiment 1 and
@@ -21,6 +22,7 @@ runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
 listener="$app/com.omnidev.workspace.data.tools.AgentNotificationService"
 test_class=com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest
 record=no_backup/omni-notification-autopilot-v1.json
+control=no_backup/omni-autopilot-control-v1.json
 conversation=wake-after-kill
 
 pending_count() {
@@ -73,21 +75,7 @@ seeded_record=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' 
 printf '%s\n' "$seeded_record"
 grep -q '"active":true' <<< "$seeded_record" || { echo '::error::The watch was not armed before the experiments'; exit 1; }
 
-echo '--- experiment 1: force-stop, then post'
-echo '  force-stopping the app'; adbq shell am force-stop "$app"
-sleep 1
-# The system rebinds a notification listener service after a force-stop, so a live process
-# here is the platform's doing, not the app refusing to die. It is reported, not asserted.
-force_stop_rebound="$(app_pid)"
-echo '  posting the fixture after the force-stop'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-force-stop > /dev/null || echo '  the post command returned non-zero, continuing'
-sleep 5
-force_stop_pid="$(app_pid)"
-force_stop_pending="$(pending_count)"
-echo "FINDING force-stop: process right after force-stop = ${force_stop_rebound:-absent}; after post = ${force_stop_pid:-absent}; stored wakes = ${force_stop_pending:-unknown}"
-echo '--- wake record after the force-stop post'
-adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
-
-echo '--- experiment 2: process death without the stopped state, then post'
+echo '--- experiment 1: process death without the stopped state, then post'
 # Launching once clears Android's stopped state; HOME then makes the process killable.
 timeout 60 adb shell am start -W -n "$app/com.omnidev.workspace.MainActivity" > /dev/null
 sleep 8
@@ -132,14 +120,54 @@ if [[ -z "$unroot_ready" ]]; then
   echo '::error::adbd did not come back after unroot'
   exit 1
 fi
-# Any wake already stored is experiment 1's evidence, so the verify phase is told to
-# ignore everything up to this point: otherwise it could pass on the first post.
+# Any wake already stored predates this experiment, so the verify phase is told to
+# ignore everything up to this point rather than pass on it.
 since="$(newest_wake_ms)"
 echo '  posting the fixture after kill'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null || echo '  the post command returned non-zero, continuing'
 sleep 6
 kill_pid="$(app_pid)"
 echo "FINDING kill: pid before=${pid_before_kill:-absent}; after kill=${pid_after_kill:-absent}; after post=${kill_pid:-absent}"
 echo '--- wake record after the am kill post'
+adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
+
+# The killed-state wake must start a run, not merely be stored. Read the newest wake and
+# poll the control record until its lastRunAtMs is newer, parsing the JSON with grep only.
+wake_ms="$(newest_wake_ms)"
+echo "--- waiting for a run started by the killed-state wake (wake=${wake_ms:-unknown})"
+last_run_at=
+last_run_token=
+last_run_state=
+run_after_kill=
+for _ in $(seq 1 45); do
+  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
+  last_run_at=$(printf '%s\n' "$control_raw" | grep -o '"lastRunAtMs":[0-9]*' | cut -d: -f2 | tail -1 || true)
+  last_run_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  last_run_state=$(printf '%s\n' "$control_raw" | grep -o '"lastRunState":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  if [[ -n "$wake_ms" && -n "$last_run_at" && "$last_run_at" -ge "$wake_ms" ]]; then
+    run_after_kill=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$run_after_kill" ]]; then
+  echo '::error::The killed-state wake stored no run attempt'
+  exit 1
+fi
+if [[ -n "$last_run_token" ]]; then token=present; else token=absent; fi
+echo "FINDING run after kill: wake=${wake_ms} lastRunAt=${last_run_at} token=${token} state=${last_run_state:-unknown}"
+
+echo '--- experiment 2: force-stop, then post'
+echo '  force-stopping the app'; adbq shell am force-stop "$app"
+sleep 1
+# The system rebinds a notification listener service after a force-stop, so a live process
+# here is the platform's doing, not the app refusing to die. It is reported, not asserted.
+force_stop_rebound="$(app_pid)"
+echo '  posting the fixture after the force-stop'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-force-stop > /dev/null || echo '  the post command returned non-zero, continuing'
+sleep 5
+force_stop_pid="$(app_pid)"
+force_stop_pending="$(pending_count)"
+echo "FINDING force-stop: process right after force-stop = ${force_stop_rebound:-absent}; after post = ${force_stop_pid:-absent}; stored wakes = ${force_stop_pending:-unknown}"
+echo '--- wake record after the force-stop post'
 adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
 
 # The autopilot control record says whether a wake started a run, and when.
