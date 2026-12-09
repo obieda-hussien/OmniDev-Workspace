@@ -89,16 +89,23 @@ sleep 8
 adbq shell input keyevent KEYCODE_HOME
 sleep 2
 pid_before_kill="$(app_pid)"
-echo '  killing the process with am kill'; adbq shell am kill "$app"
-sleep 2
+echo '  killing the process with run-as kill -9'; adbq shell run-as "$app" kill -9 "$pid_before_kill" || true
 pid_after_kill="$(app_pid)"
+if [[ -n "$pid_before_kill" && "$pid_after_kill" == "$pid_before_kill" ]]; then
+  echo "::error::The process survived the kill, so this experiment proves nothing"
+  exit 1
+fi
+for _ in $(seq 1 20); do
+  [[ "$(app_pid)" == "$pid_before_kill" ]] || break
+  sleep 1
+done
 # Any wake already stored is experiment 1's evidence, so the verify phase is told to
 # ignore everything up to this point: otherwise it could pass on the first post.
 since="$(newest_wake_ms)"
-echo '  posting the fixture after am kill'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null || echo '  the post command returned non-zero, continuing'
+echo '  posting the fixture after kill'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null || echo '  the post command returned non-zero, continuing'
 sleep 6
 kill_pid="$(app_pid)"
-echo "FINDING am kill: pid before=${pid_before_kill:-absent}; after am kill=${pid_after_kill:-absent}; after post=${kill_pid:-absent}"
+echo "FINDING kill: pid before=${pid_before_kill:-absent}; after kill=${pid_after_kill:-absent}; after post=${kill_pid:-absent}"
 echo '--- wake record after the am kill post'
 adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
 
