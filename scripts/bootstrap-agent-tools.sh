@@ -27,6 +27,19 @@ else
   fi
 fi
 
+# Install Codex CLI if missing
+if command -v codex >/dev/null 2>&1; then
+  summary_lines+=("codex: present ($(command -v codex))")
+else
+  command -v npm >/dev/null 2>&1 || { echo "npm is required to install codex" >&2; exit 1; }
+  npm install -g --prefix "$HOME/.local" @openai/codex
+  if command -v codex >/dev/null 2>&1; then
+    summary_lines+=("codex: installed ($(command -v codex))")
+  else
+    echo "codex installation did not produce an executable on PATH" >&2; exit 1
+  fi
+fi
+
 # Install Antigravity CLI (agy) if missing
 if command -v agy >/dev/null 2>&1; then
   summary_lines+=("agy: present ($(command -v agy))")
@@ -51,7 +64,7 @@ fi
 # rebuilds the tool profile from it without printing any value.
 if [[ -f "$root/scripts/restore-agent-credentials.sh" ]]; then
   if restore_out="$(bash "$root/scripts/restore-agent-credentials.sh" 2>&1)"; then
-    summary_lines+=("agent credentials: $(printf '%s' "$restore_out" | tr '\n' ';' | sed 's/;$//')")
+    summary_lines+=("agent credentials: $(printf '%s' "$restore_out" | tr '\n' ';' | sed 's/;/; /g; s/; $//')")
   else
     summary_lines+=("agent credentials: restore failed, a tool that needs a sign-in will not work")
   fi
