@@ -13,8 +13,10 @@
 #     tools vault write-file --name "Antigravity CLI refresh token (agy)" --key password
 #
 #   codex (Codex CLI) rebuilds ~/.codex/auth.json from the vault entry
-#   "Codex CLI auth (ChatGPT device sign-in)", which holds the profile as one line of JSON.
-#     tools vault write-file --name "Codex CLI auth (ChatGPT device sign-in)" --key password
+#   "Codex CLI auth (ChatGPT device sign-in) v2", which holds the profile as one line of JSON.
+#     tools vault write-file --name "Codex CLI auth (ChatGPT device sign-in) v2" --key password
+#   The entry name is not matched exactly: any entry whose slug starts with codex-cli-auth-
+#   is accepted, so a re-vaulted entry under a new name still restores without an edit here.
 #
 # Not covered, because no stored secret is involved:
 #   opencode runs on its built-in provider and keeps no credential on disk.
