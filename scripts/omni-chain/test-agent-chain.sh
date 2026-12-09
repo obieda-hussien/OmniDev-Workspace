@@ -80,6 +80,15 @@ rows="$(grep -c '<tr><td>' "$tmp/root/mission-control.html")"
 grep -q 'opencode' "$tmp/root/mission-control.html" || fail "dashboard does not name the delivering agent"
 grep -q '488' "$tmp/root/mission-control.html" || fail "dashboard does not name the pull request"
 
+# 4b. A multi-line brief must still produce a parsable status file.
+out="$(run dispatch "$(printf 'line one\nline two\nline three')" multiline)"
+python3 - "$tmp/root/.agent-logs/opencode.status.json" <<'PYCHK' || exit 1
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["part"] == "multiline", d
+assert "\n" not in d["task"], d["task"]
+PYCHK
+
 # 5. Every muscle blocked means the item goes to the brain instead of being dropped.
 mkdir -p "$tmp/bin2"
 cp "$tmp/bin/codex" "$tmp/bin2/codex"; cp "$tmp/bin/agy" "$tmp/bin2/agy"

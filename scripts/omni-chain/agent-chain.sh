@@ -158,9 +158,16 @@ PYEOF
 status_write() { # agent part task started ended exit state
   local agent="$1" part="$2" task="$3" started="$4" ended="$5" code="$6" state="$7"
   local f="$LOGS/$agent.status.json"
-  printf '{\n  "agent": "%s",\n  "part": "%s",\n  "task": "%s",\n  "started": "%s",\n  "ended": "%s",\n  "duration_s": %s,\n  "exit": %s,\n  "state": "%s"\n}\n' \
-    "$agent" "$part" "${task:0:400}" "$started" "$ended" \
-    "$(awk -v e="$ended" -v s="$started" 'BEGIN{printf "%.1f", e-s}')" "$code" "$state" > "$f"
+  # The task is a multi-line brief, so it must be flattened and JSON-escaped. A raw newline
+  # here produced an unparsable status file the first time a real dispatch ran.
+  python3 - "$f" "$agent" "$part" "$task" "$started" "$ended" "$code" "$state" <<'PYEOF'
+import json, sys
+f, agent, part, task, started, ended, code, state = sys.argv[1:9]
+task = " ".join(task.split())[:400]
+rec = {"agent": agent, "part": part, "task": task, "started": started, "ended": ended,
+       "duration_s": round(float(ended) - float(started), 1), "exit": int(code), "state": state}
+json.dump(rec, open(f, "w"), indent=2)
+PYEOF
 }
 
 run_one() { # agent task part -> exit code
