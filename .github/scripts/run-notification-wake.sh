@@ -89,7 +89,12 @@ sleep 8
 adbq shell input keyevent KEYCODE_HOME
 sleep 2
 pid_before_kill="$(app_pid)"
-echo '  killing the process with run-as kill -9'; adbq shell run-as "$app" kill -9 "$pid_before_kill" || true
+echo '  killing the process as root'
+timeout 60 adb root || true
+sleep 2
+timeout 30 adb wait-for-device
+kill_out=$(adbq shell kill -9 "$pid_before_kill" 2>&1) || true
+printf '%s\n' "$kill_out"
 pid_after_kill="$(app_pid)"
 if [[ -n "$pid_before_kill" && "$pid_after_kill" == "$pid_before_kill" ]]; then
   echo "::error::The process survived the kill, so this experiment proves nothing"
@@ -99,6 +104,8 @@ for _ in $(seq 1 20); do
   [[ "$(app_pid)" == "$pid_before_kill" ]] || break
   sleep 1
 done
+timeout 30 adb unroot || true
+timeout 30 adb wait-for-device
 # Any wake already stored is experiment 1's evidence, so the verify phase is told to
 # ignore everything up to this point: otherwise it could pass on the first post.
 since="$(newest_wake_ms)"
