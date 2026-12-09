@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 internal data class AutopilotCandidate(
     val packageName: String,
@@ -59,7 +58,7 @@ internal data class AutopilotStatus(
 )
 
 /**
- * Local, notify-only pilot. The listener never forwards message text to the scheduler or a model.
+ * Local notification watch. The listener never forwards message text to the scheduler or a model.
  * Android callback objects stay on the callback thread; only a minimal identity/timestamp crosses to IO.
  */
 internal object NotificationAutopilot {
@@ -77,7 +76,7 @@ internal object NotificationAutopilot {
     private val stopped = AtomicBoolean(false)
     @Volatile private var storageLoaded = false
     private var loadFailed = false
-    private var stored: NotificationWatchRule? = null
+    private var stored = NotificationWakeState()
     val state: StateFlow<AutopilotStatus> = mutable.asStateFlow()
 
     @Suppress("DEPRECATION")
@@ -133,8 +132,9 @@ internal object NotificationAutopilot {
                 !fresh(candidate.observedAtMs, System.currentTimeMillis())) return@launch
             val rule = NotificationWatchRule(candidate.packageName, candidate.conversationKey, armedAt)
             try {
-                persist(app, rule)
-                stored = rule
+                val next = NotificationWakeState(rule)
+                wakeStore(app).save(next)
+                stored = next
                 if (change.get() == requested) stopped.set(false)
                 mutable.update { it.copy(rule = rule, discovering = false, discoveryScope = null, candidates = emptyList(), error = null) }
             } catch (_: Exception) {
@@ -154,11 +154,11 @@ internal object NotificationAutopilot {
         setDiscovery(false)
         io.launch {
             // Disarm in this process even if storage fails. A failed stop must not be reported as durable.
-            stored = null
+            stored = NotificationWakeState()
             storageLoaded = true
             loadFailed = false
             try {
-                persist(app, null)
+                wakeStore(app).save(stored)
                 mutable.update { it.copy(rule = null, error = null) }
             } catch (_: Exception) {
                 mutable.update { it.copy(rule = null, error = "Stopped here, but stopping could not be saved. Try again before restarting Omni.") }
@@ -215,7 +215,7 @@ internal object NotificationAutopilot {
 
         val pkg = sbn.packageName
         val key = conversationKey(pkg, shortcut.id)
-        val messageAt = incoming.timestamp
+        val event = NotificationWakeEvent(pkg, key, incoming.timestamp)
         val app = context.applicationContext
         val request = change.get()
         val candidate = if (snapshot.discovering) {
@@ -229,14 +229,11 @@ internal object NotificationAutopilot {
                 if (!status.discovering || discoveryChange.get() != discovery) status else status.copy(candidates =
                     (listOf(candidate) + status.candidates.filterNot { it.conversationKey == key }).take(CANDIDATE_LIMIT))
             }
-            if (stopped.get()) return@launch
-            val current = stored ?: return@launch
-            val next = NotificationWatchPolicy.match(current, pkg, key, messageAt, System.currentTimeMillis()) ?: return@launch
             if (stopped.get() || change.get() != request || listener.get() !== token) return@launch
             try {
-                persist(app, next)
+                val next = wakeStore(app).recordMatch(stored, event, System.currentTimeMillis()) ?: return@launch
                 stored = next
-                mutable.update { it.copy(rule = next, error = null) }
+                mutable.update { it.copy(rule = next.rule, error = null) }
             } catch (_: Exception) {
                 mutable.update { it.copy(error = "An event was not recorded. No reminder was sent.") }
                 return@launch
@@ -285,32 +282,32 @@ internal object NotificationAutopilot {
     private fun ensureLoaded(context: Context): Boolean {
         if (storageLoaded) return !loadFailed
         try {
-            val json = try {
-                JSONObject(metadataFile(context).readFully().toString(StandardCharsets.UTF_8))
-            } catch (_: FileNotFoundException) { null }
-            stored = if (json == null || !json.getBoolean("active")) null else NotificationWatchRule(
-                json.getString("package"),
-                json.getString("key").also { require(it.matches(Regex("[0-9a-f]{64}"))) },
-                json.getLong("startedAt").also { require(it > 0) },
-                json.getLong("watermark").also { require(it >= 0) },
-                json.getInt("matches").also { require(it >= 0) },
-            )
-            mutable.update { it.copy(rule = stored, error = null) }
+            stored = wakeStore(context).read()
+            mutable.update { it.copy(rule = stored.rule, error = null) }
         } catch (_: Exception) {
             loadFailed = true
-            stored = null
+            stored = NotificationWakeState()
             mutable.update { it.copy(rule = null, error = "Could not read the saved watch. Nothing will run until it is stopped or reset.") }
         }
         storageLoaded = true
         return !loadFailed
     }
 
-    private fun persist(context: Context, rule: NotificationWatchRule?) {
+    private fun wakeStore(context: Context): NotificationWakeStore {
         val file = metadataFile(context)
-        val json = JSONObject().put("active", rule != null)
-        if (rule != null) json.put("package", rule.packageName).put("key", rule.conversationKey)
-            .put("startedAt", rule.startedAtMs).put("watermark", rule.lastMatchedAtMs).put("matches", rule.matchedCount)
-        val expected = json.toString().toByteArray(StandardCharsets.UTF_8)
+        return NotificationWakeStore(
+            readSnapshot = {
+                try {
+                    file.readFully()
+                } catch (_: FileNotFoundException) {
+                    null
+                }
+            },
+            writeSnapshot = { persist(file, it) },
+        )
+    }
+
+    private fun persist(file: AtomicFile, expected: ByteArray) {
         val stream = file.startWrite()
         try {
             stream.write(expected)
@@ -340,7 +337,7 @@ internal object NotificationAutopilot {
                 .setAutoCancel(true)
                 .build())
         } catch (_: SecurityException) {
-            // The durable event counter remains authoritative if notification permission changes.
+            // The durable wake record remains authoritative if notification permission changes.
         }
     }
 }
