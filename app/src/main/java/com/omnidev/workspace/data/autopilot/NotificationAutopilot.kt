@@ -71,6 +71,7 @@ internal object NotificationAutopilot {
     private val change = AtomicLong()
     private val discoveryChange = AtomicLong()
     private val listener = AtomicReference<Any?>()
+    private val service = AtomicReference<NotificationListenerService?>()
     private val stopped = AtomicBoolean(false)
     @Volatile private var storageLoaded = false
     private var loadFailed = false
@@ -168,16 +169,20 @@ internal object NotificationAutopilot {
     fun listenerConnected(context: Context, token: Any) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         listener.set(token)
+        service.set(context as? NotificationListenerService)
         mutable.update { it.copy(connected = true) }
         load(context)
     }
 
     fun listenerDisconnected(token: Any) {
         if (listener.compareAndSet(token, null)) {
+            service.set(null)
             discoveryChange.incrementAndGet()
             mutable.update { it.copy(connected = false, discovering = false, discoveryScope = null, candidates = emptyList()) }
         }
     }
+
+    internal fun listenerService(): NotificationListenerService? = service.get()
 
     @RequiresApi(Build.VERSION_CODES.R)
     fun posted(

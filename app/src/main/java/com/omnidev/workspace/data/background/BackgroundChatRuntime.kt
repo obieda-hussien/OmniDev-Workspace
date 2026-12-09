@@ -16,6 +16,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.omnidev.workspace.MainActivity
 import com.omnidev.workspace.R
+import com.omnidev.workspace.data.autopilot.AutopilotControl
+import com.omnidev.workspace.data.autopilot.AutopilotReplySender
+import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
+import com.omnidev.workspace.data.autopilot.NotificationAutopilot
+import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
+import com.omnidev.workspace.data.autopilot.shouldDisarmOnRunEnd
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -189,7 +195,9 @@ object BackgroundChatRuntime {
                 failed -> finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted",
                     finalText.ifBlank { snapshot.error ?: "Background run interrupted." }, snapshot.error)
                 else -> finish(run, BackgroundChatRun.STATE_COMPLETED, "Task completed",
-                    finalText.ifBlank { "Omni finished the background task." }, null)
+                    finalText.ifBlank { "Omni finished the background task." }, null,
+                    // Only the model's own text may be sent; finalText falls back to a status line.
+                    replyCandidate = snapshot.finalText.takeIf { it.isNotBlank() })
             }
             return null
         }
@@ -233,7 +241,8 @@ object BackgroundChatRuntime {
 
             if (outcome.success) {
                 finish(run, BackgroundChatRun.STATE_COMPLETED, "Task completed",
-                    outcome.result.ifBlank { "Omni finished the background task." }, null, outcome.resultMessageId)
+                    outcome.result.ifBlank { "Omni finished the background task." }, null, outcome.resultMessageId,
+                    replyCandidate = outcome.result.takeIf { it.isNotBlank() })
                 return
             }
 
@@ -310,7 +319,8 @@ object BackgroundChatRuntime {
         title: String,
         text: String,
         error: String?,
-        resultMessageId: String? = null
+        resultMessageId: String? = null,
+        replyCandidate: String? = null
     ) {
         val context = appContext ?: return
         val terminal = BackgroundChatTaskStore.markTerminal(context, run.token, state, title, error, resultMessageId) ?: run
@@ -338,6 +348,34 @@ object BackgroundChatRuntime {
         }
         BackgroundChatTaskStore.prune(context)
         BackgroundChatCoordinator.releaseViewModelIfIdle()
+        if (state == BackgroundChatRun.STATE_COMPLETED && run.eventTriggered && !replyCandidate.isNullOrBlank()) {
+            deliverReply(run, replyCandidate)
+        }
+    }
+
+    private fun deliverReply(run: BackgroundChatRun, text: String) {
+        val context = appContext ?: return
+        val runtimeScope = scope ?: return
+        runtimeScope.launch {
+            try {
+                val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return@launch
+                val control = AutopilotControl.state(context).value
+                val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
+                val service = NotificationAutopilot.listenerService()
+                if (decision != null && service != null) {
+                    AutopilotReplySender.send(
+                        service,
+                        NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
+                        decision,
+                        text
+                    )
+                }
+                if (shouldDisarmOnRunEnd(control, BackgroundChatRun.STATE_COMPLETED)) {
+                    AutopilotControl.disarm(context, "the run finished")
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun openChatIntent(context: Context, run: BackgroundChatRun): PendingIntent {
