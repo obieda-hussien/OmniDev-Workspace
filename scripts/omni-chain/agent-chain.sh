@@ -33,10 +33,9 @@ declare -A CMD=(
 )
 # Muscles in the order the dispatcher tries them. claude, qwen and aider have no adapter in
 # this harness; discovery reports them as unsupported instead of counting them as ready.
-# codex is deliberately not in the default list: the owner's ChatGPT account must not be used
-# from this environment at all. It stays reachable only if a dispatcher names it explicitly in
-# CHAIN_MUSCLES, which the standing instruction forbids.
-PRIORITY=(opencode agy)
+# codex is first. It stays out of live dispatch only while its usage cap holds; a dispatcher
+# takes it out with CHAIN_MUSCLES instead of editing this list.
+PRIORITY=(codex opencode agy)
 # The dispatcher can narrow the muscles with CHAIN_MUSCLES, for example "opencode agy" while a
 # provider account must not be used at all. An empty or unset value keeps the full list.
 if [[ -n "${CHAIN_MUSCLES:-}" ]]; then

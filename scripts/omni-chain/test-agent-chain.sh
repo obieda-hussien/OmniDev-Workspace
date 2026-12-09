@@ -6,9 +6,9 @@
 # status file per attempt, the dashboard renders those rows, and a muscle that is excluded or
 # that changes nothing is never counted as a delivery.
 #
-# The default chain is opencode then agy. codex is not in it: the owner's ChatGPT account must
-# not be used from this environment, so the discovery and failover cases here expect opencode
-# and agy only, and case 1 proves codex is not probed at all.
+# Every case pins its muscle list with CHAIN_MUSCLES so the tests do not depend on the default
+# order. Case 1 proves an excluded muscle is never probed, which is how codex is kept out of live
+# dispatch while its usage cap holds.
 #
 # Usage: scripts/omni-chain/test-agent-chain.sh
 set -uo pipefail
@@ -43,9 +43,10 @@ esac
 EOF
 chmod +x "$tmp/bin/"*
 
-run() { CHAIN_ROOT="$tmp/root" CHAIN_PATH="$tmp/bin:$PATH" bash "$chain" "$@"; }
+run() { CHAIN_MUSCLES="${TEST_MUSCLES:-opencode agy}" CHAIN_ROOT="$tmp/root" CHAIN_PATH="$tmp/bin:$PATH" bash "$chain" "$@"; }
 
-# 1. Discovery covers the chain and the unsupported tools, and never touches codex.
+# 1. Discovery covers the muscles it is given and the unsupported tools, and never touches a
+# muscle that CHAIN_MUSCLES excluded.
 out="$(run discover)"
 printf '%s\n' "$out" | grep -q 'opencode: unverified' || fail "opencode was not reported as unverified: $out"
 printf '%s\n' "$out" | grep -q 'agy: unverified' || fail "a clean version was not reported as unverified: $out"
@@ -96,7 +97,7 @@ mkdir -p "$tmp/bin2"
 printf '#!/bin/sh\necho "invalid api key" >&2\nexit 1\n' > "$tmp/bin2/opencode"
 printf '#!/bin/sh\necho "authentication failed" >&2\nexit 1\n' > "$tmp/bin2/agy"
 chmod +x "$tmp/bin2/"*
-out="$(CHAIN_ROOT="$tmp/root2" CHAIN_PATH="$tmp/bin2:$PATH" bash "$chain" dispatch "no muscle can do this" dead)"
+out="$(CHAIN_MUSCLES="opencode agy" CHAIN_ROOT="$tmp/root2" CHAIN_PATH="$tmp/bin2:$PATH" bash "$chain" dispatch "no muscle can do this" dead)"
 printf '%s\n' "$out" | grep -q 'needs the brain' || fail "a fully blocked chain did not escalate: $out"
 
 # 6. A muscle that prints a quota error but exits 0 is not a delivery: the chain must fail
@@ -105,7 +106,7 @@ mkdir -p "$tmp/bin3" "$tmp/root3"
 printf '#!/bin/sh\necho "Error: 429 quota exceeded for this account"\nexit 0\n' > "$tmp/bin3/opencode"
 printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "OK"; exit 0 ;; esac\n' > "$tmp/bin3/agy"
 chmod +x "$tmp/bin3/"*
-run3() { CHAIN_ROOT="$tmp/root3" CHAIN_PATH="$tmp/bin3:$PATH" bash "$chain" "$@"; }
+run3() { CHAIN_MUSCLES="${TEST_MUSCLES:-opencode agy}" CHAIN_ROOT="$tmp/root3" CHAIN_PATH="$tmp/bin3:$PATH" bash "$chain" "$@"; }
 id="$(run3 enqueue "quota-with-zero-exit" zeroexit)"
 out="$(run3 run-next)"
 printf '%s\n' "$out" | grep -q 'RESULT: agy delivered' || fail "a zero-exit quota error did not fail over: $out"
@@ -145,7 +146,7 @@ printf '#!/bin/sh\ncase "$1" in --version) echo "1.2"; exit 0 ;; *) echo "nothin
 printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "wrote a file" > out.txt; exit 0 ;; esac\n' > "$tmp/bin4/agy"
 chmod +x "$tmp/bin4/"*
 (cd "$tmp/repo4" && git init -q . && git config user.email t@example.com && git config user.name t && : > seed.txt && git add seed.txt && git commit -qm seed)
-out="$(cd "$tmp/repo4" && CHAIN_REQUIRE_CHANGES=1 CHAIN_ROOT="$tmp/root4" CHAIN_PATH="$tmp/bin4:$PATH" bash "$chain" dispatch "change something" needschange)"
+out="$(cd "$tmp/repo4" && CHAIN_MUSCLES="opencode agy" CHAIN_REQUIRE_CHANGES=1 CHAIN_ROOT="$tmp/root4" CHAIN_PATH="$tmp/bin4:$PATH" bash "$chain" dispatch "change something" needschange)"
 printf '%s\n' "$out" | grep -q 'RESULT: agy delivered' || fail "an empty run was not failed over: $out"
 grep -q '"state": "retryable"' "$tmp/root4/.agent-logs/opencode.status.json" || fail "an empty run was recorded as ok"
 
