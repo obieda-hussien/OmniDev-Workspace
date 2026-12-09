@@ -12,6 +12,10 @@
 #   An agent with vault access produces that file with:
 #     tools vault write-file --name "Antigravity CLI refresh token (agy)" --key password
 #
+#   codex (Codex CLI) rebuilds ~/.codex/auth.json from the vault entry
+#   "Codex CLI auth (ChatGPT device sign-in)", which holds the profile as one line of JSON.
+#     tools vault write-file --name "Codex CLI auth (ChatGPT device sign-in)" --key password
+#
 # Not covered, because no stored secret is involved:
 #   opencode runs on its built-in provider and keeps no credential on disk.
 #
@@ -95,6 +99,75 @@ restore_agy() {
 
   size="$(wc -c < "$target" | tr -d ' ')"
   printf 'agy: oauth profile restored (%s bytes, source %s)\n' "$size" "$(basename "$(dirname "$source")")"
+}
+
+codex_target() {
+  printf '%s/.codex/auth.json' "$1"
+}
+
+find_codex_source() {
+  local home="$1" candidate
+  if [[ -n "${CODEX_AUTH_FILE:-}" ]]; then
+    [[ -f "$CODEX_AUTH_FILE" ]] || return 1
+    printf '%s' "$CODEX_AUTH_FILE"
+    return 0
+  fi
+  for candidate in "$home"/.vault/codex-cli-auth-*/password; do
+    if [[ -f "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+restore_codex() {
+  local home="$1" force="$2"
+  local target source content dir staging backup_staging size
+
+  target="$(codex_target "$home")"
+  if ! source="$(find_codex_source "$home")"; then
+    printf 'codex: no auth profile in the vault, skipped\n'
+    return 0
+  fi
+
+  content="$(tr -d '\r\n' < "$source")"
+  if [[ ${#content} -lt 40 ]]; then
+    printf 'codex: vault profile is empty or too short, refused\n' >&2
+    return 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'codex: python3 is required to validate the profile, skipped\n' >&2
+    return 0
+  fi
+  if ! printf '%s' "$content" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and d' 2>/dev/null; then
+    printf 'codex: vault profile is not a JSON object, refused\n' >&2
+    return 1
+  fi
+
+  if [[ -f "$target" && "$force" != "1" ]]; then
+    printf 'codex: profile already present, left untouched (use --force to replace)\n'
+    return 0
+  fi
+
+  dir="$(dirname "$target")"
+  mkdir -p "$dir"
+  if [[ -f "$target" ]]; then
+    backup_staging="$(mktemp "$dir/.codex-auth-backup.XXXXXX")"
+    cat "$target" > "$backup_staging"
+    chmod 600 "$backup_staging"
+    mv -f "$backup_staging" "$target.bak"
+  fi
+
+  # Same rule as the agy profile: private from creation, renamed into place atomically.
+  staging="$(mktemp "$dir/.codex-auth.XXXXXX")"
+  chmod 600 "$staging"
+  printf '%s\n' "$content" > "$staging"
+  chmod 600 "$staging"
+  mv -f "$staging" "$target"
+
+  size="$(wc -c < "$target" | tr -d ' ')"
+  printf 'codex: auth profile restored (%s bytes, source %s)\n' "$size" "$(basename "$(dirname "$source")")"
 }
 
 # Accept only a standalone OK reply. A substring test would pass on messages such as
@@ -184,6 +257,31 @@ self_test() {
     printf 'self-test: a lowercase reply was accepted as the expected response\n' >&2; rm -rf "$tmp"; return 1
   fi
 
+  # codex: same guarantees, plus a JSON check on the stored profile.
+  local chome csrc ctarget
+  chome="$tmp/home-codex"
+  mkdir -p "$chome/.vault/codex-cli-auth-selftest-000000"
+  csrc="$chome/.vault/codex-cli-auth-selftest-000000/password"
+  ctarget="$(codex_target "$chome")"
+  printf '{"auth_mode":"chatgpt","tokens":{"access_token":"codex-self-test-access","refresh_token":"codex-self-test-refresh"}}\n' > "$csrc"
+
+  out="$(CODEX_AUTH_FILE= restore_codex "$chome" 0)"
+  [[ -f "$ctarget" ]] || { printf 'self-test: codex profile was not written\n' >&2; rm -rf "$tmp"; return 1; }
+  [[ "$(stat -c %a "$ctarget")" == "600" ]] || { printf 'self-test: codex profile mode is not 600\n' >&2; rm -rf "$tmp"; return 1; }
+  python3 - "$ctarget" <<'PYCHK' || { printf 'self-test: codex profile is not valid JSON\n' >&2; rm -rf "$tmp"; return 1; }
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["tokens"]["refresh_token"] == "codex-self-test-refresh", d
+PYCHK
+  printf '%s' "$out" | grep -q 'codex-self-test' && { printf 'self-test: the codex value leaked into the output\n' >&2; rm -rf "$tmp"; return 1; }
+  printf '{"auth_mode":"chatgpt","tokens":{"refresh_token":"codex-second-value"}}\n' > "$csrc"
+  out="$(CODEX_AUTH_FILE= restore_codex "$chome" 0)"
+  grep -q 'codex-self-test-refresh' "$ctarget" || { printf 'self-test: an existing codex profile was replaced without --force\n' >&2; rm -rf "$tmp"; return 1; }
+  printf 'not-json-at-all-but-long-enough-to-pass-the-length-check-xxxxxxxxxx\n' > "$csrc"
+  status=0
+  CODEX_AUTH_FILE= restore_codex "$chome" 1 > /dev/null 2>&1 || status=$?
+  [[ "$status" -ne 0 ]] || { printf 'self-test: an invalid codex profile was accepted\n' >&2; rm -rf "$tmp"; return 1; }
+
   rm -rf "$tmp"
   printf 'self-test: ok\n'
 }
@@ -201,6 +299,7 @@ main() {
   done
 
   restore_agy "$HOME" "$force"
+  restore_codex "$HOME" "$force"
   if [[ "$verify" == "1" ]]; then
     verify_agy
   fi
