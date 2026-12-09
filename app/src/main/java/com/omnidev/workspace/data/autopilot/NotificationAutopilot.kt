@@ -198,10 +198,15 @@ internal object NotificationAutopilot {
         if (!fresh(sbn.postTime, now)) return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        val ranking = NotificationListenerService.Ranking()
-        if (rankingMap?.getRanking(sbn.key, ranking) != true || !ranking.isConversation) return
-        val shortcut = ranking.conversationShortcutInfo ?: return
-        if (shortcut.id != n.shortcutId || shortcut.`package` != sbn.packageName) return
+        val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val ranking = NotificationListenerService.Ranking()
+            if (rankingMap?.getRanking(sbn.key, ranking) != true || !ranking.isConversation) return
+            val shortcut = ranking.conversationShortcutInfo ?: return
+            if (shortcut.id != n.shortcutId || shortcut.`package` != sbn.packageName) return
+            shortcut.id
+        } else {
+            n.shortcutId?.takeIf { it.isNotBlank() } ?: return
+        }
 
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return
         if (style.isGroupConversation) return
@@ -214,7 +219,7 @@ internal object NotificationAutopilot {
         if (!fresh(incoming.timestamp, now)) return
 
         val pkg = sbn.packageName
-        val key = conversationKey(pkg, shortcut.id)
+        val key = conversationKey(pkg, shortcutId)
         val event = NotificationWakeEvent(pkg, key, incoming.timestamp)
         val app = context.applicationContext
         val request = change.get()
