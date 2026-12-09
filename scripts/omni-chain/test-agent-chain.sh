@@ -72,11 +72,13 @@ grep -q '"state": "ok"' "$tmp/root/.agent-logs/opencode.status.json" || fail "op
 # The chain stops at the first muscle that delivers, so agy is never attempted here.
 [[ ! -f "$tmp/root/.agent-logs/agy.status.json" ]] || fail "the chain kept going after a muscle delivered"
 
-# 4. The dashboard renders one row per attempt.
+# 4. The dashboard renders one row per attempt, and names the PR once annotated.
+run annotate opencode 488 > /dev/null || fail "annotate failed"
 run dashboard > /dev/null || fail "dashboard failed"
 rows="$(grep -c '<tr><td>' "$tmp/root/mission-control.html")"
 [[ "$rows" -eq 2 ]] || fail "dashboard shows $rows rows, expected 2"
 grep -q 'opencode' "$tmp/root/mission-control.html" || fail "dashboard does not name the delivering agent"
+grep -q '488' "$tmp/root/mission-control.html" || fail "dashboard does not name the pull request"
 
 # 5. Every muscle blocked means the item goes to the brain instead of being dropped.
 mkdir -p "$tmp/bin2"

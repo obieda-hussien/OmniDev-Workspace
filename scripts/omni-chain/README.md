@@ -19,12 +19,15 @@ scripts/omni-chain/agent-chain.sh dispatch "<brief>" <part>   # one task through
 scripts/omni-chain/agent-chain.sh enqueue "<brief>" <part>    # durable queue
 scripts/omni-chain/agent-chain.sh run-next            # take the next queued item
 scripts/omni-chain/agent-chain.sh dashboard           # render mission-control.html
+scripts/omni-chain/agent-chain.sh annotate opencode 488       # name the PR on that agent's row
 scripts/omni-chain/agent-chain.sh verify ./gradlew test       # git status, diffstat, tests
 scripts/omni-chain/agent-chain.sh review-prep 486     # pull a PR diff and build a review prompt
 ```
 
 Logs and status files land in `$CHAIN_ROOT/.agent-logs`: one `<agent>.log` per muscle and
-one `<agent>.status.json` per attempt. The dashboard reads those files.
+one `<agent>.status.json` per attempt. The dashboard reads those files. `annotate` records
+the pull request a dispatch produced on that agent's status row, so the dashboard names the
+agent and the PR together.
 
 ## Environment
 

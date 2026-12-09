@@ -217,6 +217,21 @@ verify() { # [test command...]
   if [[ $# -gt 0 ]]; then echo "-- tests: $*"; "$@"; fi
 }
 
+annotate() { # agent pr [note]
+  local agent="$1" pr="$2" note="${3:-}" f="$LOGS/$1.status.json"
+  [[ -f "$f" ]] || { echo "no status file for $agent: $f" >&2; return 1; }
+  python3 - "$f" "$pr" "$note" <<'PYEOF'
+import json, sys
+f, pr, note = sys.argv[1], sys.argv[2], sys.argv[3]
+d = json.load(open(f))
+d["pr"] = pr
+if note:
+    d["note"] = note
+json.dump(d, open(f, "w"), indent=2)
+print(f"{f}: pr={pr}")
+PYEOF
+}
+
 dashboard() {
   python3 - "$LOGS" "$ROOT/mission-control.html" <<'PY'
 import glob, html, json, datetime, sys
@@ -226,10 +241,11 @@ for f in sorted(glob.glob(f"{logs}/*.status.json")):
     d = json.load(open(f))
     colour = {"ok": "#1a7f37", "retryable": "#9a6700", "failed": "#cf222e"}.get(d.get("state"), "#57606a")
     rows += ("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}s</td>"
-             "<td style='color:{}'>{}</td><td>{}</td></tr>\n").format(
+             "<td style='color:{}'>{}</td><td>{}</td><td>{}</td></tr>\n").format(
         html.escape(str(d.get("agent"))), html.escape(str(d.get("part"))),
         html.escape(str(d.get("task", ""))[:90]), d.get("duration_s"),
-        colour, html.escape(str(d.get("state"))), d.get("exit"))
+        colour, html.escape(str(d.get("state"))), d.get("exit"),
+        html.escape(str(d.get("pr") or "-")))
 disc = {"agents": []}
 files = glob.glob(f"{logs}/discovery.json")
 if files:
@@ -243,7 +259,7 @@ open(out, "w").write(f"""<!doctype html><meta charset=utf-8><title>Mission Contr
 <h2>Mission Control - agent chain</h2>
 <p>generated {datetime.datetime.now().isoformat(timespec='seconds')}</p>
 <p>{lines or '<b>discovery:</b> not run'}</p>
-<table><tr><th>agent</th><th>part</th><th>task</th><th>duration</th><th>state</th><th>exit</th></tr>
+<table><tr><th>agent</th><th>part</th><th>task</th><th>duration</th><th>state</th><th>exit</th><th>PR</th></tr>
 {rows}</table>""")
 print(f"dashboard -> {out}")
 PY
@@ -319,13 +335,14 @@ case "${1:-}" in
   dispatch) shift; dispatch "$@" ;;
   verify) shift; verify "$@" ;;
   dashboard) dashboard ;;
+  annotate) shift; annotate "$@" ;;
   enqueue) shift; queue_op add "$@" ;;
   queue) queue_op list ;;
   run-next) run_next ;;
   done) shift; queue_op set "$1" done "${2:-brain}" "${3:-}" ;;
   review-prep) shift; review_prep "$1" ;;
   *)
-    echo "usage: $0 {discover [--probe]|dispatch <task> [part]|verify [cmd...]|dashboard|enqueue <task> [part]|queue|run-next|done <id> [by] [note]|review-prep <pr>}"
+    echo "usage: $0 {discover [--probe]|dispatch <task> [part]|verify [cmd...]|dashboard|annotate <agent> <pr> [note]|enqueue <task> [part]|queue|run-next|done <id> [by] [note]|review-prep <pr>}"
     exit 2
     ;;
 esac
