@@ -529,6 +529,7 @@ jobs:
           name: notification-wake-proof-${{ github.run_number }}
           path: |
             ${{ runner.temp }}/omni-emulator.log
+            ${{ runner.temp }}/omni-wake-logcat.log
           if-no-files-found: ignore
           retention-days: 14
 
