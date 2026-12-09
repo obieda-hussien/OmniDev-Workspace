@@ -205,7 +205,15 @@ run_one() { # agent task part -> exit code
   attempt="$(mktemp "$LOGS/.$agent.attempt.XXXXXX")"
   tail -c +$((offset + 1)) "$log" > "$attempt" 2>/dev/null || :
   state="ok"
-  grep -qiE "$ERROR_PATTERN" "$attempt" && state="retryable"
+  if grep -qiE "$ERROR_PATTERN" "$attempt"; then
+    # A brief, or a diff a muscle prints, can quote the very words this pattern looks for:
+    # the first real codex dispatch was marked retryable for a README section that said
+    # "quota error". A zero-exit run is only retryable when the message is in its last
+    # lines, where a CLI prints its fatal error; a failing run is retryable wherever it says it.
+    if [[ $rc -ne 0 ]] || tail -n 15 "$attempt" | grep -qiE "$ERROR_PATTERN"; then
+      state="retryable"
+    fi
+  fi
   rm -f "$attempt"
   [[ $rc -ne 0 && "$state" == "ok" ]] && state="failed"
   status_write "$agent" "$part" "$task" "$start" "$end" "$rc" "$state"

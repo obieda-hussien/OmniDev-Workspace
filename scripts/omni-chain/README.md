@@ -94,3 +94,12 @@ counted as available.
 Sign-in is the muscle's own business. `scripts/restore-agent-credentials.sh` rebuilds the
 Antigravity profile from the vault; opencode runs on its built-in provider and keeps no
 credential on disk.
+
+## What the first review found
+
+The harness self-test passed before the first review and still missed three bugs.
+A muscle printed a quota error and exited 0. The harness recorded it as retryable but
+announced it as delivered, so failover never ran. Error classification searched the whole
+append-only agent log, so an old quota error marked later good attempts as retryable.
+Two enqueues in the same second shared a queue ID, and one update moved both rows.
+Each bug now has a self-test case.
