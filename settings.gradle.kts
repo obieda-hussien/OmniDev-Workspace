@@ -71,7 +71,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "OmniDevWorkspace"
-include(":app")
+include(":app", ":whatsapp-stand-in")
 
 include(":oem-system-contract", ":oem-system")
 include(":neural-core")

@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# Proves what actually happens at the notification-wake boundary, and reports the part
+# that does not work instead of hiding it.
+#
+# Two experiments, same armed watch:
+#   1. background the app, am kill (process death without the stopped state), then post.
+#      This one is asserted: the killed-state wake must start a run, because it is the
+#      state a user is actually in when Omni is killed by the system and a message arrives.
+#   2. am force-stop, then a conversation notification from the stand-in com.whatsapp app.
+#      force-stop leaves the package in Android's stopped state. This experiment runs on
+#      whatever state is left and is reported, never asserted: if the listener does not
+#      wake, that is the finding.
+set -Eeuo pipefail
+
+# Every adb call is bounded. The first run of this proof hung inside experiment 1 and
+# consumed the job's 40 minute ceiling with no evidence, because a single adb call waited
+# forever. A timeout turns that into a failure with a line number in the log.
+adbq() { timeout 90 adb "$@"; }
+
+app=com.omnidev.workspace.norm
+runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
+listener="$app/com.omnidev.workspace.data.tools.AgentNotificationService"
+test_class=com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest
+record=no_backup/omni-notification-autopilot-v1.json
+control=no_backup/omni-autopilot-control-v1.json
+conversation=wake-after-kill
+
+pending_count() {
+  # Counts stored wake events without decoding the whole record. An empty backlog is a
+  # successful zero, not a failed grep: the force-stop experiment is allowed to find none.
+  local raw
+  raw=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r') || return 0
+  printf '%s\n' "$raw" | grep -o '"digest"' | wc -l | tr -d ' ' || true
+}
+
+newest_wake_ms() {
+  local raw
+  raw=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r') || return 0
+  printf '%s\n' "$raw" | grep -o '"timestamp":[0-9]*' | cut -d: -f2 | sort -n | tail -1 || true
+}
+
+app_pid() {
+  adbq shell pidof "$app" 2>/dev/null | tr -d '\r' | awk '{print $1}' || true
+}
+
+logcat_file="${RUNNER_TEMP:-/tmp}/omni-wake-logcat.log"
+print_evidence() {
+  echo '--- notification listener binding'
+  timeout 60 adb shell dumpsys notification --noredact | grep -i -A3 omni || true
+  echo '--- listener, fixture and process logs'
+  timeout 60 adb logcat -d -t 400 -s AgentNotifService StandInPost ActivityManager AndroidRuntime OmniWakeRun || true
+  echo '--- full logcat captured during the run'
+  timeout 30 adb logcat -d > "$logcat_file" 2>/dev/null || true
+}
+trap print_evidence EXIT
+
+# Assembled before the emulator boots. Norm is the flavor that carries the listener.
+timeout 300 adb install -r -t app/build/outputs/apk/norm/debug/app-norm-debug.apk
+timeout 300 adb install -r -t app/build/outputs/apk/androidTest/norm/debug/app-norm-debug-androidTest.apk
+timeout 300 adb install -r -t -g whatsapp-stand-in/build/outputs/apk/debug/whatsapp-stand-in-debug.apk
+adbq shell cmd notification allow_listener "$listener"
+
+# Capture everything the app does, so a wedged run still leaves evidence in the artifact.
+adbq logcat -c || true
+( timeout 3000 adb logcat > "$logcat_file" 2>&1 & ) || true
+
+# The runner crashed at startup on a freshly booted emulator ("UiAutomation not
+# connected"), so wait until the package manager is responsive before instrumenting.
+for _ in $(seq 1 60); do
+  if timeout 20 adb shell pm list packages 2>/dev/null | grep -q 'com.omnidev.workspace.norm'; then
+    break
+  fi
+  sleep 1
+done
+sleep 10
+
+echo '--- arming the watch from the app itself'
+seed_ok=
+for attempt in 1 2 3; do
+  adbq shell am force-stop "$app" || true
+  seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
+    -e conversation "$conversation" "$runner" || true)
+  printf '%s\n' "$seed"
+  if grep -q 'OK (1 test)' <<< "$seed"; then
+    seed_ok=1
+    break
+  fi
+  if [[ "$attempt" -lt 3 ]]; then
+    echo "  the seed attempt $attempt did not pass, retrying"
+    sleep 5
+  fi
+done
+if [[ -z "$seed_ok" ]]; then
+  echo '::error::Seeding the watch failed'
+  exit 1
+fi
+
+echo '--- wake record after seeding'
+seeded_record=$(adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true)
+printf '%s\n' "$seeded_record"
+grep -q '"active":true' <<< "$seeded_record" || { echo '::error::The watch was not armed before the experiments'; exit 1; }
+
+echo '--- experiment 1: process death without the stopped state, then post'
+# Launching once clears Android's stopped state; HOME then makes the process killable.
+timeout 60 adb shell am start -W -n "$app/com.omnidev.workspace.MainActivity" > /dev/null
+sleep 8
+adbq shell input keyevent KEYCODE_HOME
+sleep 2
+pid_before_kill="$(app_pid)"
+echo '  killing the process as root'
+timeout 60 adb root || true
+root_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid=0'; then
+    root_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$root_ready" ]]; then
+  echo '::error::adbd did not come back as root'
+  exit 1
+fi
+kill_out=$(adbq shell kill -9 "$pid_before_kill" 2>&1) || true
+printf '%s\n' "$kill_out"
+pid_after_kill="$(app_pid)"
+if [[ -n "$pid_before_kill" && "$pid_after_kill" == "$pid_before_kill" ]]; then
+  echo "::error::The process survived the kill, so this experiment proves nothing"
+  exit 1
+fi
+for _ in $(seq 1 20); do
+  [[ "$(app_pid)" == "$pid_before_kill" ]] || break
+  sleep 1
+done
+timeout 30 adb unroot || true
+unroot_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid='; then
+    unroot_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$unroot_ready" ]]; then
+  echo '::error::adbd did not come back after unroot'
+  exit 1
+fi
+# Any wake already stored predates this experiment, so the verify phase is told to
+# ignore everything up to this point rather than pass on it.
+since="$(newest_wake_ms)"
+echo '  posting the fixture after kill'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null || echo '  the post command returned non-zero, continuing'
+sleep 6
+kill_pid="$(app_pid)"
+echo "FINDING kill: pid before=${pid_before_kill:-absent}; after kill=${pid_after_kill:-absent}; after post=${kill_pid:-absent}"
+echo '--- wake record after the am kill post'
+adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
+
+# The killed-state wake must start a run, not merely be stored. Read the newest wake and
+# poll the control record until its lastRunAtMs is newer, parsing the JSON with grep only.
+wake_ms="$(newest_wake_ms)"
+echo "--- waiting for a run started by the killed-state wake (wake=${wake_ms:-unknown})"
+last_run_at=
+last_run_token=
+last_run_state=
+run_after_kill=
+for _ in $(seq 1 45); do
+  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
+  last_run_at=$(printf '%s\n' "$control_raw" | grep -o '"lastRunAtMs":[0-9]*' | cut -d: -f2 | tail -1 || true)
+  last_run_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  last_run_state=$(printf '%s\n' "$control_raw" | grep -o '"lastRunState":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  if [[ -n "$wake_ms" && -n "$last_run_at" && "$last_run_at" -ge "$wake_ms" ]]; then
+    run_after_kill=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$run_after_kill" ]]; then
+  echo '::error::The killed-state wake stored no run attempt'
+  exit 1
+fi
+if [[ -n "$last_run_token" ]]; then token=present; else token=absent; fi
+echo "FINDING run after kill: wake=${wake_ms} lastRunAt=${last_run_at} token=${token} state=${last_run_state:-unknown}"
+
+echo '--- experiment 2: force-stop, then post'
+echo '  force-stopping the app'; adbq shell am force-stop "$app"
+sleep 1
+# The system rebinds a notification listener service after a force-stop, so a live process
+# here is the platform's doing, not the app refusing to die. It is reported, not asserted.
+force_stop_rebound="$(app_pid)"
+echo '  posting the fixture after the force-stop'; adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-force-stop > /dev/null || echo '  the post command returned non-zero, continuing'
+sleep 5
+force_stop_pid="$(app_pid)"
+force_stop_pending="$(pending_count)"
+echo "FINDING force-stop: process right after force-stop = ${force_stop_rebound:-absent}; after post = ${force_stop_pid:-absent}; stored wakes = ${force_stop_pending:-unknown}"
+echo '--- wake record after the force-stop post'
+adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
+
+# The autopilot control record says whether a wake started a run, and when.
+echo '--- autopilot control record'
+adbq shell run-as "$app" cat no_backup/omni-autopilot-control-v1.json 2>/dev/null | tr -d '\r' || true
+# Instrumentation starts its own target process, so freeze the record first.
+adbq shell run-as "$app" cp "$record" files/wake-kill-observed
+print_evidence
+trap - EXIT
+
+verify=$(adbq shell am instrument -w -r -e class "$test_class" -e phase verify -e since "${since:-0}" "$runner") || true
+printf '%s\n' "$verify"
+if [[ -z "$kill_pid" ]]; then
+  echo '::error::No Omni process was alive after the post, so the listener did not wake the app'
+  exit 1
+fi
+grep -q 'OK (1 test)' <<< "$verify" || { echo '::error::The wake was not recorded'; exit 1; }
