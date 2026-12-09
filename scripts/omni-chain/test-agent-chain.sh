@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Self-test for scripts/omni-chain/agent-chain.sh, using stub muscles only.
+#
+# It proves the parts that do not need a real agent or a network: a quota or auth message is
+# never reported as a ready agent, the failover loop walks the priority list and records one
+# status file per attempt, and the dashboard renders those rows.
+#
+# Usage: scripts/omni-chain/test-agent-chain.sh
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+chain="$here/agent-chain.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+
+mkdir -p "$tmp/bin" "$tmp/root"
+# codex: its version probe reports a quota error, so it must never be reported as ready.
+cat > "$tmp/bin/codex" <<'EOF'
+#!/bin/sh
+case "$1" in
+  --version) echo "Error: 429 quota exceeded for this account"; exit 0 ;;
+  *) echo "Error: 429 quota exceeded for this account" >&2; exit 1 ;;
+esac
+EOF
+# agy: a clean version, but the sign-in is broken. Only a probe may tell.
+cat > "$tmp/bin/agy" <<'EOF'
+#!/bin/sh
+case "$1" in
+  --version) echo "agy 0.9.1"; exit 0 ;;
+  *) echo "authentication failed: please sign in again" >&2; exit 1 ;;
+esac
+EOF
+# opencode: works.
+cat > "$tmp/bin/opencode" <<'EOF'
+#!/bin/sh
+case "$1" in
+  --version) echo "1.2.3"; exit 0 ;;
+  *) echo "OK"; exit 0 ;;
+esac
+EOF
+chmod +x "$tmp/bin/"*
+
+run() { CHAIN_ROOT="$tmp/root" CHAIN_PATH="$tmp/bin:$PATH" bash "$chain" "$@"; }
+
+# 1. A quota message in the version output is blocked, not installed.
+out="$(run discover)"
+printf '%s\n' "$out" | grep -q 'codex: blocked' || fail "a quota error was not reported as blocked: $out"
+printf '%s\n' "$out" | grep -q 'agy: unverified' || fail "a clean version was not reported as unverified: $out"
+printf '%s\n' "$out" | grep -q 'opencode: unverified' || fail "opencode was not reported as unverified: $out"
+printf '%s\n' "$out" | grep -q 'claude: missing' || fail "a missing agent was not reported as missing: $out"
+
+# 2. A deep probe separates a working sign-in from a broken one.
+out="$(run discover --probe)"
+printf '%s\n' "$out" | grep -q 'opencode: ready' || fail "a working sign-in was not reported as ready: $out"
+printf '%s\n' "$out" | grep -q 'agy: blocked' || fail "a broken sign-in was reported as ready: $out"
+python3 - "$tmp/root/.agent-logs/discovery.json" <<'PY' || exit 1
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {a["name"]: a["status"] for a in d["agents"]}
+assert by["codex"] == "blocked", by
+assert by["agy"] == "blocked", by
+assert by["opencode"] == "ready", by
+assert by["claude"] == "missing", by
+PY
+
+# 3. Failover walks the priority list and records every attempt.
+out="$(run dispatch "prove the chain" selftest)"
+printf '%s\n' "$out" | grep -q 'RESULT: opencode delivered' || fail "failover did not reach the working muscle: $out"
+grep -q '"state": "retryable"' "$tmp/root/.agent-logs/codex.status.json" || fail "codex was not recorded as retryable"
+grep -q '"state": "ok"' "$tmp/root/.agent-logs/opencode.status.json" || fail "opencode was not recorded as ok"
+
+# The chain stops at the first muscle that delivers, so agy is never attempted here.
+[[ ! -f "$tmp/root/.agent-logs/agy.status.json" ]] || fail "the chain kept going after a muscle delivered"
+
+# 4. The dashboard renders one row per attempt.
+run dashboard > /dev/null || fail "dashboard failed"
+rows="$(grep -c '<tr><td>' "$tmp/root/mission-control.html")"
+[[ "$rows" -eq 2 ]] || fail "dashboard shows $rows rows, expected 2"
+grep -q 'opencode' "$tmp/root/mission-control.html" || fail "dashboard does not name the delivering agent"
+
+# 5. Every muscle blocked means the item goes to the brain instead of being dropped.
+mkdir -p "$tmp/bin2"
+cp "$tmp/bin/codex" "$tmp/bin2/codex"; cp "$tmp/bin/agy" "$tmp/bin2/agy"
+# A shadowing stub keeps the real opencode, and any npx download, out of this test.
+printf '#!/bin/sh\necho "invalid api key" >&2\nexit 1\n' > "$tmp/bin2/opencode"
+chmod +x "$tmp/bin2/opencode"
+out="$(CHAIN_ROOT="$tmp/root2" CHAIN_PATH="$tmp/bin2:$PATH" bash "$chain" dispatch "no muscle can do this" dead)"
+printf '%s\n' "$out" | grep -q 'needs the brain' || fail "a fully blocked chain did not escalate: $out"
+
+printf 'self-test: ok\n'
