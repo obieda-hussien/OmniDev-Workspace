@@ -68,37 +68,59 @@ restore_agy() {
   fi
 
   mkdir -p "$(dirname "$target")"
+  local dir staging backup_staging
+  dir="$(dirname "$target")"
+
+  # Keep the previous profile, created private from the start.
   if [[ -f "$target" ]]; then
-    cp -p "$target" "$target.bak"
-    chmod 600 "$target.bak"
+    backup_staging="$(mktemp "$dir/.agy-profile-backup.XXXXXX")"
+    cat "$target" > "$backup_staging"
+    chmod 600 "$backup_staging"
+    mv -f "$backup_staging" "$target.bak"
   fi
 
+  # mktemp creates the file 0600, so the refresh token is never readable by another user
+  # and never sits on disk at a permissive mode waiting for a chmod. The rename is atomic.
+  staging="$(mktemp "$dir/.agy-profile.XXXXXX")"
+  chmod 600 "$staging"
   if [[ -n "${AGY_ID_TOKEN_EMAIL:-}" ]]; then
     printf '{"token":{"access_token":"","token_type":"Bearer","refresh_token":"%s","expiry":"2000-01-01T00:00:00Z","expires_in":0},"auth_method":"consumer","id_token_email":"%s"}\n' \
-      "$token" "$AGY_ID_TOKEN_EMAIL" > "$target"
+      "$token" "$AGY_ID_TOKEN_EMAIL" > "$staging"
   else
     printf '{"token":{"access_token":"","token_type":"Bearer","refresh_token":"%s","expiry":"2000-01-01T00:00:00Z","expires_in":0},"auth_method":"consumer"}\n' \
-      "$token" > "$target"
+      "$token" > "$staging"
   fi
-  chmod 600 "$target"
+  chmod 600 "$staging"
+  mv -f "$staging" "$target"
 
   size="$(wc -c < "$target" | tr -d ' ')"
   printf 'agy: oauth profile restored (%s bytes, source %s)\n' "$size" "$(basename "$(dirname "$source")")"
 }
 
+# Accept only a standalone OK reply. A substring test would pass on messages such as
+# "invalid refresh token", which contain the letters ok.
+reply_is_ok() {
+  printf '%s' "$1" | grep -qE '(^|[[:space:]])OK([[:space:]]|$)'
+}
+
 verify_agy() {
-  local out
+  local out status last
   if ! command -v agy >/dev/null 2>&1; then
     printf 'agy: not on PATH, cannot verify\n' >&2
     return 1
   fi
-  out="$(timeout 180 agy -p 'Reply with the single word OK' 2>&1 | tail -c 400 || true)"
-  if printf '%s' "$out" | grep -qi 'ok'; then
+  status=0
+  out="$(timeout 180 agy -p 'Reply with the single word OK' 2>&1)" || status=$?
+  last="$(printf '%s' "$out" | tail -n 3 | tr -d '\r' | tr '\n' ' ' | sed 's/ *$//')"
+  if [[ "$status" -ne 0 ]]; then
+    printf 'agy: sign-in not verified, agy exited %s: %s\n' "$status" "$(printf '%s' "$last" | cut -c1-200)" >&2
+    return 1
+  fi
+  if reply_is_ok "$last"; then
     printf 'agy: sign-in verified\n'
     return 0
   fi
-  printf 'agy: sign-in not verified, last output: %s\n' \
-    "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)" >&2
+  printf 'agy: sign-in not verified, unexpected reply: %s\n' "$(printf '%s' "$last" | cut -c1-200)" >&2
   return 1
 }
 
@@ -144,6 +166,22 @@ self_test() {
   out="$(AGY_REFRESH_TOKEN_FILE= restore_agy "$tmp/empty-home" 0)" || status=$?
   if [[ "$status" -ne 0 ]] || ! printf '%s' "$out" | grep -q 'no refresh token'; then
     printf 'self-test: a missing vault entry was not handled gracefully\n' >&2; rm -rf "$tmp"; return 1
+  fi
+
+  # No staging or backup file may be left behind in the profile directory.
+  if compgen -G "$(dirname "$target")/.agy-profile*" > /dev/null; then
+    printf 'self-test: a staging or backup file was left behind\n' >&2; rm -rf "$tmp"; return 1
+  fi
+
+  # The verifier must not accept a failure message that merely contains the letters ok.
+  if ! reply_is_ok 'OK'; then
+    printf 'self-test: a standalone OK reply was not accepted\n' >&2; rm -rf "$tmp"; return 1
+  fi
+  if reply_is_ok 'Error: invalid refresh token'; then
+    printf 'self-test: an error message was accepted as a verified reply\n' >&2; rm -rf "$tmp"; return 1
+  fi
+  if reply_is_ok 'ok'; then
+    printf 'self-test: a lowercase reply was accepted as the expected response\n' >&2; rm -rf "$tmp"; return 1
   fi
 
   rm -rf "$tmp"
