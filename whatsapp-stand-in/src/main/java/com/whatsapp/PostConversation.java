@@ -5,6 +5,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -92,6 +94,16 @@ public final class PostConversation extends Activity {
             manager.createNotificationChannel(new NotificationChannel(
                     CHANNEL_ID, "Fixture conversations", NotificationManager.IMPORTANCE_DEFAULT));
         }
+        RemoteInput remoteInput = new RemoteInput.Builder("stand_in_reply")
+                .setLabel("Reply")
+                .setAllowFreeFormInput(true)
+                .build();
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(this, conversation.hashCode(),
+                new Intent(this, StandInReplyReceiver.class)
+                        .putExtra("conversation", conversation)
+                        .setAction("com.whatsapp.STAND_IN_REPLY"),
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
         manager.notify(conversation, 1, new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(ICON)
                 .setShortcutId(conversation)
@@ -99,6 +111,11 @@ public final class PostConversation extends Activity {
                 .setStyle(new NotificationCompat.MessagingStyle(owner)
                         .setGroupConversation(false)
                         .addMessage(text, System.currentTimeMillis(), sender))
+                .addAction(new NotificationCompat.Action.Builder(ICON, "Reply", pendingIntent)
+                        .addRemoteInput(remoteInput)
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                        .setShowsUserInterface(false)
+                        .build())
                 .build());
     }
 }
