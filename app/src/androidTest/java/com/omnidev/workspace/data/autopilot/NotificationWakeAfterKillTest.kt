@@ -71,9 +71,12 @@ class NotificationWakeAfterKillTest {
                 val state = NotificationWakeStore({ bytes }, { error("Read-only verification") }).read()
                 val rule = requireNotNull(state.rule) { "The saved watch is missing" }
                 assertEquals(digest, rule.conversationKey)
+                // Experiment 1 shares this watch, so a wake it produced must not satisfy this
+                // assertion: only an event newer than the snapshot taken before the second post counts.
+                val since = arguments.getString("since")?.toLongOrNull() ?: 0L
                 assertTrue("No pending wake for the watched conversation after arming", state.pending.any {
                     it.packageName == "com.whatsapp" && it.conversationDigest == digest &&
-                        it.timestampMs > rule.startedAtMs
+                        it.timestampMs > maxOf(rule.startedAtMs, since)
                 })
             }
             else -> error("Unknown phase: $phase")

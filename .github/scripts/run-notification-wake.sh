@@ -19,8 +19,14 @@ record=no_backup/omni-notification-autopilot-v1.json
 conversation=wake-after-kill
 
 pending_count() {
-  # Counts stored wake events without decoding the whole record.
-  adb shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' | grep -o '"digest"' | wc -l | tr -d ' '
+  # Counts stored wake events without decoding the whole record. An empty backlog is a
+  # successful zero, not a failed grep: the force-stop experiment is allowed to find none.
+  adb shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' | grep -o '"digest"' | wc -l | tr -d ' ' || true
+}
+
+newest_wake_ms() {
+  adb shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' \
+    | grep -o '"timestamp":[0-9]*' | cut -d: -f2 | sort -n | tail -1 || true
 }
 
 app_pid() { adb shell pidof "$app" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
@@ -64,6 +70,9 @@ sleep 2
 adb shell am kill "$app"
 sleep 2
 if [[ -n "$(app_pid)" ]]; then echo '::error::Omni survived am kill'; exit 1; fi
+# Any wake already stored is experiment 1's evidence, so the verify phase is told to
+# ignore everything up to this point: otherwise it could pass on the first post.
+since="$(newest_wake_ms)"
 adb shell am start -W -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text after-kill > /dev/null
 sleep 6
 kill_pid="$(app_pid)"
@@ -74,7 +83,7 @@ adb shell run-as "$app" cp "$record" files/wake-kill-observed
 print_evidence
 trap - EXIT
 
-verify=$(adb shell am instrument -w -r -e class "$test_class" -e phase verify "$runner") || true
+verify=$(adb shell am instrument -w -r -e class "$test_class" -e phase verify -e since "${since:-0}" "$runner") || true
 printf '%s\n' "$verify"
 if [[ -z "$kill_pid" ]]; then
   echo '::error::No Omni process was alive after the post, so the listener did not wake the app'
