@@ -238,6 +238,11 @@ internal object NotificationAutopilot {
                 mutable.update { it.copy(error = "An event was not recorded. No reminder was sent.") }
                 return@launch
             }
+            try {
+                AutopilotWakeRun.onWake(app, event)
+            } catch (_: Exception) {
+                // The wake was already recorded, so the owner reminder can still proceed.
+            }
             if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }
     }
