@@ -58,6 +58,10 @@ internal object PublicPageWatchPolicy {
     private val tldLabelPattern = Regex("(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})")
     private val dottedQuadPattern = Regex("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})")
     private val hexDigits = "0123456789abcdef".toCharArray()
+    private val forbiddenSuffixes = listOf(
+        "localhost", "local", "localdomain", "internal", "intranet", "corp",
+        "lan", "home", "home.arpa", "private", "test", "invalid", "onion", "arpa"
+    )
 
     fun acceptsTarget(url: String): Boolean {
         if (url.isEmpty() || url.length > MAX_URL_LENGTH) return false
@@ -81,8 +85,9 @@ internal object PublicPageWatchPolicy {
         val rawHost = uri.host ?: return false
         val host = rawHost.removePrefix("[").removeSuffix("]").lowercase(Locale.ROOT).trimEnd('.')
         if (host.isEmpty() || host.length > MAX_HOSTNAME_LENGTH) return false
-        if (host == "localhost" || host.endsWith(".localhost")) return false
-        if (host == "local" || host.endsWith(".local")) return false
+        // Private and special-use DNS namespaces never count as public pages: they can
+        // resolve to a different device depending on the network the watch runs on.
+        if (forbiddenSuffixes.any { host == it || host.endsWith(".$it") }) return false
         if (isPrivateOrReservedIp(host) || isBareIpLiteral(host)) return false
         if ('[' in rawHost || ']' in rawHost) return false
 
