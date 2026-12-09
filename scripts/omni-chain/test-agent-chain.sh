@@ -129,4 +129,13 @@ out="$(run3 dispatch "second attempt works" twice)"
 printf '%s\n' "$out" | grep -q 'RESULT: codex delivered' || fail "a recovered muscle was not used again: $out"
 grep -q '"state": "ok"' "$tmp/root3/.agent-logs/codex.status.json" || fail "an earlier attempt's error leaked into the new attempt's state"
 
+# 9. A muscle that reads code containing an error string is not failing: only the final
+# lines of a zero-exit run decide, so a transcript that quotes "429 quota exceeded" and then
+# ends with DONE must be recorded ok and deliver.
+printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; esac\nprintf "%%s\\n" "test-agent-chain.sh:21: echo Error: 429 quota exceeded for this account" "reading the harness" "DONE"\nexit 0\n' > "$tmp/bin3/codex"
+chmod +x "$tmp/bin3/codex"
+out="$(run3 dispatch "quotes an error string but works" quotes)"
+printf '%s\n' "$out" | grep -q 'RESULT: codex delivered' || fail "a clean run that quoted an error string did not deliver: $out"
+grep -q '"state": "ok"' "$tmp/root3/.agent-logs/codex.status.json" || fail "a clean run was marked retryable for text it printed"
+
 printf 'self-test: ok\n'

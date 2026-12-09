@@ -206,12 +206,19 @@ run_one() { # agent task part -> exit code
   tail -c +$((offset + 1)) "$log" > "$attempt" 2>/dev/null || :
   state="ok"
   if grep -qiE "$ERROR_PATTERN" "$attempt"; then
-    # A brief, or a diff a muscle prints, can quote the very words this pattern looks for:
-    # the first real codex dispatch was marked retryable for a README section that said
-    # "quota error". A zero-exit run is only retryable when the message is in its last
-    # lines, where a CLI prints its fatal error; a failing run is retryable wherever it says it.
-    if [[ $rc -ne 0 ]] || tail -n 15 "$attempt" | grep -qiE "$ERROR_PATTERN"; then
+    # Free text is not a reliable failure signal on its own: a muscle that reads the repo
+    # prints code and diffs that contain the very words this pattern looks for, and the first
+    # real codex dispatch was marked retryable for a README line that said "quota error".
+    # A failing run is retryable wherever it says so. A zero-exit run is retryable only when
+    # the message is in its final lines, where a CLI prints its fatal error.
+    if [[ $rc -ne 0 ]]; then
       state="retryable"
+    else
+      local last_lines
+      last_lines="$(tail -n 6 "$attempt" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | tail -n 1 || true)"
+      if printf '%s' "$last_lines" | grep -qiE "$ERROR_PATTERN"; then
+        state="retryable"
+      fi
     fi
   fi
   rm -f "$attempt"
