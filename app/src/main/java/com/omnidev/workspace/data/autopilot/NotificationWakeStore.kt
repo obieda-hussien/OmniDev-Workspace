@@ -2,6 +2,8 @@ package com.omnidev.workspace.data.autopilot
 
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,6 +17,10 @@ internal data class NotificationWakeState(
     val rule: NotificationWatchRule? = null,
     val pending: List<NotificationWakeEvent> = emptyList(),
 )
+
+internal fun conversationKey(pkg: String, shortcut: String): String =
+    MessageDigest.getInstance("SHA-256").digest("$pkg\u0000$shortcut".toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
 /** The watermark and pending wakes share one atomic write. Callers serialize access. */
 internal class NotificationWakeStore(

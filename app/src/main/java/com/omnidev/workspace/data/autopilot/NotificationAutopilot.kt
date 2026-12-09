@@ -25,8 +25,6 @@ import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -275,10 +273,6 @@ internal object NotificationAutopilot {
     }
 
     private fun fresh(at: Long, now: Long): Boolean = at > 0 && at <= now && now - at <= MAX_EVENT_AGE_MS
-
-    private fun conversationKey(pkg: String, shortcut: String): String =
-        MessageDigest.getInstance("SHA-256").digest("$pkg\u0000$shortcut".toByteArray(StandardCharsets.UTF_8))
-            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
     private fun available(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !context.applicationContext.isDeviceProtectedStorage &&
