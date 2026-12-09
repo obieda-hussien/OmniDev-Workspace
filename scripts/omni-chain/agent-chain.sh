@@ -223,6 +223,13 @@ run_one() { # agent task part -> exit code
   fi
   rm -f "$attempt"
   [[ $rc -ne 0 && "$state" == "ok" ]] && state="failed"
+  # A clean exit is not a delivery. opencode exited 0 after a rejected tool call and left the
+  # worktree untouched, and the chain counted that as delivered. Set CHAIN_REQUIRE_CHANGES=1
+  # for real work dispatches; the stub muscles in the self-test change nothing on purpose.
+  if [[ $rc -eq 0 && "$state" == "ok" && "${CHAIN_REQUIRE_CHANGES:-0}" == "1" ]] &&
+     git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    [[ -n "$(git status --porcelain)" ]] || state="retryable"
+  fi
   status_write "$agent" "$part" "$task" "$start" "$end" "$rc" "$state"
   echo "$agent -> exit=$rc state=$state ($((end - start))s)"
   # Delivery depends on the classified state, not only the exit code: a muscle can print a

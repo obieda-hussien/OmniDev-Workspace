@@ -138,4 +138,16 @@ out="$(run3 dispatch "quotes an error string but works" quotes)"
 printf '%s\n' "$out" | grep -q 'RESULT: codex delivered' || fail "a clean run that quoted an error string did not deliver: $out"
 grep -q '"state": "ok"' "$tmp/root3/.agent-logs/codex.status.json" || fail "a clean run was marked retryable for text it printed"
 
+# 10. A clean exit that leaves the worktree untouched is not a delivery when the caller asks
+# for changes: a rejected tool call exits 0 and changed nothing, and the chain must fail over.
+mkdir -p "$tmp/bin4" "$tmp/root4" "$tmp/repo4"
+printf '#!/bin/sh\ncase "$1" in --version) echo "0.9"; exit 0 ;; *) echo "nothing to do"; exit 0 ;; esac\n' > "$tmp/bin4/codex"
+printf '#!/bin/sh\ncase "$1" in --version) echo "1.2.3"; exit 0 ;; *) echo "wrote a file" > out.txt; exit 0 ;; esac\n' > "$tmp/bin4/opencode"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin4/agy"
+chmod +x "$tmp/bin4/"*
+(cd "$tmp/repo4" && git init -q . && git config user.email t@example.com && git config user.name t && : > seed.txt && git add seed.txt && git commit -qm seed)
+out="$(cd "$tmp/repo4" && CHAIN_REQUIRE_CHANGES=1 CHAIN_ROOT="$tmp/root4" CHAIN_PATH="$tmp/bin4:$PATH" bash "$chain" dispatch "change something" needschange)"
+printf '%s\n' "$out" | grep -q 'RESULT: opencode delivered' || fail "an empty run was not failed over: $out"
+grep -q '"state": "retryable"' "$tmp/root4/.agent-logs/codex.status.json" || fail "an empty run was recorded as ok"
+
 printf 'self-test: ok\n'
