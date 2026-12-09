@@ -244,6 +244,12 @@ class TelegramPollingService : Service() {
         ChatRepository(db.chatSessionDao(), db.chatMessageDao())
     }
 
+    private val taskStateStore: com.omnidev.workspace.domain.taskstate.TaskStateStore by lazy {
+        com.omnidev.workspace.data.repository.roomTaskStateStore(
+            OmniDevDatabase.getInstance(applicationContext)
+        )
+    }
+
     private val toolManager: CompositeToolManager by lazy {
         val db = OmniDevDatabase.getInstance(applicationContext)
         val memoryManager = MemoryManager(db.knowledgeDao())
@@ -283,7 +289,8 @@ class TelegramPollingService : Service() {
             config = AgentConfig.THOROUGH,
             apiKeyRepository = apiKeyRepository,
             memoryManager = toolManager.memoryManager,
-            smartLearningBridge = com.omnidev.workspace.OmniDevApp.instance.smartLearningBridge
+            smartLearningBridge = com.omnidev.workspace.OmniDevApp.instance.smartLearningBridge,
+            taskStateStore = taskStateStore
         )
     }
 
@@ -405,6 +412,10 @@ class TelegramPollingService : Service() {
                         if (businessMessage != null) {
                             // Claim the update before sending on behalf of an account. An uncertain send is never replayed.
                             if (advanceOffset(token, updateId)) handleBusinessMessage(token, businessMessage)
+                            continue
+                        }
+                        if (update.has("message_reaction")) {
+                            if (advanceOffset(token, updateId)) handleMessageReaction(token, update)
                             continue
                         }
                         try {
@@ -1152,7 +1163,7 @@ class TelegramPollingService : Service() {
         }
 
         val reply = TelegramConversationPolicy.visibleReply(when (currentMode) {
-            OmniMode.AGENT -> handleAgentMode(token, chatId, senderName, text, execution)
+            OmniMode.AGENT -> handleAgentMode(token, chatId, senderName, text, execution, dbSessionId.takeIf { it > 0 })
             OmniMode.SWARM -> handleSwarmMode(token, chatId, execution)
             else -> handleChatMode(chatId, senderName, text)
         })
@@ -1310,7 +1321,8 @@ class TelegramPollingService : Service() {
         chatId: Long,
         senderName: String,
         text: String,
-        execution: TelegramTaskContinuity.Request
+        execution: TelegramTaskContinuity.Request,
+        sessionId: Long? = null
     ): String {
         return try {
             val scope = configuredScope()
@@ -1346,8 +1358,11 @@ class TelegramPollingService : Service() {
                                 acceptance = listOf("The requested browser destination was verified in the requested session; opening an empty tab is not completion."),
                                 requireExecution = true,
                                 taskKind = com.omnidev.workspace.domain.engine.completion.TaskKind.IMPLEMENTATION,
+                                sessionId = sessionId,
                                 forceFinishProtocol = true,
-                            ) else null
+                            ) else sessionId?.let {
+                                com.omnidev.workspace.domain.engine.completion.RunIdentity(sessionId = it)
+                            }
                         ).collect { event ->
                             when (event) {
                                 is AgentEvent.FinalAnswer -> {
@@ -1529,6 +1544,32 @@ class TelegramPollingService : Service() {
     }
 
     // ── Telegram API helpers ───────────────────────────────────────────────
+
+    private suspend fun handleMessageReaction(token: String, update: JSONObject) {
+        val owner = ownerLinkStore.owner(token) ?: return
+        val reaction = com.omnidev.workspace.domain.autopilot.ReactionEvent.parse(
+            update = update,
+            ownerChatId = owner.chatId,
+            ownerUserId = owner.userId
+        ) ?: return
+        try {
+            val sessionId = withContext(Dispatchers.IO) {
+                OmniDevDatabase.getInstance(applicationContext)
+                    .chatSessionDao()
+                    .getByTelegramChatId(reaction.chatId)
+                    ?.id
+            } ?: return
+            com.omnidev.workspace.domain.autopilot.ReactionEvent.recordForActiveTask(
+                store = taskStateStore,
+                sessionId = sessionId,
+                reaction = reaction
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            android.util.Log.w("TelegramPolling", "Could not record reaction for active task.")
+        }
+    }
 
     private suspend fun handleBusinessMessage(token: String, message: JSONObject) {
         val owner = ownerLinkStore.owner(token) ?: return
