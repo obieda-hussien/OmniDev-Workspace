@@ -41,8 +41,16 @@ class AgentNotificationService : NotificationListenerService() {
             val activeNotifs = activeNotifications
             if (activeNotifs != null && activeNotifs.isNotEmpty()) {
                 Log.d(TAG, "Catching up on ${activeNotifs.size} existing notifications...")
+                // A notification posted while the listener was being rebound is only delivered by this catch-up path.
                 for (sbn in activeNotifs) {
                     NotificationCaptureTool.onNotificationPosted(this, sbn)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        try {
+                            NotificationAutopilot.posted(this, autopilotListenerToken, sbn, currentRanking)
+                        } catch (_: Exception) {
+                            // Invalid provider notification metadata must never wake a watcher.
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
