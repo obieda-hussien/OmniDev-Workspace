@@ -76,6 +76,20 @@ class NotificationWakeStoreTest {
         assertEquals(event.timestampMs, stored.getLong("timestamp"))
     }
 
+    @Test
+    fun backlogStaysBoundedOnABusyWatch() {
+        val store = openStore()
+        var state = store.read()
+        for (index in 1..(NotificationWakeStore.MAX_PENDING_WAKES + 10)) {
+            state = requireNotNull(
+                store.recordMatch(state, event.copy(timestampMs = 2_000L + index), 3_000L + index)
+            )
+        }
+
+        assertEquals(NotificationWakeStore.MAX_PENDING_WAKES, store.read().pending.size)
+        assertEquals(2_000L + NotificationWakeStore.MAX_PENDING_WAKES + 10, store.read().pending.last().timestampMs)
+    }
+
     private fun recordWake() {
         val store = openStore()
         assertNotNull(store.recordMatch(store.read(), event, now))

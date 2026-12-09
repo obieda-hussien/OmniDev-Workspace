@@ -21,6 +21,10 @@ internal class NotificationWakeStore(
     private val readSnapshot: () -> ByteArray?,
     private val writeSnapshot: (ByteArray) -> Unit,
 ) {
+    companion object {
+        const val MAX_PENDING_WAKES = 32
+    }
+
     fun read(): NotificationWakeState {
         val bytes = readSnapshot() ?: return NotificationWakeState()
         val json = JSONObject(bytes.toString(Charsets.UTF_8))
@@ -69,6 +73,9 @@ internal class NotificationWakeStore(
         val next = NotificationWatchPolicy.match(
             rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs,
         ) ?: return null
-        return NotificationWakeState(next, state.pending + event).also { save(it) }
+        // A watch on a busy conversation would otherwise grow this list forever: every match
+        // copies the whole backlog and rewrites it. Keep the newest wakes and drop the oldest.
+        val pending = (state.pending + event).takeLast(MAX_PENDING_WAKES)
+        return NotificationWakeState(next, pending).also { save(it) }
     }
 }
