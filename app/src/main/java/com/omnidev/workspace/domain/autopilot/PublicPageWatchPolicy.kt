@@ -3,7 +3,6 @@ package com.omnidev.workspace.domain.autopilot
 import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
-import java.util.Calendar
 import java.util.Locale
 
 internal data class Baseline(
@@ -135,10 +134,11 @@ internal object PublicPageWatchPolicy {
         baseline: Baseline?,
         body: String,
         nowMs: Long,
+        localHour: Int,
         minimumIntervalMs: Long,
         quietHours: QuietHours?
     ): Decision {
-        validateInputs(baseline, nowMs, minimumIntervalMs, quietHours)?.let { reason ->
+        validateInputs(baseline, nowMs, localHour, minimumIntervalMs, quietHours)?.let { reason ->
             return Decision(
                 result = Decision.Result.Rejected(reason),
                 baseline = baseline,
@@ -176,7 +176,7 @@ internal object PublicPageWatchPolicy {
             )
         }
 
-        if (quietHours != null && quietHours.isQuiet(localHourOf(nowMs))) {
+        if (quietHours != null && quietHours.isQuiet(localHour)) {
             return Decision(
                 result = Decision.Result.QuietHours,
                 baseline = baseline,
@@ -208,10 +208,12 @@ internal object PublicPageWatchPolicy {
     private fun validateInputs(
         baseline: Baseline?,
         nowMs: Long,
+        localHour: Int,
         minimumIntervalMs: Long,
         quietHours: QuietHours?
     ): String? {
         if (nowMs <= 0L) return "nowMs must be positive"
+        if (localHour !in 0..23) return "localHour must be in 0..23"
         if (minimumIntervalMs < 0L) return "minimumIntervalMs must be non-negative"
         if (baseline != null) {
             if (!hexDigestPattern.matches(baseline.digest)) {
@@ -226,9 +228,6 @@ internal object PublicPageWatchPolicy {
         }
         return null
     }
-
-    private fun localHourOf(nowMs: Long): Int =
-        Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
 
     private fun isBareIpLiteral(host: String): Boolean {
         if (':' in host || '[' in host || ']' in host) return true

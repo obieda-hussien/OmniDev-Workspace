@@ -6,7 +6,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Calendar
 
 class PublicPageWatchPolicyTest {
     private val validBodyV1 = "Product Widget Alpha is currently in stock for USD 49.99 with free shipping."
@@ -103,6 +102,7 @@ class PublicPageWatchPolicyTest {
             baseline = null,
             body = validBodyV1,
             nowMs = 100_000L,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -116,6 +116,7 @@ class PublicPageWatchPolicyTest {
             baseline = baseline,
             body = reformatted,
             nowMs = 200_000L,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -130,6 +131,7 @@ class PublicPageWatchPolicyTest {
             baseline = null,
             body = "  403   Forbidden  ",
             nowMs = 100_000L,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -146,6 +148,7 @@ class PublicPageWatchPolicyTest {
             baseline = existing,
             body = "Verify you are human",
             nowMs = 200_000L,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -166,6 +169,7 @@ class PublicPageWatchPolicyTest {
             baseline = initial,
             body = validBodyV2,
             nowMs = nowMs,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -184,8 +188,7 @@ class PublicPageWatchPolicyTest {
     @Test
     fun changeInsideQuietHoursIsSuppressedButMarksPageChanged() {
         val nowMs = 1_700_000_000_000L
-        val currentHour = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
-        val quiet = QuietHours(startHour = currentHour, endHour = (currentHour + 2) % 24)
+        val quiet = QuietHours(startHour = 22, endHour = 6)
 
         val existing = Baseline(
             digest = PublicPageWatchPolicy.digest(PublicPageWatchPolicy.normalize(validBodyV1)),
@@ -196,12 +199,43 @@ class PublicPageWatchPolicyTest {
             baseline = existing,
             body = validBodyV2,
             nowMs = nowMs,
+            localHour = 23,
             minimumIntervalMs = minIntervalMs,
             quietHours = quiet
         )
         assertEquals(Decision.Result.QuietHours, decision.result)
         assertTrue(decision.pageChanged)
         assertEquals(existing, decision.baseline)
+    }
+
+    @Test
+    fun fixedLocalHourIsHonouredRegardlessOfMachineClock() {
+        val quiet = QuietHours(startHour = 22, endHour = 6)
+        val existing = Baseline(
+            digest = PublicPageWatchPolicy.digest(PublicPageWatchPolicy.normalize(validBodyV1)),
+            capturedAtMs = 1_700_000_000_000L - 120_000L,
+            notifiedAtMs = 1_700_000_000_000L - 120_000L
+        )
+
+        val quietDecision = PublicPageWatchPolicy.evaluate(
+            baseline = existing,
+            body = validBodyV2,
+            nowMs = 1_700_000_000_000L,
+            localHour = 23,
+            minimumIntervalMs = minIntervalMs,
+            quietHours = quiet
+        )
+        assertEquals(Decision.Result.QuietHours, quietDecision.result)
+
+        val daytimeDecision = PublicPageWatchPolicy.evaluate(
+            baseline = existing,
+            body = validBodyV2,
+            nowMs = 1_700_000_000_000L,
+            localHour = 12,
+            minimumIntervalMs = minIntervalMs,
+            quietHours = quiet
+        )
+        assertEquals(Decision.Result.Changed, daytimeDecision.result)
     }
 
     @Test
@@ -215,6 +249,7 @@ class PublicPageWatchPolicyTest {
             baseline = existing,
             body = validBodyV2,
             nowMs = 130_000L,
+            localHour = 12,
             minimumIntervalMs = minIntervalMs,
             quietHours = null
         )
@@ -256,29 +291,33 @@ class PublicPageWatchPolicyTest {
             notifiedAtMs = 1_000L
         )
 
-        val nonPositiveNow = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 0L, minIntervalMs, null)
+        val nonPositiveNow = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 0L, 12, minIntervalMs, null)
         assertTrue(nonPositiveNow.result is Decision.Result.Rejected)
         assertFalse(nonPositiveNow.pageChanged)
 
-        val negativeNow = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, -5L, minIntervalMs, null)
+        val negativeNow = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, -5L, 12, minIntervalMs, null)
         assertTrue(negativeNow.result is Decision.Result.Rejected)
 
-        val negativeInterval = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, -1L, null)
+        val negativeInterval = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, 12, -1L, null)
         assertTrue(negativeInterval.result is Decision.Result.Rejected)
 
         val shortDigest = validBaseline.copy(digest = "a".repeat(63))
-        assertTrue(PublicPageWatchPolicy.evaluate(shortDigest, validBodyV1, 10_000L, minIntervalMs, null).result is Decision.Result.Rejected)
+        assertTrue(PublicPageWatchPolicy.evaluate(shortDigest, validBodyV1, 10_000L, 12, minIntervalMs, null).result is Decision.Result.Rejected)
 
         val nonHexDigest = validBaseline.copy(digest = "g".repeat(64))
-        assertTrue(PublicPageWatchPolicy.evaluate(nonHexDigest, validBodyV1, 10_000L, minIntervalMs, null).result is Decision.Result.Rejected)
+        assertTrue(PublicPageWatchPolicy.evaluate(nonHexDigest, validBodyV1, 10_000L, 12, minIntervalMs, null).result is Decision.Result.Rejected)
 
         val upperHexDigest = validBaseline.copy(digest = "A".repeat(64))
-        assertTrue(PublicPageWatchPolicy.evaluate(upperHexDigest, validBodyV1, 10_000L, minIntervalMs, null).result is Decision.Result.Rejected)
+        assertTrue(PublicPageWatchPolicy.evaluate(upperHexDigest, validBodyV1, 10_000L, 12, minIntervalMs, null).result is Decision.Result.Rejected)
 
         val negativeTimestamps = validBaseline.copy(capturedAtMs = -1L)
-        assertTrue(PublicPageWatchPolicy.evaluate(negativeTimestamps, validBodyV1, 10_000L, minIntervalMs, null).result is Decision.Result.Rejected)
+        assertTrue(PublicPageWatchPolicy.evaluate(negativeTimestamps, validBodyV1, 10_000L, 12, minIntervalMs, null).result is Decision.Result.Rejected)
+
+        val invalidHour = PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, 24, minIntervalMs, null)
+        assertTrue(invalidHour.result is Decision.Result.Rejected)
+        assertFalse(invalidHour.pageChanged)
 
         val invalidQuiet = QuietHours(startHour = 25, endHour = 6)
-        assertTrue(PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, minIntervalMs, invalidQuiet).result is Decision.Result.Rejected)
+        assertTrue(PublicPageWatchPolicy.evaluate(validBaseline, validBodyV1, 10_000L, 12, minIntervalMs, invalidQuiet).result is Decision.Result.Rejected)
     }
 }
