@@ -29,6 +29,19 @@ import java.io.IOException
  */
 class BackgroundChatRecoveryExecutor(private val context: Context) {
 
+    private companion object {
+        // Event runs can work locally. Browser, extension and network tools can reach recipients.
+        val EVENT_RUN_TOOLS = setOf(
+            "compress_context", "eval_expression",
+            "brain_reflexion_search", "brain_episode_search", "brain_recent_episodes",
+            "brain_stats", "get_trust_profile", "list_earned_capabilities",
+            "read_file", "read_file_lines",
+            "remember_fact", "search_knowledge", "update_memory", "delete_memory",
+            "vector_store", "vector_search", "vector_similar",
+            "list_chat_sessions", "search_messages", "read_chat_session", "read_chat_message"
+        )
+    }
+
     data class Progress(
         val status: String,
         val partialText: String = "",
@@ -39,7 +52,8 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val success: Boolean,
         val result: String,
         val error: String? = null,
-        val transientFailure: Boolean = false
+        val transientFailure: Boolean = false,
+        val resultMessageId: String? = null
     )
 
     suspend fun execute(
@@ -53,14 +67,20 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val (allMessages, _) = runtime.chatRepository.loadMessages(run.sessionId)
         val origin = runtime.chatRepository.getMessageById(run.userMessageId)
             ?: return Outcome(false, "", "Original user message is no longer available.")
-        val mode = resolveMode(run.mode, origin.content)
+        val mode = if (run.eventTriggered) OmniMode.CHAT else resolveMode(run.mode, origin.content)
         val recentHistory = allMessages.takeLast(30)
         val scope = resolveScope(runtime, run)
-        val resumePrompt = buildResumePrompt(origin, recentHistory)
+        val firstEventAttempt = run.eventTriggered && run.attempts == 1
+        val resumePrompt = if (firstEventAttempt) {
+            origin.content
+        } else {
+            buildResumePrompt(origin, recentHistory, run.eventTriggered)
+        }
 
         var assistant = ChatMessage(
             role = MessageRole.ASSISTANT,
-            content = "Resuming interrupted task in background…"
+            content = if (firstEventAttempt) "Starting background task…" else "Resuming interrupted task in background…",
+            replyToMessageId = origin.messageId.takeIf { run.eventTriggered }
         )
         val rowId = runtime.chatRepository.saveMessage(run.sessionId, assistant)
         val entries = mutableListOf<AgentConsoleEntry>()
@@ -94,8 +114,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                     runtime = runtime,
                     origin = origin,
                     // Chat compacts its working prompt; recovery must not cut saved history.
-                    history = allMessages,
+                    history = if (firstEventAttempt) allMessages.filterNot { it.messageId == origin.messageId } else allMessages,
                     resumePrompt = resumePrompt,
+                    eventTriggered = run.eventTriggered,
                     onText = { text -> partial = text; persist("Writing response…") },
                     onEvent = { event ->
                         event.consoleEntry()?.let(entries::add)
@@ -179,7 +200,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             runtime.chatRepository.updateSessionRunStatus(run.sessionId, "Completed")
             runtime.chatRepository.touchSession(run.sessionId, sessionTitle(allMessages, origin))
             onProgress(Progress("Completed", result.content.takeLast(1_500), toolsUsed))
-            Outcome(true, result.content)
+            Outcome(true, result.content, resultMessageId = assistant.messageId.takeIf { run.eventTriggered })
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 runtime.chatRepository.updateRun(
@@ -217,6 +238,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         origin: ChatMessage,
         history: List<ChatMessage>,
         resumePrompt: String,
+        eventTriggered: Boolean,
         onText: suspend (String) -> Unit,
         onEvent: suspend (AgentEvent) -> Unit
     ): ExecutionResult {
@@ -227,16 +249,24 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val request = CompletionRequest(
             modelId = modelId,
             messages = history + ChatMessage(MessageRole.USER, resumePrompt),
-            systemPrompt = "You are Omni. Continue the interrupted in-app conversation from its durable checkpoint. " +
-                "Use chat web tools when useful. Never repeat an already-finished external action merely because the process restarted.\n" +
-                runtime.settingsRepository.observeUserPromptContext().first(),
+            systemPrompt = (if (eventTriggered) {
+                "You are Omni. Run the standing task with the available local tools and put your reply in this conversation.\n"
+            } else {
+                "You are Omni. Continue the interrupted in-app conversation from its durable checkpoint. " +
+                    "Use chat web tools when useful. Never repeat an already-finished external action merely because the process restarted.\n"
+            }) + runtime.settingsRepository.observeUserPromptContext().first(),
             maxTokens = model.maxOutputTokens,
             enableThinking = runtime.settingsRepository.observeDeepThinking().first() && model.supportsThinking,
             apiKey = runtime.apiKeyRepository.getApiKey(model.provider)
         )
         val result = ChatToolLoop(runtime.toolManager).run(
             base = request,
-            disabled = settings.disabledToolNames(),
+            disabled = settings.disabledToolNames() + if (eventTriggered) {
+                ChatToolLoop.CHAT_TOOLS - EVENT_RUN_TOOLS
+            } else emptySet(),
+            // Recovery keeps the mode it always used. An event run is narrowed by the disabled set
+            // above, not by silently downgrading the mode a resumed run had before.
+            toolAccessMode = settings.toolAccessMode.name,
             originMessageId = origin.messageId,
             complete = { next ->
                 streamed = next.responsePrefix
@@ -307,7 +337,11 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         return if (parsed == OmniMode.AUTO) IntentClassifier.classify(prompt) else parsed
     }
 
-    private fun buildResumePrompt(origin: ChatMessage, history: List<ChatMessage>): String = buildString {
+    private fun buildResumePrompt(
+        origin: ChatMessage,
+        history: List<ChatMessage>,
+        eventTriggered: Boolean
+    ): String = buildString {
         appendLine("Resume this interrupted task from the durable checkpoint after an Android process restart.")
         appendLine("Do not redo completed tool calls or external side effects already evidenced in conversation history.")
         appendLine("Verify existing state first, then continue only unfinished work.")
@@ -315,7 +349,8 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         appendLine("Original user request:")
         appendLine(origin.content)
         val partial = history.asReversed().firstOrNull {
-            it.role == MessageRole.ASSISTANT && it.timestamp >= origin.timestamp && it.content.isNotBlank()
+            it.role == MessageRole.ASSISTANT && it.timestamp >= origin.timestamp && it.content.isNotBlank() &&
+                (!eventTriggered || it.replyToMessageId == origin.messageId)
         }?.content
         if (!partial.isNullOrBlank()) {
             appendLine()

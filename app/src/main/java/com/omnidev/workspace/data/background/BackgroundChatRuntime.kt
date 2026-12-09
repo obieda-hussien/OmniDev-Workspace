@@ -19,6 +19,7 @@ import com.omnidev.workspace.R
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -54,7 +55,7 @@ object BackgroundChatRuntime {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val lastNotificationFingerprint = ConcurrentHashMap<String, String>()
 
-    fun ensureStarted(context: Context) {
+    fun ensureStarted(context: Context, pendingKickToken: String? = null) {
         val app = context.applicationContext
         synchronized(runtimeLock) {
             appContext = app
@@ -62,7 +63,7 @@ object BackgroundChatRuntime {
             createChannels(app)
             BackgroundChatTaskStore.prune(app)
         }
-        BackgroundChatTaskStore.active(app).forEach { launch(it) }
+        BackgroundChatTaskStore.active(app).filterNot { it.token == pendingKickToken }.forEach { launch(it) }
     }
 
     /** Called from a user-initiated send/approval path. */
@@ -96,7 +97,7 @@ object BackgroundChatRuntime {
     private fun launch(initial: BackgroundChatRun) {
         if (initial.isTerminal || jobs.containsKey(initial.token)) return
         val runtimeScope = scope ?: return
-        val job = runtimeScope.launch {
+        val job = runtimeScope.launch(start = CoroutineStart.LAZY) {
             val context = appContext ?: return@launch
             val wakeLock = acquireWakeLock(context, initial.token)
             try {
@@ -112,7 +113,7 @@ object BackgroundChatRuntime {
             }
         }
         val previous = jobs.putIfAbsent(initial.token, job)
-        if (previous != null) job.cancel()
+        if (previous == null) job.start() else job.cancel()
     }
 
     private suspend fun supervise(initial: BackgroundChatRun) {
@@ -232,7 +233,7 @@ object BackgroundChatRuntime {
 
             if (outcome.success) {
                 finish(run, BackgroundChatRun.STATE_COMPLETED, "Task completed",
-                    outcome.result.ifBlank { "Omni finished the background task." }, null)
+                    outcome.result.ifBlank { "Omni finished the background task." }, null, outcome.resultMessageId)
                 return
             }
 
@@ -308,10 +309,11 @@ object BackgroundChatRuntime {
         state: String,
         title: String,
         text: String,
-        error: String?
+        error: String?,
+        resultMessageId: String? = null
     ) {
         val context = appContext ?: return
-        val terminal = BackgroundChatTaskStore.markTerminal(context, run.token, state, title, error) ?: run
+        val terminal = BackgroundChatTaskStore.markTerminal(context, run.token, state, title, error, resultMessageId) ?: run
         BackgroundChatWatchdogWorker.cancel(context, run.token)
         val nm = NotificationManagerCompat.from(context)
         runCatching { nm.cancel(run.notificationId) }

@@ -27,7 +27,9 @@ data class BackgroundChatRun(
     val attempts: Int = 0,
     val lastStatus: String = "Starting…",
     val lastError: String? = null,
-    val notificationId: Int = notificationIdFor(token)
+    val notificationId: Int = notificationIdFor(token),
+    val eventTriggered: Boolean = false,
+    val resultMessageId: String? = null
 ) {
     val isTerminal: Boolean
         get() = state == STATE_COMPLETED || state == STATE_FAILED || state == STATE_CANCELLED
@@ -76,7 +78,8 @@ object BackgroundChatTaskStore {
         userTimestamp: Long,
         mode: String,
         scopePath: String,
-        ownerUi: Boolean = true
+        ownerUi: Boolean = true,
+        eventTriggered: Boolean = false
     ): BackgroundChatRun = synchronized(lock) {
         val runs = loadLocked(context).toMutableList()
         runs.firstOrNull {
@@ -86,6 +89,7 @@ object BackgroundChatTaskStore {
                 mode = mode,
                 scopePath = scopePath,
                 ownerUi = ownerUi,
+                eventTriggered = existing.eventTriggered || eventTriggered,
                 updatedAtMs = System.currentTimeMillis(),
                 lastStatus = if (existing.lastStatus.isBlank()) "Starting…" else existing.lastStatus
             )
@@ -102,7 +106,8 @@ object BackgroundChatTaskStore {
             mode = mode,
             scopePath = scopePath,
             ownerUi = ownerUi,
-            notificationId = BackgroundChatRun.notificationIdFor(token)
+            notificationId = BackgroundChatRun.notificationIdFor(token),
+            eventTriggered = eventTriggered
         )
         runs += run
         persistLocked(context, runs)
@@ -132,13 +137,15 @@ object BackgroundChatTaskStore {
         token: String,
         state: String,
         status: String,
-        error: String? = null
+        error: String? = null,
+        resultMessageId: String? = null
     ): BackgroundChatRun? = mutate(context, token) {
         it.copy(
             state = state,
             ownerUi = false,
             lastStatus = status.take(220),
-            lastError = error?.take(500)
+            lastError = error?.take(500),
+            resultMessageId = resultMessageId
         )
     }
 
@@ -204,6 +211,8 @@ object BackgroundChatTaskStore {
         put("lastStatus", run.lastStatus)
         put("lastError", run.lastError ?: JSONObject.NULL)
         put("notificationId", run.notificationId)
+        put("eventTriggered", run.eventTriggered)
+        run.resultMessageId?.let { put("resultMessageId", it) }
     }
 
     private fun decode(obj: JSONObject): BackgroundChatRun? {
@@ -225,7 +234,9 @@ object BackgroundChatTaskStore {
             attempts = obj.optInt("attempts", 0),
             lastStatus = obj.optString("lastStatus", "Working…"),
             lastError = obj.optString("lastError").takeIf { it.isNotBlank() && it != "null" },
-            notificationId = obj.optInt("notificationId", BackgroundChatRun.notificationIdFor(token))
+            notificationId = obj.optInt("notificationId", BackgroundChatRun.notificationIdFor(token)),
+            eventTriggered = obj.optBoolean("eventTriggered", false),
+            resultMessageId = obj.optString("resultMessageId").ifBlank { null }
         )
     }
 }
