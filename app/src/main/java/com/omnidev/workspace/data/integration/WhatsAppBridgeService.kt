@@ -273,17 +273,19 @@ class WhatsAppBridgeService : Service() {
 
             val jid      = msg.optString("from", "")
             val body     = msg.optString("body", "")
+            val media = msg.optJSONObject("media")
+            val displayBody = body.ifBlank { media?.let { "[Media received: ${it.optString("type")}; interpretation pending]" }.orEmpty() }
             val isFromMe = msg.optBoolean("fromMe", false)
-            if (jid == ownerJid && body.isNotBlank()) {
+            if (com.omnidev.workspace.domain.autopilot.MessagingEventPolicy.acceptsWhatsAppConversation(ownerJid, jid) && displayBody.isNotBlank()) {
                 activeMessageId = id
                 val senderName = msg.optString("senderName", jid.substringBefore("@"))
-                val waMsg = WhatsAppMessage(jid, senderName, body, isFromMe)
+                val waMsg = WhatsAppMessage(jid, senderName, displayBody, isFromMe)
                 _whatsappMessages.value =
                     (_whatsappMessages.value + waMsg).takeLast(MAX_MIRROR_MESSAGES)
 
                 val sessionId = chatRepository.findOrCreateWhatsAppBridgeSession(jid, senderName)
-                chatRepository.saveMessage(sessionId, ChatMessage(role = MessageRole.USER, content = body))
-                processIncomingMessage(jid, senderName, body, sessionId)
+                chatRepository.saveMessage(sessionId, ChatMessage(role = MessageRole.USER, content = displayBody))
+                if (media == null) processIncomingMessage(jid, senderName, body, sessionId)
             }
             lastMessageId = id
             check(cursorPrefs.edit().putString("identity", identity).putLong("cursor", id).commit()) {

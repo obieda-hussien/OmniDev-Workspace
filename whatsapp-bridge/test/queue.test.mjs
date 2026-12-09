@@ -34,3 +34,16 @@ test('only owner chat text is eligible; sent replies are excluded', () => {
   assert.equal(incomingText(make('201234@s.whatsapp.net', 'c', true), '201234', new Set(['c'])), null);
   assert.equal(incomingText(make('201234@s.whatsapp.net', 'd'), '+201234').body, '!help');
 });
+
+test('owner media without text is retained and other conversations are rejected', () => {
+  for (const type of ['stickerMessage', 'imageMessage', 'videoMessage']) {
+    const message = { key: { remoteJid: '201234@s.whatsapp.net', id: type },
+      message: { [type]: { mimetype: 'test/type', url: 'https://example.invalid/media' } } };
+    const accepted = incomingText(message, '201234');
+    assert.equal(accepted.body, '');
+    assert.equal(accepted.media.type, type);
+    assert.deepEqual(accepted.media.payload, message.message[type]);
+    message.key.remoteJid = '999@s.whatsapp.net';
+    assert.equal(incomingText(message, '201234'), null);
+  }
+});
