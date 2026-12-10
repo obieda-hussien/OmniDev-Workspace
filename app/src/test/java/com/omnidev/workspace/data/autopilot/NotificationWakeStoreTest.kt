@@ -240,6 +240,44 @@ class NotificationWakeStoreTest {
     }
 
     @Test
+    fun handledHistoryStaysBoundedWhileOwedEventsSurvive() = runBlocking {
+        val store = openStore()
+        var ts = event.timestampMs
+        repeat(NotificationWakeStore.MAX_HANDLED_WAKES * 3) {
+            ts += 1
+            val state = requireNotNull(store.receive(event.copy(timestampMs = ts), ts, mayStart = true))
+            assertEquals("run-$ts", store.startPending(state, ts) { "run-$ts" })
+            assertNull(store.finishRun("run-$ts", ts + 1) { error("No owed wake expected") })
+        }
+
+        val stored = store.read().pending
+        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES, stored.size)
+        assertEquals(ts, stored.last().timestampMs)
+        assertNotNull(stored.last().handledByRun)
+    }
+
+    @Test
+    fun anOwedEventOutlivesTheHandledHistoryLimit() = runBlocking {
+        val store = openStore()
+        var ts = event.timestampMs
+        repeat(NotificationWakeStore.MAX_HANDLED_WAKES * 2) {
+            ts += 1
+            val state = requireNotNull(store.receive(event.copy(timestampMs = ts), ts, mayStart = true))
+            store.startPending(state, ts) { "run-$ts" }
+            store.finishRun("run-$ts", ts + 1) { null }
+        }
+        ts += 1
+        val running = requireNotNull(store.receive(event.copy(timestampMs = ts), ts, mayStart = true))
+        store.startPending(running, ts) { "still-running" }
+        ts += 1
+        assertNotNull(store.receive(event.copy(timestampMs = ts), ts, mayStart = false))
+
+        val owed = store.read().pending.filter { it.owedRun }
+        assertEquals(listOf(ts), owed.map { it.timestampMs })
+        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES + 1, store.read().pending.size)
+    }
+
+    @Test
     fun aRunThatPredatesThisProcessIsInterruptedInsteadOfResumed() {
         val stale = BackgroundChatRun(
             token = "interrupted",

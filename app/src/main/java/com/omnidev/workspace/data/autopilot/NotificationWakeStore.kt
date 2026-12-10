@@ -36,6 +36,9 @@ internal class NotificationWakeStore(
 ) {
     companion object {
         const val MAX_PENDING_WAKES = 32
+        // Handled events are the record that a message was answered; the recent ones are enough,
+        // and keeping every one would grow the file without bound on a long-lived watch.
+        const val MAX_HANDLED_WAKES = 32
     }
 
     fun read(): NotificationWakeState {
@@ -117,7 +120,7 @@ internal class NotificationWakeStore(
         val recorded = state.pending.map {
             if (it.owedRun) it.copy(owedRun = false, handledByRun = token, handledAtMs = nowMs) else it
         }
-        save(state.copy(activeRunToken = token, pending = recorded))
+        save(state.copy(activeRunToken = token, pending = retainWakes(recorded)))
         return token
     }
 
@@ -152,19 +155,16 @@ internal class NotificationWakeStore(
         nowMs: Long,
         start: suspend (List<NotificationWakeEvent>) -> String?,
     ): String? {
-        val idle = state.copy(activeRunToken = null)
+        val idle = state.copy(activeRunToken = null, pending = retainWakes(state.pending))
         save(idle)
         return startPending(idle, nowMs, start)
     }
 
+    /** Owed events are never dropped; the waiting backlog and the handled history are bounded. */
     private fun retainWakes(events: List<NotificationWakeEvent>): List<NotificationWakeEvent> {
-        val ordinaryCount = events.count { !it.owedRun && it.handledByRun == null }
-        var drop = (ordinaryCount - MAX_PENDING_WAKES).coerceAtLeast(0)
-        return events.filter {
-            if (drop > 0 && !it.owedRun && it.handledByRun == null) {
-                drop--
-                false
-            } else true
-        }
+        val owed = events.filter { it.owedRun }
+        val waiting = events.filter { !it.owedRun && it.handledByRun == null }.takeLast(MAX_PENDING_WAKES)
+        val handled = events.filter { !it.owedRun && it.handledByRun != null }.takeLast(MAX_HANDLED_WAKES)
+        return (owed + waiting + handled).sortedBy { it.timestampMs }
     }
 }
