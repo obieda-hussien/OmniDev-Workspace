@@ -99,11 +99,7 @@ object BackgroundChatRuntime {
         )
     }
 
-    internal fun expireInactiveWakeRun(context: Context, token: String, nowMs: Long): BackgroundChatRun? {
-        val run = BackgroundChatTaskStore.get(context, token) ?: return null
-        if (run.isTerminal || !run.eventTriggered || !AutopilotWakeRun.isInactive(run.updatedAtMs, nowMs)) {
-            return run
-        }
+    internal fun failInactiveWakeRun(context: Context, run: BackgroundChatRun, nowMs: Long): BackgroundChatRun? {
         val reason = "Notification run had no activity for 90 seconds and was interrupted."
         return finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted", reason, reason,
             context = context, expireAtMs = nowMs)
@@ -155,9 +151,13 @@ object BackgroundChatRuntime {
             } ?: return
         }
 
-        if (run.eventTriggered &&
-            expireInactiveWakeRun(context, run.token, System.currentTimeMillis())?.isTerminal != false
-        ) return
+        if (run.eventTriggered) {
+            val nowMs = System.currentTimeMillis()
+            run = AutopilotWakeRun.resolveActiveRun(run, nowMs) {
+                failInactiveWakeRun(context, it, nowMs)
+            } ?: return
+            if (run.isTerminal) return
+        }
 
         recover(run)
     }
@@ -366,7 +366,7 @@ object BackgroundChatRuntime {
                 } else false
             }
         }
-        BackgroundChatWatchdogWorker.cancel(context, run.token)
+        runCatching { BackgroundChatWatchdogWorker.cancel(context, run.token) }
         val nm = NotificationManagerCompat.from(context)
         runCatching { nm.cancel(run.notificationId) }
         if (canPostNotifications(context)) {

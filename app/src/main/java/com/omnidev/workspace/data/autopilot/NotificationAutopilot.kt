@@ -24,6 +24,7 @@ import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import com.omnidev.workspace.data.background.BackgroundChatRuntime
+import com.omnidev.workspace.data.background.BackgroundChatTaskStore
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -279,8 +280,12 @@ internal object NotificationAutopilot {
         store.resumePending(
             nowMs = nowMs,
             recoverIfLive = { token ->
-                val run = BackgroundChatRuntime.expireInactiveWakeRun(context, token, nowMs)
+                val run = AutopilotWakeRun.resolveActiveRun(
+                    BackgroundChatTaskStore.get(context, token),
+                    nowMs,
+                ) { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) }
                 if (run?.isTerminal == false) {
+                    // Terminal callbacks drain owed wakes under the same wake lock.
                     BackgroundChatRuntime.ensureStarted(context)
                     true
                 } else {

@@ -27,6 +27,15 @@ internal object AutopilotWakeRun {
     internal fun isInactive(updatedAtMs: Long, nowMs: Long): Boolean =
         nowMs - updatedAtMs >= INACTIVITY_LIMIT_MS
 
+    internal fun resolveActiveRun(
+        run: BackgroundChatRun?,
+        nowMs: Long,
+        failInactive: (BackgroundChatRun) -> BackgroundChatRun?,
+    ): BackgroundChatRun? {
+        if (run == null || run.isTerminal || !isInactive(run.updatedAtMs, nowMs)) return run
+        return failInactive(run)
+    }
+
     fun plan(
         state: AutopilotControlState,
         packageName: String,

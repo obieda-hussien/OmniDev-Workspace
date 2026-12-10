@@ -1,5 +1,6 @@
 package com.omnidev.workspace.data.autopilot
 
+import com.omnidev.workspace.data.background.BackgroundChatRun
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -176,34 +177,48 @@ class NotificationWakeStoreTest {
     }
 
     @Test
-    fun staleRunningTokenDrainsTwoOwedWakesOnce() = runBlocking {
+    fun deadProcessWithStaleRunningTaskDrainsTwoOwedWakesBeforeReturning() = runBlocking {
         val firstOwed = queueWakeBehindInterruptedRun()
         val secondOwed = firstOwed.copy(timestampMs = firstOwed.timestampMs + 1)
         val store = openStore()
         assertNotNull(store.receive(secondOwed, now + 2, mayStart = false))
 
-        val updatedAt = now
-        var taskState = "RUNNING"
+        var task = BackgroundChatRun(
+            token = "interrupted",
+            sessionId = 1L,
+            userMessageId = "original-message",
+            userTimestamp = now,
+            mode = "CHAT",
+            scopePath = "",
+            ownerUi = false,
+            startedAtMs = now,
+            updatedAtMs = now,
+            eventTriggered = true,
+        )
         var failures = 0
         val batches = mutableListOf<List<Long>>()
         val start: suspend (List<NotificationWakeEvent>) -> String = { batch ->
+            assertEquals(BackgroundChatRun.STATE_FAILED, task.state)
+            assertNull(store.read().activeRunToken)
             batches += batch.map { it.timestampMs }
             "follow-up"
         }
-        fun recoverIfLive(token: String, at: Long): Boolean {
-            assertEquals("interrupted", token)
-            if (taskState == "RUNNING" && AutopilotWakeRun.isInactive(updatedAt, at)) {
-                taskState = "FAILED"
+
+        val deadline = now + 90_000L
+        fun resolve(token: String, at: Long): Boolean {
+            assertEquals(task.token, token)
+            val resolved = AutopilotWakeRun.resolveActiveRun(task, at) { inactive ->
                 failures++
+                task = inactive.copy(state = BackgroundChatRun.STATE_FAILED)
+                task
             }
-            return taskState == "RUNNING"
+            return resolved?.isTerminal == false
         }
 
-        val deadline = updatedAt + 90_000L
-        assertNull(store.resumePending(deadline - 1, { recoverIfLive(it, deadline - 1) }, start))
-        assertEquals("RUNNING", taskState)
-        assertEquals("follow-up", openStore().resumePending(deadline, { recoverIfLive(it, deadline) }, start))
-        assertEquals("FAILED", taskState)
+        assertNull(store.resumePending(deadline - 1, { resolve(it, deadline - 1) }, start))
+        assertEquals(BackgroundChatRun.STATE_RUNNING, task.state)
+        assertEquals("follow-up", openStore().resumePending(deadline + 1, { resolve(it, deadline + 1) }, start))
+        assertEquals(BackgroundChatRun.STATE_FAILED, task.state)
         assertEquals(1, failures)
         assertNull(store.finishRun("interrupted", deadline + 1, start))
         assertEquals("follow-up", store.read().activeRunToken)
