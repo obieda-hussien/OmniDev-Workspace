@@ -64,6 +64,10 @@ internal object OmniMemoryEmbedder {
             val ch = when (raw) {
                 'أ', 'إ', 'آ', 'ٱ' -> 'ا'
                 'ى' -> 'ي'
+                // Arabic-Indic digits are typed on an Arabic keyboard while notes saved from
+                // other apps carry ASCII digits; both sides must fold to the same token.
+                in '\u0660'..'\u0669' -> '0' + (raw - '\u0660')
+                in '\u06F0'..'\u06F9' -> '0' + (raw - '\u06F0')
                 else -> raw.lowercaseChar()
             }
             if (ch.isLetterOrDigit() || ch == '_') output.append(ch) else output.append(' ')
