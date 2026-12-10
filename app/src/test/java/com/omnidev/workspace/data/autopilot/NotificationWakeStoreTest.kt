@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.autopilot
 
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -88,6 +89,48 @@ class NotificationWakeStoreTest {
 
         assertEquals(NotificationWakeStore.MAX_PENDING_WAKES, store.read().pending.size)
         assertEquals(2_000L + NotificationWakeStore.MAX_PENDING_WAKES + 10, store.read().pending.last().timestampMs)
+    }
+
+    @Test
+    fun inFlightBurstIsDurableAndDrainedByOneFollowUp() = runBlocking {
+        val store = openStore()
+        val batches = mutableListOf<List<Long>>()
+        val start: suspend (List<NotificationWakeEvent>) -> String = { batch ->
+            batches += batch.map { it.timestampMs }
+            "run-${batches.size}"
+        }
+        val control = AutopilotControlState(enabled = true, armedTaskPrompt = "Reply")
+        val firstPlan = AutopilotWakeRun.plan(control, event.packageName, null, now)
+        val first = requireNotNull(store.receive(event, now, firstPlan is WakeRunPlan.Start))
+        assertEquals("run-1", store.startPending(first, now, start))
+
+        val recent = control.copy(lastRunAtMs = now)
+        val second = event.copy(timestampMs = event.timestampMs + 1)
+        val cooldown = AutopilotWakeRun.plan(recent, event.packageName, null, now + 1)
+        assertEquals(WakeRunPlan.TooSoon, cooldown)
+        val queued = requireNotNull(store.receive(second, now + 1, cooldown is WakeRunPlan.Start))
+        assertNull(store.startPending(queued, now + 1, start))
+        val pending = openStore().read().pending.single { it.timestampMs == second.timestampMs }
+        assertEquals(true, pending.owedRun)
+        assertNull(pending.handledByRun)
+        assertNull(pending.handledAtMs)
+
+        val burst = (1..(NotificationWakeStore.MAX_PENDING_WAKES + 1)).map { second.timestampMs + it }
+        burst.forEach { store.receive(event.copy(timestampMs = it), now + 50, mayStart = false) }
+
+        assertEquals("run-2", store.finishRun("run-1", now + 51, start))
+        assertEquals(listOf(listOf(event.timestampMs), listOf(second.timestampMs) + burst), batches)
+        val handled = openStore().read().pending.filter { it.handledByRun == "run-2" }
+        assertEquals(batches[1], handled.map { it.timestampMs })
+        assertEquals(setOf(now + 51), handled.map { it.handledAtMs }.toSet())
+        assertEquals(false, handled.any { it.owedRun })
+
+        assertNull(store.finishRun("run-2", now + 52, start))
+        val idleAt = now + 53
+        val idlePlan = AutopilotWakeRun.plan(control.copy(lastRunAtMs = now + 51), event.packageName, null, idleAt)
+        val idle = requireNotNull(store.receive(event.copy(timestampMs = idleAt), idleAt, idlePlan is WakeRunPlan.Start))
+        assertNull(store.startPending(idle, now + 53, start))
+        assertEquals(2, batches.size)
     }
 
     private fun recordWake() {

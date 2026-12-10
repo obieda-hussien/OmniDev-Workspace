@@ -21,7 +21,6 @@ import com.omnidev.workspace.data.autopilot.AutopilotReplySender
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
-import com.omnidev.workspace.data.autopilot.shouldDisarmOnRunEnd
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -324,6 +323,13 @@ object BackgroundChatRuntime {
     ) {
         val context = appContext ?: return
         val terminal = BackgroundChatTaskStore.markTerminal(context, run.token, state, title, error, resultMessageId) ?: run
+        if (terminal.isTerminal && run.eventTriggered) {
+            NotificationAutopilot.onRunFinished(context, run.token, terminal.state) {
+                if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
+                    deliverReply(context, run, replyCandidate)
+                } else false
+            }
+        }
         BackgroundChatWatchdogWorker.cancel(context, run.token)
         val nm = NotificationManagerCompat.from(context)
         runCatching { nm.cancel(run.notificationId) }
@@ -348,37 +354,22 @@ object BackgroundChatRuntime {
         }
         BackgroundChatTaskStore.prune(context)
         BackgroundChatCoordinator.releaseViewModelIfIdle()
-        if (run.eventTriggered) {
-            scope?.launch { runCatching { AutopilotControl.recordRunState(context, run.token, state) } }
-        }
-        if (state == BackgroundChatRun.STATE_COMPLETED && run.eventTriggered && !replyCandidate.isNullOrBlank()) {
-            deliverReply(run, replyCandidate)
-        }
     }
 
-    private fun deliverReply(run: BackgroundChatRun, text: String) {
-        val context = appContext ?: return
-        val runtimeScope = scope ?: return
-        runtimeScope.launch {
-            try {
-                val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return@launch
-                val control = AutopilotControl.state(context).value
-                val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
-                val service = NotificationAutopilot.listenerService()
-                if (decision != null && service != null) {
-                    AutopilotReplySender.send(
-                        service,
-                        NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
-                        decision,
-                        text
-                    )
-                }
-                if (shouldDisarmOnRunEnd(control, BackgroundChatRun.STATE_COMPLETED)) {
-                    AutopilotControl.disarm(context, "the run finished")
-                }
-            } catch (_: Exception) {
-            }
+    private suspend fun deliverReply(context: Context, run: BackgroundChatRun, text: String): Boolean {
+        val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
+        val control = AutopilotControl.state(context).value
+        val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
+        val service = NotificationAutopilot.listenerService()
+        if (decision != null && service != null) {
+            AutopilotReplySender.send(
+                service,
+                NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
+                decision,
+                text
+            )
         }
+        return true
     }
 
     private fun openChatIntent(context: Context, run: BackgroundChatRun): PendingIntent {

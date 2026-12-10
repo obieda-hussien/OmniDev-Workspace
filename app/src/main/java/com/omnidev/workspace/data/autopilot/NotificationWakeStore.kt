@@ -11,11 +11,15 @@ internal data class NotificationWakeEvent(
     val packageName: String,
     val conversationDigest: String,
     val timestampMs: Long,
+    val owedRun: Boolean = false,
+    val handledByRun: String? = null,
+    val handledAtMs: Long? = null,
 )
 
 internal data class NotificationWakeState(
     val rule: NotificationWatchRule? = null,
     val pending: List<NotificationWakeEvent> = emptyList(),
+    val activeRunToken: String? = null,
 )
 
 internal fun conversationKey(pkg: String, shortcut: String): String =
@@ -48,9 +52,13 @@ internal class NotificationWakeStore(
                 event.getString("package"),
                 event.getString("digest"),
                 event.getLong("timestamp"),
+                owedRun = event.optBoolean("owedRun"),
+                handledByRun = if (event.has("handledByRun")) event.getString("handledByRun") else null,
+                handledAtMs = if (event.has("handledAt")) event.getLong("handledAt") else null,
             )
         }
-        return NotificationWakeState(rule, pending)
+        return NotificationWakeState(rule, pending,
+            if (json.has("activeRun")) json.getString("activeRun") else null)
     }
 
     fun save(state: NotificationWakeState) {
@@ -61,10 +69,16 @@ internal class NotificationWakeStore(
                 .put("startedAt", rule.startedAtMs).put("watermark", rule.lastMatchedAtMs)
                 .put("matches", rule.matchedCount)
         }
+        state.activeRunToken?.let { json.put("activeRun", it) }
         val events = JSONArray()
         state.pending.forEach { event ->
             events.put(JSONObject().put("package", event.packageName)
-                .put("digest", event.conversationDigest).put("timestamp", event.timestampMs))
+                .put("digest", event.conversationDigest).put("timestamp", event.timestampMs)
+                .apply {
+                    if (event.owedRun) put("owedRun", true)
+                    event.handledByRun?.let { put("handledByRun", it) }
+                    event.handledAtMs?.let { put("handledAt", it) }
+                })
         }
         json.put("pending", events)
         writeSnapshot(json.toString().toByteArray(Charsets.UTF_8))
@@ -79,9 +93,51 @@ internal class NotificationWakeStore(
         val next = NotificationWatchPolicy.match(
             rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs,
         ) ?: return null
-        // A watch on a busy conversation would otherwise grow this list forever: every match
-        // copies the whole backlog and rewrites it. Keep the newest wakes and drop the oldest.
-        val pending = (state.pending + event).takeLast(MAX_PENDING_WAKES)
-        return NotificationWakeState(next, pending).also { save(it) }
+        return state.copy(rule = next, pending = retainWakes(state.pending + event)).also(::save)
+    }
+
+    fun receive(event: NotificationWakeEvent, nowMs: Long, mayStart: Boolean): NotificationWakeState? {
+        val state = read()
+        return recordMatch(state, event.copy(owedRun = mayStart || state.activeRunToken != null), nowMs)
+    }
+
+    /** Callers serialize arrivals, dispatch and terminal callbacks across suspension points. */
+    suspend fun startPending(
+        state: NotificationWakeState,
+        nowMs: Long,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): String? {
+        if (state.activeRunToken != null) return null
+        val batch = state.pending.filter { it.owedRun }
+        if (batch.isEmpty()) return null
+        val token = start(batch) ?: return null
+        val recorded = state.pending.map {
+            if (it.owedRun) it.copy(owedRun = false, handledByRun = token, handledAtMs = nowMs) else it
+        }
+        save(state.copy(activeRunToken = token, pending = recorded))
+        return token
+    }
+
+    suspend fun finishRun(
+        token: String,
+        nowMs: Long,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): String? {
+        val state = read()
+        if (state.activeRunToken != token) return null
+        val idle = state.copy(activeRunToken = null)
+        save(idle)
+        return startPending(idle, nowMs, start)
+    }
+
+    private fun retainWakes(events: List<NotificationWakeEvent>): List<NotificationWakeEvent> {
+        val ordinaryCount = events.count { !it.owedRun && it.handledByRun == null }
+        var drop = (ordinaryCount - MAX_PENDING_WAKES).coerceAtLeast(0)
+        return events.filter {
+            if (drop > 0 && !it.owedRun && it.handledByRun == null) {
+                drop--
+                false
+            } else true
+        }
     }
 }

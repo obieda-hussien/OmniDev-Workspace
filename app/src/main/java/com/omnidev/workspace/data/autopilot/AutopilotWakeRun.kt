@@ -47,11 +47,13 @@ internal object AutopilotWakeRun {
         return ReplyGate.decide(control.instruction, packageName, conversationLabel = null)
     }
 
-    suspend fun onWake(context: Context, event: NotificationWakeEvent): String? {
-        val state = AutopilotControl.state(context).value
-        val plan = plan(state, event.packageName, conversationLabel = null, nowMs = System.currentTimeMillis())
-        if (plan !is WakeRunPlan.Start) return null
-        val token = HeadlessRunStarter.start(context, null, plan.taskPrompt, plan.eventLine) ?: return null
+    suspend fun startBatch(
+        context: Context,
+        taskPrompt: String,
+        events: List<NotificationWakeEvent>,
+    ): String? {
+        val event = events.first()
+        val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) ?: return null
         try {
             runEventStore(context).put(
                 token,
@@ -64,7 +66,9 @@ internal object AutopilotWakeRun {
         } catch (_: Exception) {
             // The run is already started; a missing reply mapping must not fail the wake.
         }
-        AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
+        runCatching {
+            AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
+        }
         return token
     }
 
