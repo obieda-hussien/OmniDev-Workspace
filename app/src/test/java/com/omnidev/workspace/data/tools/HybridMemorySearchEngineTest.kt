@@ -117,12 +117,6 @@ class HybridMemorySearchEngineTest {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
                 .map { match -> match.snippet.id }
         }
-        val withoutStems = queries.associateWith {
-            HybridMemorySearchEngine.rank(
-                it.text, corpus, topK = 5,
-                weights = HybridMemorySearchEngine.Weights.DEFAULT.copy(useArabicStems = false)
-            ).map { match -> match.snippet.id }
-        }
         val bm25 = queries.associateWith {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
                 .map { match -> match.snippet.id }
@@ -213,6 +207,12 @@ class HybridMemorySearchEngineTest {
         val legacy = queries.associateWith {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
                 .map { match -> match.snippet.id }
+        }
+        val withoutStems = queries.associateWith {
+            HybridMemorySearchEngine.rank(
+                it.text, corpus, topK = 5,
+                weights = HybridMemorySearchEngine.Weights.DEFAULT.copy(useArabicStems = false)
+            ).map { match -> match.snippet.id }
         }
         val bm25 = queries.associateWith {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
