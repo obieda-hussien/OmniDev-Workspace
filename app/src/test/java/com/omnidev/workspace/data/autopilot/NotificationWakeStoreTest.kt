@@ -207,11 +207,15 @@ class NotificationWakeStoreTest {
         val deadline = now + 90_000L
         fun resolve(token: String, at: Long): Long? {
             assertEquals(task.token, token)
-            val resolved = AutopilotWakeRun.resolveActiveRun(task, at) { inactive ->
-                failures++
-                task = inactive.copy(state = BackgroundChatRun.STATE_FAILED)
-                task
-            }
+            val resolved = AutopilotWakeRun.resolveActiveRun(
+                task, at, processStartedAtMs = 0L,
+                failInterrupted = { error("This run was started by the current process") },
+                failInactive = { inactive ->
+                    failures++
+                    task = inactive.copy(state = BackgroundChatRun.STATE_FAILED)
+                    task
+                },
+            )
             return if (resolved?.isTerminal == false) {
                 AutopilotWakeRun.recheckDelayMs(resolved.updatedAtMs, at)
             } else {
@@ -233,6 +237,40 @@ class NotificationWakeStoreTest {
         assertNull(store.finishRun("follow-up", deadline + 2, start))
         assertNull(store.resumePending(deadline + 3, { error("No active token expected") }, start).startedToken)
         assertEquals(listOf(listOf(firstOwed.timestampMs, secondOwed.timestampMs)), batches)
+    }
+
+    @Test
+    fun aRunThatPredatesThisProcessIsInterruptedInsteadOfResumed() {
+        val stale = BackgroundChatRun(
+            token = "interrupted",
+            sessionId = 1L,
+            userMessageId = "original-message",
+            userTimestamp = now,
+            mode = "CHAT",
+            scopePath = "",
+            ownerUi = false,
+            startedAtMs = now,
+            updatedAtMs = now,
+            eventTriggered = true,
+        )
+        var interrupted = 0
+        val resolved = AutopilotWakeRun.resolveActiveRun(
+            stale, now + 1_000L, processStartedAtMs = now + 500L,
+            failInterrupted = { dead ->
+                interrupted++
+                dead.copy(state = BackgroundChatRun.STATE_FAILED)
+            },
+            failInactive = { error("An interrupted run must not wait for the inactivity window") },
+        )
+
+        assertEquals(1, interrupted)
+        assertEquals(BackgroundChatRun.STATE_FAILED, resolved?.state)
+        val live = AutopilotWakeRun.resolveActiveRun(
+            stale.copy(updatedAtMs = now + 2_000L), now + 3_000L, processStartedAtMs = now + 500L,
+            failInterrupted = { error("A run this process started must stay live") },
+            failInactive = { error("Recent activity must stay live") },
+        )
+        assertEquals(BackgroundChatRun.STATE_RUNNING, live?.state)
     }
 
     @Test

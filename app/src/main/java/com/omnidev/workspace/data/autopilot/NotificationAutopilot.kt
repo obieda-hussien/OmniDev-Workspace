@@ -285,7 +285,10 @@ internal object NotificationAutopilot {
                 val run = AutopilotWakeRun.resolveActiveRun(
                     BackgroundChatTaskStore.get(context, token),
                     nowMs,
-                ) { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) }
+                    AutopilotWakeRun.processStartedAtMs(),
+                    failInterrupted = { dead -> BackgroundChatRuntime.failInterruptedWakeRun(context, dead) },
+                    failInactive = { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) },
+                )
                 if (run?.isTerminal == false) {
                     // Terminal callbacks drain owed wakes under the same wake lock.
                     BackgroundChatRuntime.ensureStarted(context)

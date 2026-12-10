@@ -1,6 +1,8 @@
 package com.omnidev.workspace.data.autopilot
 
 import android.content.Context
+import android.os.Process
+import android.os.SystemClock
 import android.util.AtomicFile
 import com.omnidev.workspace.data.background.BackgroundChatRun
 import java.io.File
@@ -33,12 +35,25 @@ internal object AutopilotWakeRun {
     internal fun recheckDelayMs(updatedAtMs: Long, nowMs: Long): Long =
         (INACTIVITY_LIMIT_MS - (nowMs - updatedAtMs)).coerceAtLeast(0L) + RECHECK_GRACE_MS
 
+    /** Wall-clock start of this process, so a run recorded before it cannot still be running here. */
+    internal fun processStartedAtMs(): Long =
+        System.currentTimeMillis() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
+
+    /**
+     * A wake run that predates this process died with the old one, even if it looks recent: a
+     * notification run is never resumed across a restart, its backlog drains into a fresh run.
+     * A run this process started is only interrupted once it stops recording activity.
+     */
     internal fun resolveActiveRun(
         run: BackgroundChatRun?,
         nowMs: Long,
+        processStartedAtMs: Long,
+        failInterrupted: (BackgroundChatRun) -> BackgroundChatRun?,
         failInactive: (BackgroundChatRun) -> BackgroundChatRun?,
     ): BackgroundChatRun? {
-        if (run == null || run.isTerminal || !isInactive(run.updatedAtMs, nowMs)) return run
+        if (run == null || run.isTerminal) return run
+        if (run.updatedAtMs < processStartedAtMs) return failInterrupted(run)
+        if (!isInactive(run.updatedAtMs, nowMs)) return run
         return failInactive(run)
     }
 

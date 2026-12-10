@@ -99,6 +99,14 @@ object BackgroundChatRuntime {
         )
     }
 
+    /** A run that died with the previous process is closed without the inactivity wait. */
+    internal fun failInterruptedWakeRun(context: Context, run: BackgroundChatRun): BackgroundChatRun? {
+        val reason = "Omni restarted while this notification run was in flight, so it was interrupted."
+        jobs[run.token]?.cancel()
+        return finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted", reason, reason,
+            context = context)
+    }
+
     internal fun failInactiveWakeRun(context: Context, run: BackgroundChatRun, nowMs: Long): BackgroundChatRun? {
         val reason = "Notification run had no activity for 90 seconds and was interrupted."
         return finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted", reason, reason,
@@ -153,9 +161,11 @@ object BackgroundChatRuntime {
 
         if (run.eventTriggered) {
             val nowMs = System.currentTimeMillis()
-            run = AutopilotWakeRun.resolveActiveRun(run, nowMs) {
-                failInactiveWakeRun(context, it, nowMs)
-            } ?: return
+            run = AutopilotWakeRun.resolveActiveRun(
+                run, nowMs, AutopilotWakeRun.processStartedAtMs(),
+                failInterrupted = { failInterruptedWakeRun(context, it) },
+                failInactive = { failInactiveWakeRun(context, it, nowMs) },
+            ) ?: return
             if (run.isTerminal) return
         }
 
