@@ -21,7 +21,6 @@ import com.omnidev.workspace.data.autopilot.AutopilotReplySender
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
-import com.omnidev.workspace.data.autopilot.shouldDisarmOnRunEnd
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +99,20 @@ object BackgroundChatRuntime {
         )
     }
 
+    /** A run that died with the previous process is closed without the inactivity wait. */
+    internal fun failInterruptedWakeRun(context: Context, run: BackgroundChatRun): BackgroundChatRun? {
+        val reason = "Omni restarted while this notification run was in flight, so it was interrupted."
+        jobs[run.token]?.cancel()
+        return finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted", reason, reason,
+            context = context)
+    }
+
+    internal fun failInactiveWakeRun(context: Context, run: BackgroundChatRun, nowMs: Long): BackgroundChatRun? {
+        val reason = "Notification run had no activity for 90 seconds and was interrupted."
+        return finish(run, BackgroundChatRun.STATE_FAILED, "Task interrupted", reason, reason,
+            context = context, expireAtMs = nowMs)
+    }
+
     private fun launch(initial: BackgroundChatRun) {
         if (initial.isTerminal || jobs.containsKey(initial.token)) return
         val runtimeScope = scope ?: return
@@ -144,6 +157,16 @@ object BackgroundChatRuntime {
                 it.copy(ownerUi = false, state = BackgroundChatRun.STATE_RECOVERING,
                     lastStatus = "Recovering after process restart…")
             } ?: return
+        }
+
+        if (run.eventTriggered) {
+            val nowMs = System.currentTimeMillis()
+            run = AutopilotWakeRun.resolveActiveRun(
+                run, nowMs, AutopilotWakeRun.processStartedAtMs(),
+                failInterrupted = { failInterruptedWakeRun(context, it) },
+                failInactive = { failInactiveWakeRun(context, it, nowMs) },
+            ) ?: return
+            if (run.isTerminal) return
         }
 
         recover(run)
@@ -211,6 +234,7 @@ object BackgroundChatRuntime {
 
         while (isScopeActive() && !run.isTerminal) {
             run = BackgroundChatTaskStore.mutate(context, run.token) {
+                if (it.isTerminal) return@mutate it
                 it.copy(
                     ownerUi = false,
                     state = BackgroundChatRun.STATE_RECOVERING,
@@ -220,13 +244,14 @@ object BackgroundChatRuntime {
                 )
             } ?: return
 
+            if (run.isTerminal) return
             postRunning(run, run.lastStatus, "Restoring the conversation checkpoint…")
             val outcome = try {
                 executor.execute(run) { progress ->
                     val latest = BackgroundChatTaskStore.mutate(context, run.token) {
-                        it.copy(lastStatus = progress.status.take(220), lastError = null)
+                        if (it.isTerminal) it else it.copy(lastStatus = progress.status.take(220), lastError = null)
                     } ?: run
-                    postRunning(latest, progress.status, progress.partialText)
+                    if (!latest.isTerminal) postRunning(latest, progress.status, progress.partialText)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -255,6 +280,7 @@ object BackgroundChatRuntime {
 
             val delayMs = min(120_000L, 5_000L * (1L shl (run.attempts - 1).coerceIn(0, 5)))
             run = BackgroundChatTaskStore.mutate(context, run.token) {
+                if (it.isTerminal) return@mutate it
                 it.copy(
                     state = BackgroundChatRun.STATE_WAITING_NETWORK,
                     lastStatus = if (networkAvailable(context))
@@ -263,17 +289,22 @@ object BackgroundChatRuntime {
                     lastError = outcome.error?.take(500)
                 )
             } ?: return
+            if (run.isTerminal) return
             postRunning(run, run.lastStatus, outcome.error.orEmpty())
 
             var remaining = delayMs
             while (remaining > 0 && isScopeActive()) {
                 delay(min(5_000L, remaining))
                 remaining -= 5_000L
-                if (!networkAvailable(context)) {
+                val online = networkAvailable(context)
+                if (!online || run.eventTriggered) {
+                    // A scheduled retry is still supervised even when the network is available.
                     val latest = BackgroundChatTaskStore.mutate(context, run.token) {
-                        it.copy(lastStatus = "Waiting for network…")
-                    } ?: run
-                    postRunning(latest, "Waiting for network…", "The task will continue automatically when connectivity returns.")
+                        if (it.isTerminal || online) it else it.copy(lastStatus = "Waiting for network…")
+                    } ?: return
+                    if (latest.isTerminal) return
+                    if (!online) postRunning(latest, "Waiting for network…",
+                        "The task will continue automatically when connectivity returns.")
                 }
             }
             run = BackgroundChatTaskStore.get(context, run.token) ?: return
@@ -320,11 +351,32 @@ object BackgroundChatRuntime {
         text: String,
         error: String?,
         resultMessageId: String? = null,
-        replyCandidate: String? = null
-    ) {
-        val context = appContext ?: return
-        val terminal = BackgroundChatTaskStore.markTerminal(context, run.token, state, title, error, resultMessageId) ?: run
-        BackgroundChatWatchdogWorker.cancel(context, run.token)
+        replyCandidate: String? = null,
+        context: Context? = appContext,
+        expireAtMs: Long? = null,
+    ): BackgroundChatRun? {
+        context ?: return null
+        var transitioned = false
+        val terminal = BackgroundChatTaskStore.mutate(context, run.token) { current ->
+            if (current.isTerminal ||
+                (expireAtMs != null && !AutopilotWakeRun.isInactive(current.updatedAtMs, expireAtMs))
+            ) return@mutate current
+            transitioned = true
+            current.copy(
+                state = state, ownerUi = false, lastStatus = title.take(220),
+                lastError = error?.take(500), resultMessageId = resultMessageId,
+            )
+        } ?: return null
+        if (!transitioned) return terminal
+        if (expireAtMs != null) jobs[run.token]?.cancel()
+        if (terminal.isTerminal && run.eventTriggered) {
+            NotificationAutopilot.onRunFinished(context, run.token, terminal.state) {
+                if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
+                    deliverReply(context, run, replyCandidate)
+                } else false
+            }
+        }
+        runCatching { BackgroundChatWatchdogWorker.cancel(context, run.token) }
         val nm = NotificationManagerCompat.from(context)
         runCatching { nm.cancel(run.notificationId) }
         if (canPostNotifications(context)) {
@@ -348,37 +400,23 @@ object BackgroundChatRuntime {
         }
         BackgroundChatTaskStore.prune(context)
         BackgroundChatCoordinator.releaseViewModelIfIdle()
-        if (run.eventTriggered) {
-            scope?.launch { runCatching { AutopilotControl.recordRunState(context, run.token, state) } }
-        }
-        if (state == BackgroundChatRun.STATE_COMPLETED && run.eventTriggered && !replyCandidate.isNullOrBlank()) {
-            deliverReply(run, replyCandidate)
-        }
+        return terminal
     }
 
-    private fun deliverReply(run: BackgroundChatRun, text: String) {
-        val context = appContext ?: return
-        val runtimeScope = scope ?: return
-        runtimeScope.launch {
-            try {
-                val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return@launch
-                val control = AutopilotControl.state(context).value
-                val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
-                val service = NotificationAutopilot.listenerService()
-                if (decision != null && service != null) {
-                    AutopilotReplySender.send(
-                        service,
-                        NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
-                        decision,
-                        text
-                    )
-                }
-                if (shouldDisarmOnRunEnd(control, BackgroundChatRun.STATE_COMPLETED)) {
-                    AutopilotControl.disarm(context, "the run finished")
-                }
-            } catch (_: Exception) {
-            }
+    private suspend fun deliverReply(context: Context, run: BackgroundChatRun, text: String): Boolean {
+        val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
+        val control = AutopilotControl.state(context).value
+        val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
+        val service = NotificationAutopilot.listenerService()
+        if (decision != null && service != null) {
+            AutopilotReplySender.send(
+                service,
+                NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
+                decision,
+                text
+            )
         }
+        return true
     }
 
     private fun openChatIntent(context: Context, run: BackgroundChatRun): PendingIntent {

@@ -15,6 +15,7 @@ import android.service.notification.StatusBarNotification
 import android.util.AtomicFile
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.omnidev.workspace.R
 import com.omnidev.workspace.data.tools.AgentNotificationService
@@ -22,6 +23,8 @@ import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
+import com.omnidev.workspace.data.background.BackgroundChatRuntime
+import com.omnidev.workspace.data.background.BackgroundChatTaskStore
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -32,11 +35,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class AutopilotCandidate(
     val packageName: String,
@@ -69,13 +75,18 @@ internal object NotificationAutopilot {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutable = MutableStateFlow(AutopilotStatus())
     private val change = AtomicLong()
+    private val drainRecheck = AtomicLong()
     private val discoveryChange = AtomicLong()
     private val listener = AtomicReference<Any?>()
     private val service = AtomicReference<NotificationListenerService?>()
     private val stopped = AtomicBoolean(false)
     @Volatile private var storageLoaded = false
     private var loadFailed = false
-    private var stored = NotificationWakeState()
+    private val wakeLock = Mutex()
+
+    private fun serializeWake(block: suspend () -> Unit) {
+        io.launch { wakeLock.withLock { block() } }
+    }
     val state: StateFlow<AutopilotStatus> = mutable.asStateFlow()
 
     @Suppress("DEPRECATION")
@@ -94,7 +105,12 @@ internal object NotificationAutopilot {
     fun load(context: Context) {
         if (!available(context)) return
         val app = context.applicationContext
-        io.launch { ensureLoaded(app) }
+        serializeWake {
+            if (!ensureLoaded(app) || stopped.get()) return@serializeWake
+            runCatching {
+                resumePending(app, wakeStore(app), System.currentTimeMillis())
+            }
+        }
     }
 
     fun setDiscovery(enabled: Boolean, scope: WhatsAppWatchCommand? = null) {
@@ -125,15 +141,14 @@ internal object NotificationAutopilot {
         val requested = change.incrementAndGet()
         val discoveryRequest = discoveryChange.get()
         val armedAt = System.currentTimeMillis()
-        io.launch {
+        serializeWake {
             if (change.get() != requested || listener.get() == null || !ensureLoaded(app) ||
                 discoveryChange.get() != discoveryRequest || !canStart(candidate, mutable.value) ||
-                !fresh(candidate.observedAtMs, System.currentTimeMillis())) return@launch
+                !fresh(candidate.observedAtMs, System.currentTimeMillis())) return@serializeWake
             val rule = NotificationWatchRule(candidate.packageName, candidate.conversationKey, armedAt)
             try {
                 val next = NotificationWakeState(rule)
                 wakeStore(app).save(next)
-                stored = next
                 if (change.get() == requested) stopped.set(false)
                 mutable.update { it.copy(rule = rule, discovering = false, discoveryScope = null, candidates = emptyList(), error = null) }
             } catch (_: Exception) {
@@ -151,13 +166,12 @@ internal object NotificationAutopilot {
         stopped.set(true)
         change.incrementAndGet()
         setDiscovery(false)
-        io.launch {
+        serializeWake {
             // Disarm in this process even if storage fails. A failed stop must not be reported as durable.
-            stored = NotificationWakeState()
             storageLoaded = true
             loadFailed = false
             try {
-                wakeStore(app).save(stored)
+                wakeStore(app).save(NotificationWakeState())
                 mutable.update { it.copy(rule = null, error = null) }
             } catch (_: Exception) {
                 mutable.update { it.copy(rule = null, error = "Stopped here, but stopping could not be saved. Try again before restarting Omni.") }
@@ -213,17 +227,22 @@ internal object NotificationAutopilot {
 
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) ?: return
         if (style.isGroupConversation) return
-        val incoming = style.messages.maxByOrNull { it.timestamp } ?: return
-        val sender = incoming.person ?: return
+        val latest = style.messages.maxByOrNull { it.timestamp } ?: return
         val user = style.user
-        // Some providers include the local sender explicitly (rather than a null Person).
-        if ((sender.key != null && sender.key == user.key) || (sender.uri != null && sender.uri == user.uri) ||
-            sender.name.isNullOrBlank() || sender.name.toString() == user.name?.toString()) return
-        if (!fresh(incoming.timestamp, now)) return
+        fun isIncoming(sender: Person?): Boolean =
+            sender != null && !sender.name.isNullOrBlank() && sender.name.toString() != user.name?.toString() &&
+                (sender.key == null || sender.key != user.key) && (sender.uri == null || sender.uri != user.uri)
 
+        val sender = latest.person ?: return
+        // Preserve the self-message guard when providers repost a conversation after a reply.
+        if (!isIncoming(sender) || !fresh(latest.timestamp, now)) return
         val pkg = sbn.packageName
         val key = conversationKey(pkg, shortcutId)
-        val event = NotificationWakeEvent(pkg, key, incoming.timestamp)
+        val events = style.messages.asSequence()
+            .filter { isIncoming(it.person) && fresh(it.timestamp, now) }
+            .sortedBy { it.timestamp }
+            .map { NotificationWakeEvent(pkg, key, it.timestamp) }
+            .toList()
         val app = context.applicationContext
         val request = change.get()
         val candidate = if (snapshot.discovering) {
@@ -231,28 +250,101 @@ internal object NotificationAutopilot {
             if (label.isBlank() || snapshot.discoveryScope?.acceptsCandidate(pkg, label) == false) null
             else AutopilotCandidate(pkg, key, label, now, directReplyOffered = whatsappReplyPreview(sbn))
         } else null
-        io.launch {
-            if (listener.get() !== token || change.get() != request || !available(app) || !ensureLoaded(app)) return@launch
+        serializeWake {
+            if (listener.get() !== token || change.get() != request || !available(app) || !ensureLoaded(app)) return@serializeWake
             if (candidate != null) mutable.update { status ->
                 if (!status.discovering || discoveryChange.get() != discovery) status else status.copy(candidates =
                     (listOf(candidate) + status.candidates.filterNot { it.conversationKey == key }).take(CANDIDATE_LIMIT))
             }
-            if (stopped.get() || change.get() != request || listener.get() !== token) return@launch
+            if (stopped.get() || change.get() != request || listener.get() !== token) return@serializeWake
+            val store = wakeStore(app)
+            val control = AutopilotControl.state(app).value
+            val nowMs = System.currentTimeMillis()
+            val plan = AutopilotWakeRun.plan(control, pkg, null, nowMs)
+            var matched: NotificationWakeState? = null
             try {
-                val next = wakeStore(app).recordMatch(stored, event, System.currentTimeMillis()) ?: return@launch
-                stored = next
-                mutable.update { it.copy(rule = next.rule, error = null) }
+                for (event in events) {
+                    val next = store.receive(event, now, mayStart = plan is WakeRunPlan.Start)
+                    if (next != null) matched = next
+                }
             } catch (_: Exception) {
                 mutable.update { it.copy(error = "An event was not recorded. No reminder was sent.") }
-                return@launch
+                return@serializeWake
             }
-            try {
-                AutopilotWakeRun.onWake(app, event)
-            } catch (_: Exception) {
-                // The wake was already recorded, so the owner reminder can still proceed.
-            }
+            val next = matched ?: return@serializeWake
+            mutable.update { it.copy(rule = next.rule, error = null) }
+            runCatching { resumePending(app, store, nowMs) }
             if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }
+    }
+
+    private suspend fun resumePending(context: Context, store: NotificationWakeStore, nowMs: Long) {
+        val resume = store.resumePending(
+            nowMs = nowMs,
+            recoverIfLive = { token ->
+                val run = AutopilotWakeRun.resolveActiveRun(
+                    BackgroundChatTaskStore.get(context, token),
+                    nowMs,
+                    AutopilotWakeRun.processStartedAtMs(),
+                    failInterrupted = { dead -> BackgroundChatRuntime.failInterruptedWakeRun(context, dead) },
+                    failInactive = { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) },
+                )
+                if (run?.isTerminal == false) {
+                    // Terminal callbacks drain owed wakes under the same wake lock.
+                    BackgroundChatRuntime.ensureStarted(context)
+                    AutopilotWakeRun.recheckDelayMs(run.updatedAtMs, nowMs)
+                } else {
+                    if (run != null) runCatching { AutopilotControl.recordRunState(context, token, run.state) }
+                    null
+                }
+            },
+            start = { startBatch(context, it) },
+        )
+        resume.recheckInMs?.let { scheduleDrainRecheck(context, it) }
+    }
+
+    /**
+     * Re-examines a run that is only presumed live once its inactivity window closes. A process
+     * that dies mid-run never delivers a terminal callback, and a wake that arrives while the run
+     * still looks recent would otherwise leave its backlog owed forever.
+     */
+    private fun scheduleDrainRecheck(context: Context, delayMs: Long) {
+        val app = context.applicationContext
+        val generation = drainRecheck.incrementAndGet()
+        io.launch {
+            delay(delayMs)
+            if (drainRecheck.get() != generation) return@launch
+            wakeLock.withLock {
+                if (available(app) && !stopped.get() && ensureLoaded(app)) {
+                    runCatching { resumePending(app, wakeStore(app), System.currentTimeMillis()) }
+                }
+            }
+        }
+    }
+
+    fun onRunFinished(context: Context, token: String, state: String, reply: suspend () -> Boolean) {
+        serializeWake {
+            runCatching { AutopilotControl.recordRunState(context, token, state) }
+            val hadReplyMapping = runCatching { reply() }.getOrDefault(false)
+            if (!available(context) || !ensureLoaded(context)) return@serializeWake
+            val control = AutopilotControl.state(context).value
+            val store = wakeStore(context)
+            val next = runCatching {
+                store.finishRun(token, System.currentTimeMillis()) { startBatch(context, it) }
+            }
+            if (next.isSuccess && next.getOrNull() == null && hadReplyMapping && control.lastRunToken == token &&
+                store.read().pending.none { it.owedRun } && shouldDisarmOnRunEnd(control, state)
+            ) {
+                AutopilotControl.disarm(context, "the run finished")
+            }
+        }
+    }
+
+    private suspend fun startBatch(context: Context, batch: List<NotificationWakeEvent>): String? {
+        val control = AutopilotControl.state(context).value
+        val task = control.armedTaskPrompt
+        if (stopped.get() || !control.enabled || task.isNullOrBlank()) return null
+        return AutopilotWakeRun.startBatch(context, task, batch)
     }
 
     /** Only observes action metadata; never retains or invokes the PendingIntent. */
@@ -291,11 +383,10 @@ internal object NotificationAutopilot {
     private fun ensureLoaded(context: Context): Boolean {
         if (storageLoaded) return !loadFailed
         try {
-            stored = wakeStore(context).read()
+            val stored = wakeStore(context).read()
             mutable.update { it.copy(rule = stored.rule, error = null) }
         } catch (_: Exception) {
             loadFailed = true
-            stored = NotificationWakeState()
             mutable.update { it.copy(rule = null, error = "Could not read the saved watch. Nothing will run until it is stopped or reset.") }
         }
         storageLoaded = true

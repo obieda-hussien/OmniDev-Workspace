@@ -1,6 +1,8 @@
 package com.omnidev.workspace.data.autopilot
 
 import android.content.Context
+import android.os.Process
+import android.os.SystemClock
 import android.util.AtomicFile
 import com.omnidev.workspace.data.background.BackgroundChatRun
 import java.io.File
@@ -20,7 +22,40 @@ internal sealed interface WakeRunPlan {
 
 internal object AutopilotWakeRun {
     private const val COALESCE_MS = 120_000L
+    // Progress and recovery attempts refresh updatedAtMs in the background task store.
+    internal const val INACTIVITY_LIMIT_MS = 90_000L
+    // A recheck lands just after the window closes, so the answer is already decided when it runs.
+    internal const val RECHECK_GRACE_MS = 5_000L
     private const val RUN_EVENT_FILE_NAME = "omni-autopilot-run-events-v1.json"
+
+    internal fun isInactive(updatedAtMs: Long, nowMs: Long): Boolean =
+        nowMs - updatedAtMs >= INACTIVITY_LIMIT_MS
+
+    /** How long a presumed-live run may stay quiet before the queue looks at it again. */
+    internal fun recheckDelayMs(updatedAtMs: Long, nowMs: Long): Long =
+        (INACTIVITY_LIMIT_MS - (nowMs - updatedAtMs)).coerceAtLeast(0L) + RECHECK_GRACE_MS
+
+    /** Wall-clock start of this process, so a run recorded before it cannot still be running here. */
+    internal fun processStartedAtMs(): Long =
+        System.currentTimeMillis() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
+
+    /**
+     * A wake run that predates this process died with the old one, even if it looks recent: a
+     * notification run is never resumed across a restart, its backlog drains into a fresh run.
+     * A run this process started is only interrupted once it stops recording activity.
+     */
+    internal fun resolveActiveRun(
+        run: BackgroundChatRun?,
+        nowMs: Long,
+        processStartedAtMs: Long,
+        failInterrupted: (BackgroundChatRun) -> BackgroundChatRun?,
+        failInactive: (BackgroundChatRun) -> BackgroundChatRun?,
+    ): BackgroundChatRun? {
+        if (run == null || run.isTerminal) return run
+        if (run.updatedAtMs < processStartedAtMs) return failInterrupted(run)
+        if (!isInactive(run.updatedAtMs, nowMs)) return run
+        return failInactive(run)
+    }
 
     fun plan(
         state: AutopilotControlState,
@@ -47,11 +82,13 @@ internal object AutopilotWakeRun {
         return ReplyGate.decide(control.instruction, packageName, conversationLabel = null)
     }
 
-    suspend fun onWake(context: Context, event: NotificationWakeEvent): String? {
-        val state = AutopilotControl.state(context).value
-        val plan = plan(state, event.packageName, conversationLabel = null, nowMs = System.currentTimeMillis())
-        if (plan !is WakeRunPlan.Start) return null
-        val token = HeadlessRunStarter.start(context, null, plan.taskPrompt, plan.eventLine) ?: return null
+    suspend fun startBatch(
+        context: Context,
+        taskPrompt: String,
+        events: List<NotificationWakeEvent>,
+    ): String? {
+        val event = events.first()
+        val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) ?: return null
         try {
             runEventStore(context).put(
                 token,
@@ -64,7 +101,9 @@ internal object AutopilotWakeRun {
         } catch (_: Exception) {
             // The run is already started; a missing reply mapping must not fail the wake.
         }
-        AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
+        runCatching {
+            AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
+        }
         return token
     }
 

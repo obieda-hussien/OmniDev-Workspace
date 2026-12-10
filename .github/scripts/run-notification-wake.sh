@@ -342,6 +342,8 @@ if [[ -z "$run_token" ]]; then
   adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true
   echo '--- wake record after the second post'
   adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
+  echo '--- run store after the second post'
+  adbq shell run-as "$app" cat shared_prefs/background_chat_runs_v1.xml 2>/dev/null | tr -d '\r' || true
   echo '::error::The second wake did not start a run'
   exit 1
 fi

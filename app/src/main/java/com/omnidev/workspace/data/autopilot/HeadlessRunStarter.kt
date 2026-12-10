@@ -35,9 +35,29 @@ object HeadlessRunStarter {
         taskPrompt: String,
         eventLine: String,
         applicationContext: () -> Context
+    ): String? = startPrompt(sessionId, taskPrompt, buildPrompt(taskPrompt, eventLine), applicationContext)
+
+    internal suspend fun startWakeBatch(
+        context: Context,
+        taskPrompt: String,
+        events: List<NotificationWakeEvent>,
     ): String? {
-        val prompt = buildPrompt(taskPrompt, eventLine)
-        if (prompt.isEmpty()) return null
+        val first = events.first()
+        val eventLine = "New notification from ${first.packageName}"
+        val prompt = buildPrompt(taskPrompt, eventLine) +
+            events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
+                it.timestampMs.toString()
+            }
+        return startPrompt(null, taskPrompt, prompt) { context.applicationContext }
+    }
+
+    private suspend fun startPrompt(
+        sessionId: Long?,
+        taskPrompt: String,
+        prompt: String,
+        applicationContext: () -> Context,
+    ): String? {
+        if (taskPrompt.isBlank()) return null
 
         return withContext(Dispatchers.IO) {
             val app = applicationContext()

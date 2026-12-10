@@ -11,16 +11,23 @@ internal data class NotificationWakeEvent(
     val packageName: String,
     val conversationDigest: String,
     val timestampMs: Long,
+    val owedRun: Boolean = false,
+    val handledByRun: String? = null,
+    val handledAtMs: Long? = null,
 )
 
 internal data class NotificationWakeState(
     val rule: NotificationWatchRule? = null,
     val pending: List<NotificationWakeEvent> = emptyList(),
+    val activeRunToken: String? = null,
 )
 
 internal fun conversationKey(pkg: String, shortcut: String): String =
     MessageDigest.getInstance("SHA-256").digest("$pkg\u0000$shortcut".toByteArray(StandardCharsets.UTF_8))
         .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
+/** A resumed queue either started a follow-up run or holds a live run that must be re-examined. */
+internal data class WakeResume(val startedToken: String?, val recheckInMs: Long?)
 
 /** The watermark and pending wakes share one atomic write. Callers serialize access. */
 internal class NotificationWakeStore(
@@ -29,6 +36,10 @@ internal class NotificationWakeStore(
 ) {
     companion object {
         const val MAX_PENDING_WAKES = 32
+        // Handled events are the record that a message was answered. Keeping every one would grow
+        // the file without bound on a long-lived watch, so only recent runs are kept, and the
+        // newest run's record always stays whole.
+        const val MAX_HANDLED_WAKES = 64
     }
 
     fun read(): NotificationWakeState {
@@ -48,9 +59,13 @@ internal class NotificationWakeStore(
                 event.getString("package"),
                 event.getString("digest"),
                 event.getLong("timestamp"),
+                owedRun = event.optBoolean("owedRun"),
+                handledByRun = if (event.has("handledByRun")) event.getString("handledByRun") else null,
+                handledAtMs = if (event.has("handledAt")) event.getLong("handledAt") else null,
             )
         }
-        return NotificationWakeState(rule, pending)
+        return NotificationWakeState(rule, pending,
+            if (json.has("activeRun")) json.getString("activeRun") else null)
     }
 
     fun save(state: NotificationWakeState) {
@@ -61,10 +76,16 @@ internal class NotificationWakeStore(
                 .put("startedAt", rule.startedAtMs).put("watermark", rule.lastMatchedAtMs)
                 .put("matches", rule.matchedCount)
         }
+        state.activeRunToken?.let { json.put("activeRun", it) }
         val events = JSONArray()
         state.pending.forEach { event ->
             events.put(JSONObject().put("package", event.packageName)
-                .put("digest", event.conversationDigest).put("timestamp", event.timestampMs))
+                .put("digest", event.conversationDigest).put("timestamp", event.timestampMs)
+                .apply {
+                    if (event.owedRun) put("owedRun", true)
+                    event.handledByRun?.let { put("handledByRun", it) }
+                    event.handledAtMs?.let { put("handledAt", it) }
+                })
         }
         json.put("pending", events)
         writeSnapshot(json.toString().toByteArray(Charsets.UTF_8))
@@ -79,9 +100,75 @@ internal class NotificationWakeStore(
         val next = NotificationWatchPolicy.match(
             rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs,
         ) ?: return null
-        // A watch on a busy conversation would otherwise grow this list forever: every match
-        // copies the whole backlog and rewrites it. Keep the newest wakes and drop the oldest.
-        val pending = (state.pending + event).takeLast(MAX_PENDING_WAKES)
-        return NotificationWakeState(next, pending).also { save(it) }
+        return state.copy(rule = next, pending = retainWakes(state.pending + event)).also(::save)
+    }
+
+    fun receive(event: NotificationWakeEvent, nowMs: Long, mayStart: Boolean): NotificationWakeState? {
+        val state = read()
+        return recordMatch(state, event.copy(owedRun = mayStart || state.activeRunToken != null), nowMs)
+    }
+
+    /** Callers serialize arrivals, dispatch and terminal callbacks across suspension points. */
+    suspend fun startPending(
+        state: NotificationWakeState,
+        nowMs: Long,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): String? {
+        if (state.activeRunToken != null) return null
+        val batch = state.pending.filter { it.owedRun }
+        if (batch.isEmpty()) return null
+        val token = start(batch) ?: return null
+        val recorded = state.pending.map {
+            if (it.owedRun) it.copy(owedRun = false, handledByRun = token, handledAtMs = nowMs) else it
+        }
+        save(state.copy(activeRunToken = token, pending = retainWakes(recorded)))
+        return token
+    }
+
+    /**
+     * A live run is left alone but reports when it must be examined again: a run that dies with
+     * no terminal callback would otherwise hold the queue forever when no further wake arrives.
+     */
+    suspend fun resumePending(
+        nowMs: Long,
+        recoverIfLive: suspend (String) -> Long?,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): WakeResume {
+        val state = read()
+        val token = state.activeRunToken ?: return WakeResume(startPending(state, nowMs, start), null)
+        val recheckInMs = recoverIfLive(token)
+        if (recheckInMs != null) return WakeResume(null, recheckInMs)
+        return WakeResume(finishRun(token, nowMs, start), null)
+    }
+
+    suspend fun finishRun(
+        token: String,
+        nowMs: Long,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): String? {
+        val state = read()
+        if (state.activeRunToken != token) return null
+        return clearAndDrain(state, nowMs, start)
+    }
+
+    private suspend fun clearAndDrain(
+        state: NotificationWakeState,
+        nowMs: Long,
+        start: suspend (List<NotificationWakeEvent>) -> String?,
+    ): String? {
+        val idle = state.copy(activeRunToken = null, pending = retainWakes(state.pending))
+        save(idle)
+        return startPending(idle, nowMs, start)
+    }
+
+    /** Owed events are never dropped; the waiting backlog and the older handled history are bounded. */
+    private fun retainWakes(events: List<NotificationWakeEvent>): List<NotificationWakeEvent> {
+        val owed = events.filter { it.owedRun }
+        val waiting = events.filter { !it.owedRun && it.handledByRun == null }.takeLast(MAX_PENDING_WAKES)
+        val handled = events.filter { !it.owedRun && it.handledByRun != null }
+        val newestRun = handled.lastOrNull()?.handledByRun
+        val currentRun = handled.filter { it.handledByRun == newestRun }
+        val olderRuns = handled.filter { it.handledByRun != newestRun }.takeLast(MAX_HANDLED_WAKES)
+        return (owed + waiting + olderRuns + currentRun).sortedBy { it.timestampMs }
     }
 }
