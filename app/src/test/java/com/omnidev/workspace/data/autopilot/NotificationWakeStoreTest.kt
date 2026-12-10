@@ -146,8 +146,8 @@ class NotificationWakeStoreTest {
 
         assertEquals("follow-up", restarted.resumePending(now + 2, { token ->
             assertEquals("interrupted", token)
-            false
-        }, start))
+            null
+        }, start).startedToken)
         assertNull(restarted.finishRun("interrupted", now + 3, start))
         assertEquals("follow-up", restarted.read().activeRunToken)
         assertEquals("follow-up", restarted.read().pending.single { it.timestampMs == owed.timestampMs }.handledByRun)
@@ -166,7 +166,7 @@ class NotificationWakeStoreTest {
             "follow-up"
         }
 
-        assertNull(restarted.resumePending(now + 2, { true }, start))
+        assertNull(restarted.resumePending(now + 2, { 1_000L }, start).startedToken)
         assertEquals("interrupted", restarted.read().activeRunToken)
         assertEquals(emptyList<List<Long>>(), batches)
 
@@ -205,19 +205,24 @@ class NotificationWakeStoreTest {
         }
 
         val deadline = now + 90_000L
-        fun resolve(token: String, at: Long): Boolean {
+        fun resolve(token: String, at: Long): Long? {
             assertEquals(task.token, token)
             val resolved = AutopilotWakeRun.resolveActiveRun(task, at) { inactive ->
                 failures++
                 task = inactive.copy(state = BackgroundChatRun.STATE_FAILED)
                 task
             }
-            return resolved?.isTerminal == false
+            return if (resolved?.isTerminal == false) {
+                AutopilotWakeRun.recheckDelayMs(resolved.updatedAtMs, at)
+            } else {
+                null
+            }
         }
 
-        assertNull(store.resumePending(deadline - 1, { resolve(it, deadline - 1) }, start))
+        assertNull(store.resumePending(deadline - 1, { resolve(it, deadline - 1) }, start).startedToken)
         assertEquals(BackgroundChatRun.STATE_RUNNING, task.state)
-        assertEquals("follow-up", openStore().resumePending(deadline + 1, { resolve(it, deadline + 1) }, start))
+        assertEquals("follow-up",
+            openStore().resumePending(deadline + 1, { resolve(it, deadline + 1) }, start).startedToken)
         assertEquals(BackgroundChatRun.STATE_FAILED, task.state)
         assertEquals(1, failures)
         assertNull(store.finishRun("interrupted", deadline + 1, start))
@@ -226,8 +231,33 @@ class NotificationWakeStoreTest {
             store.read().pending.filter { it.handledByRun == "follow-up" }.map { it.timestampMs })
         assertEquals(emptyList<NotificationWakeEvent>(), store.read().pending.filter { it.owedRun })
         assertNull(store.finishRun("follow-up", deadline + 2, start))
-        assertNull(store.resumePending(deadline + 3, { error("No active token expected") }, start))
+        assertNull(store.resumePending(deadline + 3, { error("No active token expected") }, start).startedToken)
         assertEquals(listOf(listOf(firstOwed.timestampMs, secondOwed.timestampMs)), batches)
+    }
+
+    @Test
+    fun aLiveRunReportsWhenToRecheckInsteadOfStartingASecondRun() = runBlocking {
+        val owed = queueWakeBehindInterruptedRun()
+        val store = openStore()
+        val start: suspend (List<NotificationWakeEvent>) -> String = { error("A live run must not start a second one") }
+
+        val resume = store.resumePending(now + 2, { 60_000L }, start)
+
+        assertNull(resume.startedToken)
+        assertEquals(60_000L, resume.recheckInMs)
+        assertEquals("interrupted", store.read().activeRunToken)
+        assertEquals(true, store.read().pending.single { it.timestampMs == owed.timestampMs }.owedRun)
+    }
+
+    @Test
+    fun recheckDelayWaitsOutTheInactivityWindowThenLooksAgainSoon() {
+        val activity = 5_000L
+        assertEquals(AutopilotWakeRun.INACTIVITY_LIMIT_MS + AutopilotWakeRun.RECHECK_GRACE_MS,
+            AutopilotWakeRun.recheckDelayMs(activity, activity))
+        assertEquals(30_000L + AutopilotWakeRun.RECHECK_GRACE_MS,
+            AutopilotWakeRun.recheckDelayMs(activity, activity + 60_000L))
+        assertEquals(AutopilotWakeRun.RECHECK_GRACE_MS,
+            AutopilotWakeRun.recheckDelayMs(activity, activity + 500_000L))
     }
 
     private suspend fun queueWakeBehindInterruptedRun(): NotificationWakeEvent {

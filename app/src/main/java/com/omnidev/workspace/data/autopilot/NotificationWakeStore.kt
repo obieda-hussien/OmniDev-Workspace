@@ -26,6 +26,9 @@ internal fun conversationKey(pkg: String, shortcut: String): String =
     MessageDigest.getInstance("SHA-256").digest("$pkg\u0000$shortcut".toByteArray(StandardCharsets.UTF_8))
         .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
+/** A resumed queue either started a follow-up run or holds a live run that must be re-examined. */
+internal data class WakeResume(val startedToken: String?, val recheckInMs: Long?)
+
 /** The watermark and pending wakes share one atomic write. Callers serialize access. */
 internal class NotificationWakeStore(
     private val readSnapshot: () -> ByteArray?,
@@ -118,15 +121,20 @@ internal class NotificationWakeStore(
         return token
     }
 
+    /**
+     * A live run is left alone but reports when it must be examined again: a run that dies with
+     * no terminal callback would otherwise hold the queue forever when no further wake arrives.
+     */
     suspend fun resumePending(
         nowMs: Long,
-        recoverIfLive: suspend (String) -> Boolean,
+        recoverIfLive: suspend (String) -> Long?,
         start: suspend (List<NotificationWakeEvent>) -> String?,
-    ): String? {
+    ): WakeResume {
         val state = read()
-        val token = state.activeRunToken ?: return startPending(state, nowMs, start)
-        if (recoverIfLive(token)) return null
-        return finishRun(token, nowMs, start)
+        val token = state.activeRunToken ?: return WakeResume(startPending(state, nowMs, start), null)
+        val recheckInMs = recoverIfLive(token)
+        if (recheckInMs != null) return WakeResume(null, recheckInMs)
+        return WakeResume(finishRun(token, nowMs, start), null)
     }
 
     suspend fun finishRun(

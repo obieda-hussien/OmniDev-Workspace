@@ -21,11 +21,17 @@ internal sealed interface WakeRunPlan {
 internal object AutopilotWakeRun {
     private const val COALESCE_MS = 120_000L
     // Progress and recovery attempts refresh updatedAtMs in the background task store.
-    private const val INACTIVITY_LIMIT_MS = 90_000L
+    internal const val INACTIVITY_LIMIT_MS = 90_000L
+    // A recheck lands just after the window closes, so the answer is already decided when it runs.
+    internal const val RECHECK_GRACE_MS = 5_000L
     private const val RUN_EVENT_FILE_NAME = "omni-autopilot-run-events-v1.json"
 
     internal fun isInactive(updatedAtMs: Long, nowMs: Long): Boolean =
         nowMs - updatedAtMs >= INACTIVITY_LIMIT_MS
+
+    /** How long a presumed-live run may stay quiet before the queue looks at it again. */
+    internal fun recheckDelayMs(updatedAtMs: Long, nowMs: Long): Long =
+        (INACTIVITY_LIMIT_MS - (nowMs - updatedAtMs)).coerceAtLeast(0L) + RECHECK_GRACE_MS
 
     internal fun resolveActiveRun(
         run: BackgroundChatRun?,

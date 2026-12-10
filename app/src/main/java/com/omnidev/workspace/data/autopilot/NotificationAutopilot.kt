@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,6 +75,7 @@ internal object NotificationAutopilot {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutable = MutableStateFlow(AutopilotStatus())
     private val change = AtomicLong()
+    private val drainRecheck = AtomicLong()
     private val discoveryChange = AtomicLong()
     private val listener = AtomicReference<Any?>()
     private val service = AtomicReference<NotificationListenerService?>()
@@ -277,7 +279,7 @@ internal object NotificationAutopilot {
     }
 
     private suspend fun resumePending(context: Context, store: NotificationWakeStore, nowMs: Long) {
-        store.resumePending(
+        val resume = store.resumePending(
             nowMs = nowMs,
             recoverIfLive = { token ->
                 val run = AutopilotWakeRun.resolveActiveRun(
@@ -287,14 +289,34 @@ internal object NotificationAutopilot {
                 if (run?.isTerminal == false) {
                     // Terminal callbacks drain owed wakes under the same wake lock.
                     BackgroundChatRuntime.ensureStarted(context)
-                    true
+                    AutopilotWakeRun.recheckDelayMs(run.updatedAtMs, nowMs)
                 } else {
                     if (run != null) runCatching { AutopilotControl.recordRunState(context, token, run.state) }
-                    false
+                    null
                 }
             },
             start = { startBatch(context, it) },
         )
+        resume.recheckInMs?.let { scheduleDrainRecheck(context, it) }
+    }
+
+    /**
+     * Re-examines a run that is only presumed live once its inactivity window closes. A process
+     * that dies mid-run never delivers a terminal callback, and a wake that arrives while the run
+     * still looks recent would otherwise leave its backlog owed forever.
+     */
+    private fun scheduleDrainRecheck(context: Context, delayMs: Long) {
+        val app = context.applicationContext
+        val generation = drainRecheck.incrementAndGet()
+        io.launch {
+            delay(delayMs)
+            if (drainRecheck.get() != generation) return@launch
+            wakeLock.withLock {
+                if (available(app) && !stopped.get() && ensureLoaded(app)) {
+                    runCatching { resumePending(app, wakeStore(app), System.currentTimeMillis()) }
+                }
+            }
+        }
     }
 
     fun onRunFinished(context: Context, token: String, state: String, reply: suspend () -> Boolean) {
