@@ -78,4 +78,32 @@ class AutopilotControlTest {
         assertFalse(shouldDisarmOnRunEnd(agent, "RUNNING"))
         assertFalse(shouldDisarmOnRunEnd(AutopilotControlState(), "COMPLETED"))
     }
+
+    @Test
+    fun recordRunStateUpdatesOnlyTheMatchingTokenAndKeepsTheRunTime() {
+        val store = openStore()
+        store.recordRun("run-1", "RUNNING", 111L)
+        store.recordRunState("run-1", "COMPLETED")
+
+        assertEquals("COMPLETED", store.state.value.lastRunState)
+        assertEquals(111L, store.state.value.lastRunAtMs)
+
+        // A late write from an older run must not overwrite the run the record now holds.
+        store.recordRunState("run-2", "FAILED")
+        assertEquals("run-1", store.state.value.lastRunToken)
+        assertEquals("COMPLETED", store.state.value.lastRunState)
+        assertEquals(111L, store.state.value.lastRunAtMs)
+    }
+
+    @Test
+    fun terminalStateSurvivesReopeningTheStore() {
+        val store = openStore()
+        store.recordRun("run-1", "RUNNING", 111L)
+        store.recordRunState("run-1", "FAILED")
+
+        val reopened = openStore().state.value
+        assertEquals("run-1", reopened.lastRunToken)
+        assertEquals("FAILED", reopened.lastRunState)
+        assertEquals(111L, reopened.lastRunAtMs)
+    }
 }

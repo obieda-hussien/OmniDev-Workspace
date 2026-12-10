@@ -66,6 +66,9 @@ internal object AutopilotControl {
             store(context).recordRun(token, state, atMs)
         }
 
+    suspend fun recordRunState(context: Context, token: String, state: String) =
+        withContext(Dispatchers.IO) { store(context).recordRunState(token, state) }
+
     @Synchronized
     private fun store(context: Context): AutopilotControlStore {
         check(!context.isDeviceProtectedStorage) { "Autopilot needs credential-protected storage" }
@@ -158,6 +161,10 @@ internal class AutopilotControlStore(
 
     fun recordRun(token: String, state: String, atMs: Long) = update {
         it.copy(lastRunToken = token, lastRunState = state, lastRunAtMs = atMs)
+    }
+
+    fun recordRunState(token: String, state: String) = update {
+        if (it.lastRunToken == token) it.copy(lastRunState = state) else it
     }
 
     @Synchronized
