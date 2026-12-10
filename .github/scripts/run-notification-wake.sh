@@ -279,6 +279,8 @@ timeout 60 adb logcat -d -s StandInReply | tail -5 || true
 echo '--- experiment 3: kill the app while a run is in flight, then restart'
 before_token=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
 echo "  before_token=${before_token:-absent}"
+echo '  waiting out the 120s wake coalescing window so the next wake can start its own run'
+sleep 125
 adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text mid-run-kill > /dev/null || echo '  the post command returned non-zero, continuing'
 
 run_token=
@@ -292,6 +294,10 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 if [[ -z "$run_token" ]]; then
+  echo '--- control record after the second post'
+  adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true
+  echo '--- wake record after the second post'
+  adbq shell run-as "$app" cat "$record" 2>/dev/null | tr -d '\r' || true
   echo '::error::The second wake did not start a run'
   exit 1
 fi
