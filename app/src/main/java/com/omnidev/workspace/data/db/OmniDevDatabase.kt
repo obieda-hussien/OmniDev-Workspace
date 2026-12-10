@@ -726,10 +726,25 @@ abstract class OmniDevDatabase : RoomDatabase() {
         /** v23: temporal memory history; existing rows become valid from creation time. */
         val MIGRATION_22_23 = object : Migration(22, 23) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validFrom INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validTo INTEGER")
-                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN recordedAt INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN invalidatedAt INTEGER")
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(knowledge_snippets)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        columns.add(cursor.getString(nameIndex))
+                    }
+                }
+                if ("validFrom" !in columns) {
+                    db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validFrom INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("validTo" !in columns) {
+                    db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validTo INTEGER")
+                }
+                if ("recordedAt" !in columns) {
+                    db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN recordedAt INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("invalidatedAt" !in columns) {
+                    db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN invalidatedAt INTEGER")
+                }
                 db.execSQL("UPDATE knowledge_snippets SET validFrom = createdAt WHERE validFrom = 0")
                 db.execSQL("UPDATE knowledge_snippets SET recordedAt = createdAt WHERE recordedAt = 0")
             }
