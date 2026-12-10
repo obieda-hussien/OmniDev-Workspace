@@ -117,6 +117,12 @@ class HybridMemorySearchEngineTest {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
                 .map { match -> match.snippet.id }
         }
+        val withoutStems = queries.associateWith {
+            HybridMemorySearchEngine.rank(
+                it.text, corpus, topK = 5,
+                weights = HybridMemorySearchEngine.Weights.DEFAULT.copy(useArabicStems = false)
+            ).map { match -> match.snippet.id }
+        }
         val bm25 = queries.associateWith {
             HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
                 .map { match -> match.snippet.id }
@@ -194,7 +200,14 @@ class HybridMemorySearchEngineTest {
             ArabicQuery("فاتورة النت", 17),
             ArabicQuery("سعر اللابتوب كام", 31),
             ArabicQuery("دكتورة منى طبيب الاطفال", 29),
-            ArabicQuery("عيد ميلاد يوسف", 32)
+            ArabicQuery("عيد ميلاد يوسف", 32),
+            // Attached conjunctions and prepositions, which is how these words get typed.
+            ArabicQuery("بالتكييف", 6),
+            ArabicQuery("وللغسالة", 22),
+            ArabicQuery("للمكتب", 33),
+            ArabicQuery("كالصيدلية", 12),
+            ArabicQuery("فالفاتورة", 17),
+            ArabicQuery("والقرض", 39)
         )
 
         val legacy = queries.associateWith {
@@ -222,21 +235,24 @@ class HybridMemorySearchEngineTest {
         }
 
         val (oldR1, oldR3, oldMrr) = evaluate(legacy)
+        val (plainR1, plainR3, plainMrr) = evaluate(withoutStems)
         val (newR1, newR3, newMrr) = evaluate(bm25)
 
         println("=== Arabic retrieval evaluation ===")
         println("Corpus: ${corpus.size} snippets, Queries: ${queries.size}")
-        println("Metric\t\tLegacy(coverage)\tNew(BM25+rerank)")
-        println("Recall@1\t${"%.4f".format(oldR1)}\t\t\t${"%.4f".format(newR1)}")
-        println("Recall@3\t${"%.4f".format(oldR3)}\t\t\t${"%.4f".format(newR3)}")
-        println("MRR\t\t${"%.4f".format(oldMrr)}\t\t\t${"%.4f".format(newMrr)}")
+        println("Metric\t\tLegacy(coverage)\tBM25\t\tBM25+arStems")
+        println("Recall@1\t${"%.4f".format(oldR1)}\t\t\t${"%.4f".format(plainR1)}\t${"%.4f".format(newR1)}")
+        println("Recall@3\t${"%.4f".format(oldR3)}\t\t\t${"%.4f".format(plainR3)}\t${"%.4f".format(newR3)}")
+        println("MRR\t\t${"%.4f".format(oldMrr)}\t\t\t${"%.4f".format(plainMrr)}\t${"%.4f".format(newMrr)}")
         for (q in queries) {
-            println(" - ${q.text}: expected=${q.expectedId} legacyTop3=${legacy.getValue(q).take(3)} newTop3=${bm25.getValue(q).take(3)}")
+            println(" - ${q.text}: expected=${q.expectedId} legacy=${legacy.getValue(q).take(3)}" +
+                " plain=${withoutStems.getValue(q).take(3)} stems=${bm25.getValue(q).take(3)}")
         }
         println("=== end arabic ===")
 
         assertTrue("Arabic recall@1 ($newR1) must reach 0.70", newR1 >= 0.70)
         assertTrue("Arabic recall@3 ($newR3) must reach 0.85", newR3 >= 0.85)
+        assertTrue("Arabic stems must not lose recall@1 ($newR1 >= $plainR1)", newR1 >= plainR1)
     }
 
     @Test

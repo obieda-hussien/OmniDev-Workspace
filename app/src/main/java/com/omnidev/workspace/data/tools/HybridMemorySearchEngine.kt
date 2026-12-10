@@ -37,6 +37,9 @@ object HybridMemorySearchEngine {
         val minSemanticScore: Double = 0.15,
         val minCombinedScore: Double = 0.10,
         val useBm25: Boolean = true,
+        // Arabic notes carry attached conjunctions and prepositions (بالتكييف, وللغسالة).
+        // Indexing the bare stem beside the word keeps exact matches and adds those.
+        val useArabicStems: Boolean = true,
         // legacy knobs (used only when useBm25 == false)
         val legacyOverlapWeight: Double = 0.58,
         val legacyPrefixWeight: Double = 0.16,
@@ -106,11 +109,11 @@ object HybridMemorySearchEngine {
         if (cleanQuery.isBlank() || corpus.isEmpty() || topK <= 0) return emptyList()
 
         val normalizedQuery = OmniMemoryEmbedder.normalizeText(cleanQuery).trim().replace(WHITESPACE, " ")
-        val queryTokens = tokenize(normalizedQuery)
+        val queryTokens = tokenize(normalizedQuery, weights.useArabicStems)
         if (normalizedQuery.isBlank() || queryTokens.isEmpty()) return emptyList()
 
         val queryEmbedding = OmniMemoryEmbedder.embed(cleanQuery)
-        val docs = corpus.mapNotNull { buildDoc(it) }
+        val docs = corpus.mapNotNull { buildDoc(it, weights.useArabicStems) }
         if (docs.isEmpty()) return emptyList()
 
         val maxCreated = docs.maxOfOrNull { it.snippet.createdAt } ?: 0L
@@ -133,7 +136,7 @@ object HybridMemorySearchEngine {
         return reranked.sortedWith(order).take(topK)
     }
 
-    private fun buildDoc(snippet: KnowledgeSnippet): DocStats? {
+    private fun buildDoc(snippet: KnowledgeSnippet, arabicStems: Boolean): DocStats? {
         val normalizedContent = OmniMemoryEmbedder.normalizeText(snippet.content).trim().replace(WHITESPACE, " ")
         val normalizedTags = OmniMemoryEmbedder.normalizeText(snippet.tags).trim().replace(WHITESPACE, " ")
         val normalizedCategory = OmniMemoryEmbedder.normalizeText(snippet.category).trim().replace(WHITESPACE, " ")
@@ -141,9 +144,9 @@ object HybridMemorySearchEngine {
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (document.isBlank()) return null
-        val contentTokens = tokenizeList(normalizedContent)
-        val tagTokens = tokenizeList(normalizedTags)
-        val categoryTokens = tokenizeList(normalizedCategory)
+        val contentTokens = tokenizeList(normalizedContent, arabicStems)
+        val tagTokens = tokenizeList(normalizedTags, arabicStems)
+        val categoryTokens = tokenizeList(normalizedCategory, arabicStems)
         val docTokens = contentTokens + tagTokens + categoryTokens
         return DocStats(
             snippet = snippet,
@@ -318,23 +321,55 @@ object HybridMemorySearchEngine {
         return generated
     }
 
-    private fun tokenize(normalized: String): Set<String> =
+    private fun tokenize(normalized: String, arabicStems: Boolean): Set<String> =
         normalized
             .split(WHITESPACE)
             .asSequence()
             .map { it.trim() }
             .filter { it.length >= 2 && it !in STOP_WORDS }
+            .flatMap { expand(it, arabicStems) }
             .take(MAX_QUERY_TOKENS)
             .toSet()
 
-    private fun tokenizeList(normalized: String): List<String> =
+    private fun tokenizeList(normalized: String, arabicStems: Boolean): List<String> =
         normalized
             .split(WHITESPACE)
             .asSequence()
             .map { it.trim() }
             .filter { it.length >= 2 && it !in STOP_WORDS }
+            .flatMap { expand(it, arabicStems) }
             .take(MAX_QUERY_TOKENS)
             .toList()
+
+    /** The word itself first, then the bare stem with its attached clitics removed. */
+    private fun expand(token: String, arabicStems: Boolean): Sequence<String> {
+        if (!arabicStems) return sequenceOf(token)
+        val stems = arabicStems(token)
+        return if (stems.isEmpty()) sequenceOf(token) else sequenceOf(token) + stems.asSequence()
+    }
+
+    /**
+     * Arabic attaches conjunctions and prepositions to the word, and notes are full of them:
+     * بالتكييف, وللغسالة, للمكتب. Removing up to two leading clitics and one trailing pronoun
+     * yields the form the note itself usually stores. The original token is always kept, so
+     * this can only add matches, never remove one.
+     */
+    private fun arabicStems(token: String): List<String> {
+        if (token.isEmpty() || token[0] !in ARABIC_LETTERS) return emptyList()
+        val stems = LinkedHashSet<String>()
+        var rest = token
+        var stripped = 0
+        while (stripped < 2) {
+            val prefix = ARABIC_PREFIXES.firstOrNull { rest.length >= it.length + 3 && rest.startsWith(it) } ?: break
+            rest = rest.substring(prefix.length)
+            stems += rest
+            stripped++
+        }
+        val suffix = ARABIC_SUFFIXES.firstOrNull { rest.length >= it.length + 3 && rest.endsWith(it) }
+        if (suffix != null) stems += rest.dropLast(suffix.length)
+        stems.remove(token)
+        return stems.filter { it.length >= 3 }
+    }
 
     private fun termFreq(tokens: List<String>): Map<String, Int> {
         val m = LinkedHashMap<String, Int>()
@@ -358,6 +393,10 @@ object HybridMemorySearchEngine {
     }
 
     private val WHITESPACE = Regex("\\s+")
+    private val ARABIC_LETTERS = '\u0621'..'\u064A'
+    // Longest first: وال must win before و, لل before ل.
+    private val ARABIC_PREFIXES = listOf("وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ك", "ل")
+    private val ARABIC_SUFFIXES = listOf("ها", "هم", "هن", "كم", "نا", "ات", "ون", "ين", "ه", "ك", "ي")
     private const val RERANK_SHORTLIST = 30
     private const val MAX_QUERY_TOKENS = 64
     private const val MAX_EMBEDDING_CACHE = 4096
