@@ -30,6 +30,7 @@ import com.omnidev.workspace.domain.engine.AdaptiveModeRouter
 import com.omnidev.workspace.domain.engine.AgentExecutionPhase
 import com.omnidev.workspace.domain.engine.AgentEvent
 import com.omnidev.workspace.domain.engine.AgentPipeline
+import com.omnidev.workspace.domain.engine.ChatPromptAssembly
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
 import com.omnidev.workspace.domain.engine.RunSteering
@@ -149,6 +150,14 @@ class ChatViewModel(
     }
 
     private class ModeHandoffSignal(val suggestion: AdaptiveModeRouter.Suggestion) : RuntimeException()
+
+    private val memoryManager by lazy {
+        com.omnidev.workspace.data.tools.MemoryManager(
+            com.omnidev.workspace.data.db.OmniDevDatabase.getInstance(
+                com.omnidev.workspace.OmniDevApp.instance.applicationContext
+            ).knowledgeDao()
+        )
+    }
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -1440,23 +1449,35 @@ class ChatViewModel(
             )
         }
 
-        val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CompletionRequest(
-            modelId = modelId,
-            messages = _uiState.value.messages.toList(),
-            systemPrompt = CHAT_SYSTEM_PROMPT + "\n" + settingsRepository.observeUserPromptContext().first() + "\n" +
-                turnMentionFocus(input).let { focus ->
-                    focus.prompt() + if (focus.skills.isEmpty()) "" else com.omnidev.workspace.data.skills.SkillManager(
-                        com.omnidev.workspace.OmniDevApp.instance.applicationContext).buildMentionedPromptContext(focus.skills)
-                } +
-                "\nUse only the supplied tools and delegated scope. " + if (com.omnidev.workspace.BuildConfig.ALLOW_AGENT)
-                    "Request only execution modes available in this build; a request is never permission."
-                else "This build has no Agent or Team mode. Perform permitted chat-tool tasks, and explain unavailable capabilities.",
-            maxTokens = model.maxOutputTokens,
-            enableThinking = settingsRepository.observeDeepThinking().first() && model.supportsThinking,
-            apiKey = apiKeyRepository?.getApiKey(model.provider),
-            autoRouteRole = if (autoChat) ModelRole.CHAT else null,
-            autoRoutePinScope = if (autoChat) com.omnidev.workspace.data.network.AutoModelPinScope.forSession(sessionId, ModelRole.CHAT) else null
-        ) }
+        val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val userContext = settingsRepository.observeUserPromptContext().first()
+            val memoryContext = runCatching {
+                memoryManager.buildKnowledgeContext(includeSkills = false)
+            }.getOrNull()
+            val historyContext = runCatching {
+                memoryManager.buildHistoryContext(input, sessionId)
+            }.getOrNull()
+            val mentionBlock = turnMentionFocus(input).let { focus ->
+                focus.prompt() + if (focus.skills.isEmpty()) "" else com.omnidev.workspace.data.skills.SkillManager(
+                    com.omnidev.workspace.OmniDevApp.instance.applicationContext).buildMentionedPromptContext(focus.skills)
+            }
+            val buildNote = "Use only the supplied tools and delegated scope. " + if (com.omnidev.workspace.BuildConfig.ALLOW_AGENT)
+                "Request only execution modes available in this build; a request is never permission."
+            else "This build has no Agent or Team mode. Perform permitted chat-tool tasks, and explain unavailable capabilities."
+            CompletionRequest(
+                modelId = modelId,
+                messages = _uiState.value.messages.toList(),
+                systemPrompt = ChatPromptAssembly.assemble(
+                    CHAT_SYSTEM_PROMPT,
+                    listOf(userContext, memoryContext, historyContext, mentionBlock, buildNote)
+                ),
+                maxTokens = model.maxOutputTokens,
+                enableThinking = settingsRepository.observeDeepThinking().first() && model.supportsThinking,
+                apiKey = apiKeyRepository?.getApiKey(model.provider),
+                autoRouteRole = if (autoChat) ModelRole.CHAT else null,
+                autoRoutePinScope = if (autoChat) com.omnidev.workspace.data.network.AutoModelPinScope.forSession(sessionId, ModelRole.CHAT) else null
+            )
+        }
 
         try {
             val result = com.omnidev.workspace.domain.engine.ChatToolLoop(compositeToolManager, com.omnidev.workspace.OmniDevApp.instance.mcpRegistry, { preview, diff -> assistantConfirmationGate?.request(com.omnidev.workspace.core.policy.ConfirmationKind.CONNECTED_APP_ACTION, preview, diff) == true }).run(
