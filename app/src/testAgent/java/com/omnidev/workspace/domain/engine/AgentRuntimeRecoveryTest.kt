@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -14,7 +15,7 @@ class AgentRuntimeRecoveryTest {
         var commandFailure = false
         override fun getToolDefinitions() = listOf(ToolDefinition("agent_runtime", "Execute developer and Android scripts", listOf(
             ToolParameter("action", "string", "Action"), ToolParameter("script", "string", "Script", required = false))))
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += arguments
             if (arguments["action"] == "env_probe") {
                 restored = true
@@ -93,7 +94,7 @@ class AgentRuntimeRecoveryTest {
         val commands = mutableListOf<String>()
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("privileged_tool", "Execute Android shell command", listOf(ToolParameter("command", "string", "Command"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 commands += arguments.getValue("command")
                 return if (commands.size == 1) ToolExecutionResult("missing binary", true, classification = "COMMAND_NOT_FOUND")
                 else ToolExecutionResult("device information verified")

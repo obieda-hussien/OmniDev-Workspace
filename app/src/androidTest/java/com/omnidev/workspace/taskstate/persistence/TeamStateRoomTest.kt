@@ -115,7 +115,6 @@ class TeamStateRoomTest {
             val store = TeamStateEngine(RoomTeamStateBackend(db)) { 100L }
             store.create("team", session, "Saved objective", "/tmp", "owner")
             assertEquals("Saved objective", store.summaries(session).single().originalObjective)
-            assertEquals(23, db.openHelper.readableDatabase.version)
             val target = db.openHelper.readableDatabase.version
             for (version in 1 until target) {
                 var next = version

@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.delay
@@ -22,7 +23,7 @@ class SwarmToolRecoveryTest {
                 ToolDefinition("read_file", "Read a file", listOf(ToolParameter("path", "string", "Path"))),
                 ToolDefinition("write_file", "Write a file", listOf(ToolParameter("path", "string", "Path"), ToolParameter("content", "string", "Content")))
             )
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 val path = arguments["path"].orEmpty()
                 if (name == "read_file") {
                     readsInFlight.incrementAndGet()
@@ -86,7 +87,7 @@ class SwarmToolRecoveryTest {
         var mutations = 0
         val manager = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("write_file", "Inspect documentation"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 mutations++
                 return ToolExecutionResult("written")
             }

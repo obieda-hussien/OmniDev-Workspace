@@ -1,5 +1,6 @@
 package com.omnidev.workspace.ui.chat
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import android.net.Uri
@@ -28,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 class ChatReplayModeTest {
     private val tools = object : ToolManager {
         override fun getToolDefinitions() = emptyList<ToolDefinition>()
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = ToolExecutionResult("unused")
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = ToolExecutionResult("unused")
     }
 
     @Test fun regenerationAndEditingUseEveryCurrentlySelectedMode() {

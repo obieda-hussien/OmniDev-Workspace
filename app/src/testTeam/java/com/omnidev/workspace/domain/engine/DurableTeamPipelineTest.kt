@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import com.omnidev.workspace.domain.teamstate.TeamStateEngine
@@ -19,7 +20,7 @@ class DurableTeamPipelineTest {
             ToolDefinition("read_file", "Read source", listOf(ToolParameter("path", "string", "Path"))),
             ToolDefinition("write_file", "Write source", listOf(ToolParameter("path", "string", "Path"))),
             ToolDefinition("run_terminal", "Run Gradle tests", listOf(ToolParameter("command", "string", "Command"))))
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             calls += name
             if (interrupt == name) throw CancellationException("simulated process interruption at $name")
             return ToolExecutionResult(if (name == "run_terminal") "BUILD SUCCESSFUL; tests passed" else "class Source: inspected")

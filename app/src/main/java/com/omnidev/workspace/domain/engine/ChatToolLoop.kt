@@ -10,6 +10,7 @@ import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolExecutionSemantics
 import com.omnidev.workspace.data.tools.ToolManager
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.tools.ToolParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -288,7 +289,8 @@ class ChatToolLoop(
                                         val output = connected!!.executeMcpTool(call.name, call.arguments)
                                         ToolExecutionResult(output, output.startsWith("Error", true))
                                     }
-                                } else tools!!.executeTool(call.name, call.arguments, null)
+                                } else tools!!.executeTool(call.name, call.arguments, null,
+                                    ToolOrigin("chat_message", originMessageId))
                             } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
                                 classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
                         } catch (cancelled: CancellationException) {

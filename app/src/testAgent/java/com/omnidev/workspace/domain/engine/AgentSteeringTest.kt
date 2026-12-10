@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.CompletableDeferred
@@ -20,7 +21,7 @@ class AgentSteeringTest {
                 ToolParameter("path", "string", "File"), ToolParameter("content", "string", "Content"))),
             ToolDefinition("read_file", "Read file", listOf(ToolParameter("path", "string", "File")))
         )
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             val path = arguments.getValue("path")
             if (name == "write_file") {
                 paths += path

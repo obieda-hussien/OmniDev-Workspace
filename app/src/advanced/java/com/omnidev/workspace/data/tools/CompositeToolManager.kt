@@ -469,7 +469,8 @@ class CompositeToolManager(
     override suspend fun executeTool(
         name: String,
         arguments: Map<String, String>,
-        scopePath: String? // <--- FIX: Added ? to match interface
+        scopePath: String?, // <--- FIX: Added ? to match interface
+        origin: ToolOrigin?
     ): ToolExecutionResult {
         // ── Tier gate: refuse disallowed tools before any side-effect runs ───
         TierToolGate.denyReason(name)?.let { reason ->
@@ -537,7 +538,7 @@ class CompositeToolManager(
 
             // ── Memory tools ──
             "remember_fact", "search_knowledge", "update_memory", "delete_memory" ->
-                memoryManager.executeTool(name, arguments)
+                memoryManager.executeTool(name, arguments, origin)
 
             // ── Communication tool ──
             "communicate_tool" -> {

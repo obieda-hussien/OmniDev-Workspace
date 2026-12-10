@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.CancellationException
@@ -12,7 +13,7 @@ class ChatToolLoopTest {
     private class FakeTools : ToolManager {
         val executed = mutableListOf<String>()
         override fun getToolDefinitions() = (ChatToolLoop.WEB_TOOLS + "semantic_ui").map { ToolDefinition(it, it, listOf(ToolParameter("query", "string", "Query", false))) }
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
             return ToolExecutionResult("verified result")
         }
@@ -175,7 +176,7 @@ class ChatToolLoopTest {
         var dispatched = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("web_search", "Search", listOf(ToolParameter("query", "string", "Query"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 dispatched++
                 return if (dispatched == 1) ToolExecutionResult("timeout", true, retryable = true)
                 else ToolExecutionResult("Verified search result")
@@ -216,7 +217,7 @@ class ChatToolLoopTest {
         var dispatched = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("media_generation", "Generate", listOf(ToolParameter("prompt", "string", "Prompt"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 dispatched++
                 throw java.io.IOException("connection interrupted")
             }
@@ -231,7 +232,7 @@ class ChatToolLoopTest {
     @Test fun `cancellation is not converted to tool error`() = runTest {
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("web_search", "search", listOf(ToolParameter("query", "string", "Query", false))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 throw CancellationException("stopped")
             }
         }
@@ -248,7 +249,7 @@ class ChatToolLoopTest {
             override suspend fun executeTool(
                 name: String,
                 arguments: Map<String, String>,
-                scopePath: String?
+                scopePath: String?, origin: ToolOrigin?
             ): ToolExecutionResult =
                 ToolExecutionResult("otp=819204 result=useful")
         }
@@ -289,7 +290,7 @@ class ChatToolLoopTest {
         var rounds = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("media_generation", "Generate media", listOf(ToolParameter("action", "string", "Action"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 calls++
                 return ToolExecutionResult("{\"job_id\":\"local-1\",\"status\":\"queued\"}")
             }
@@ -309,7 +310,7 @@ class ChatToolLoopTest {
             var calls = 0
             val tools = object : ToolManager {
                 override fun getToolDefinitions() = listOf(MediaGenerationTool.definition())
-                override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+                override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                     calls++; assertEquals("music", arguments["action"])
                     return ToolExecutionResult("queued")
                 }
@@ -327,7 +328,7 @@ class ChatToolLoopTest {
         var invoked = false
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("media_generation", "Generate media"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 invoked = true; return ToolExecutionResult("Unexpected")
             }
         }
