@@ -7,6 +7,7 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ModelRole
 import com.omnidev.workspace.domain.engine.AgentEvent
 import com.omnidev.workspace.domain.engine.AgentRuntime
+import com.omnidev.workspace.domain.engine.ChatPromptAssembly
 import com.omnidev.workspace.domain.engine.ChatToolLoop
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.OmniMode
@@ -246,15 +247,27 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val model = ModelRegistry.findModelById(modelId) ?: ModelRegistry.getModelById(modelId)
         val settings = runtime.settingsRepository.observeChatSettings().first()
         var streamed = ""
+        val manager = com.omnidev.workspace.data.tools.MemoryManager(
+            com.omnidev.workspace.data.db.OmniDevDatabase.getInstance(context).knowledgeDao()
+        )
+        val memoryContext = runCatching { manager.buildKnowledgeContext(includeSkills = false) }.getOrNull()?.take(4_000)
+        val historyContext = runCatching { manager.buildHistoryContext(resumePrompt, null) }.getOrNull()?.take(2_400)
         val request = CompletionRequest(
             modelId = modelId,
             messages = history + ChatMessage(MessageRole.USER, resumePrompt),
-            systemPrompt = (if (eventTriggered) {
-                "You are Omni. Run the standing task with the available local tools and put your reply in this conversation.\n"
-            } else {
-                "You are Omni. Continue the interrupted in-app conversation from its durable checkpoint. " +
-                    "Use chat web tools when useful. Never repeat an already-finished external action merely because the process restarted.\n"
-            }) + runtime.settingsRepository.observeUserPromptContext().first(),
+            systemPrompt = ChatPromptAssembly.assemble(
+                if (eventTriggered) {
+                    "You are Omni. Run the standing task with the available local tools and put your reply in this conversation.\n"
+                } else {
+                    "You are Omni. Continue the interrupted in-app conversation from its durable checkpoint. " +
+                        "Use chat web tools when useful. Never repeat an already-finished external action merely because the process restarted.\n"
+                },
+                listOf(
+                    runtime.settingsRepository.observeUserPromptContext().first(),
+                    memoryContext,
+                    historyContext
+                )
+            ),
             maxTokens = model.maxOutputTokens,
             enableThinking = runtime.settingsRepository.observeDeepThinking().first() && model.supportsThinking,
             apiKey = runtime.apiKeyRepository.getApiKey(model.provider)
