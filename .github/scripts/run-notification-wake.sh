@@ -210,3 +210,13 @@ if [[ -z "$kill_pid" ]]; then
   exit 1
 fi
 grep -q 'OK (1 test)' <<< "$verify" || { echo '::error::The wake was not recorded'; exit 1; }
+
+echo '--- reply phase: the send path'
+reply=$(adbq shell am instrument -w -r -e class "$test_class" -e phase reply -e conversation "$conversation" "$runner" || true)
+printf '%s\n' "$reply"
+if ! grep -q 'OK (1 test)' <<< "$reply"; then
+  echo '::error::The reply did not reach the stand-in'
+  exit 1
+fi
+echo '--- stand-in reply log'
+timeout 60 adb logcat -d -s StandInReply | tail -5 || true

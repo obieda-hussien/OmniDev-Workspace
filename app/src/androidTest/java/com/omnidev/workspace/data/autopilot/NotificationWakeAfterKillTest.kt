@@ -10,6 +10,7 @@ import com.omnidev.workspace.data.tools.AgentNotificationService
 import java.io.File
 import java.security.MessageDigest
 import org.json.JSONObject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -94,6 +95,67 @@ class NotificationWakeAfterKillTest {
                     "No run was started from a wake: lastRunAtMs=$lastRunAt armedAt=${rule.startedAtMs}",
                     lastRunAt > rule.startedAtMs && !controlJson.isNull("lastRunToken"),
                 )
+            }
+            "reply" -> {
+                // The emulator has no model, so a real run cannot produce a reply. This phase
+                // drives the sender directly against a live fixture to prove the send path.
+                val conversation = requireNotNull(arguments.getString("conversation"))
+                require(conversation.matches(Regex("[a-z0-9-]+")))
+                val digest = MessageDigest.getInstance("SHA-256")
+                    .digest("com.whatsapp\u0000$conversation".toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                NotificationListenerService.requestRebind(ComponentName(context, AgentNotificationService::class.java))
+                withTimeout(20_000) { NotificationAutopilot.state.first { it.connected } }
+
+                val launch = instrumentation.uiAutomation.executeShellCommand(
+                    "am start -n com.whatsapp/.PostConversation --es conversation $conversation --es text reply-proof"
+                )
+                ParcelFileDescriptor.AutoCloseInputStream(launch).bufferedReader().use { it.readText() }
+
+                var service: NotificationListenerService? = null
+                val liveDeadline = System.currentTimeMillis() + 20_000
+                while (System.currentTimeMillis() < liveDeadline) {
+                    val candidate = NotificationAutopilot.listenerService()
+                    val hasFixture = try {
+                        candidate?.activeNotifications?.any { sbn ->
+                            sbn.packageName == "com.whatsapp" && sbn.notification.shortcutId != null
+                        } ?: false
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (candidate != null && hasFixture) {
+                        service = candidate
+                        break
+                    }
+                    delay(500)
+                }
+                assertTrue(
+                    "No live com.whatsapp notification with a shortcutId appeared",
+                    service != null,
+                )
+
+                val text = "reply-proof-" + digest.take(8)
+                val outcome = AutopilotReplySender.send(
+                    requireNotNull(service),
+                    NotificationWakeEvent("com.whatsapp", digest, System.currentTimeMillis()),
+                    ReplyGate.Decision.Allowed,
+                    text,
+                )
+                assertEquals("The send outcome was $outcome", AutopilotReplySender.Outcome.Sent, outcome)
+
+                var observed = false
+                var logcat = ""
+                val logDeadline = System.currentTimeMillis() + 20_000
+                while (System.currentTimeMillis() < logDeadline) {
+                    val stream = instrumentation.uiAutomation.executeShellCommand("logcat -d -s StandInReply")
+                    logcat = ParcelFileDescriptor.AutoCloseInputStream(stream).bufferedReader().use { it.readText() }
+                    if (logcat.contains("text=$text")) {
+                        observed = true
+                        break
+                    }
+                    delay(500)
+                }
+                assertTrue("The stand-in did not log text=$text; logcat:\n$logcat", observed)
             }
             else -> error("Unknown phase: $phase")
         }
