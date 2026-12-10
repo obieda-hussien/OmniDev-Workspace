@@ -174,6 +174,178 @@ class HybridMemorySearchEngineTest {
         assertTrue("new MRR >= old MRR ($newMrr >= $oldMrr)", newMrr >= oldMrr)
     }
 
+    @Test
+    fun arabicRetrievalBenchmark() {
+        val corpus = fixedArabicCorpus()
+        data class ArabicQuery(val text: String, val expectedId: Long)
+        val queries = listOf(
+            ArabicQuery("عيادة اسنان سلمى", 1),
+            ArabicQuery("فاتورة الكهرباء 340 جنيه", 2),
+            ArabicQuery("محمود نموذج الأجازة", 3),
+            ArabicQuery("سيارة النقل AX19-7721", 4),
+            ArabicQuery("ايه اللي نور بتحبه في القهوة", 5),
+            ArabicQuery("موعد صيانة التكييف", 6),
+            ArabicQuery("ايجار شقة الزمالك", 7),
+            ArabicQuery("فاطمة والحساسية من المكسرات", 8),
+            ArabicQuery("خالد ساكن فين", 9),
+            ArabicQuery("تقرير المبيعات الشهري", 11),
+            ArabicQuery("صيدلية في الهرم", 12),
+            ArabicQuery("هدية عيد ميلاد هبة", 16),
+            ArabicQuery("فاتورة النت", 17),
+            ArabicQuery("سعر اللابتوب كام", 31),
+            ArabicQuery("دكتورة منى طبيب الاطفال", 29),
+            ArabicQuery("عيد ميلاد يوسف", 32),
+            // Attached conjunctions and prepositions, which is how these words get typed.
+            ArabicQuery("بالتكييف", 6),
+            ArabicQuery("وللغسالة", 22),
+            ArabicQuery("للمكتب", 33),
+            ArabicQuery("كالصيدلية", 12),
+            ArabicQuery("فالفاتورة", 17),
+            ArabicQuery("والقرض", 39)
+        )
+
+        val legacy = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
+                .map { match -> match.snippet.id }
+        }
+        val withoutStems = queries.associateWith {
+            HybridMemorySearchEngine.rank(
+                it.text, corpus, topK = 5,
+                weights = HybridMemorySearchEngine.Weights.DEFAULT.copy(useArabicStems = false)
+            ).map { match -> match.snippet.id }
+        }
+        val bm25 = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
+                .map { match -> match.snippet.id }
+        }
+
+        fun evaluate(results: Map<ArabicQuery, List<Long>>): Triple<Double, Double, Double> {
+            var recall1 = 0
+            var recall3 = 0
+            var mrrSum = 0.0
+            for (q in queries) {
+                val ids = results.getValue(q)
+                if (ids.firstOrNull() == q.expectedId) recall1++
+                if (q.expectedId in ids.take(3)) recall3++
+                val rankPos = ids.indexOf(q.expectedId)
+                if (rankPos >= 0) mrrSum += 1.0 / (rankPos + 1)
+            }
+            val n = queries.size.toDouble()
+            return Triple(recall1 / n, recall3 / n, mrrSum / n)
+        }
+
+        val (oldR1, oldR3, oldMrr) = evaluate(legacy)
+        val (plainR1, plainR3, plainMrr) = evaluate(withoutStems)
+        val (newR1, newR3, newMrr) = evaluate(bm25)
+
+        println("=== Arabic retrieval evaluation ===")
+        println("Corpus: ${corpus.size} snippets, Queries: ${queries.size}")
+        println("Metric\t\tLegacy(coverage)\tBM25\t\tBM25+arStems")
+        println("Recall@1\t${"%.4f".format(oldR1)}\t\t\t${"%.4f".format(plainR1)}\t${"%.4f".format(newR1)}")
+        println("Recall@3\t${"%.4f".format(oldR3)}\t\t\t${"%.4f".format(plainR3)}\t${"%.4f".format(newR3)}")
+        println("MRR\t\t${"%.4f".format(oldMrr)}\t\t\t${"%.4f".format(plainMrr)}\t${"%.4f".format(newMrr)}")
+        for (q in queries) {
+            println(" - ${q.text}: expected=${q.expectedId} legacy=${legacy.getValue(q).take(3)}" +
+                " plain=${withoutStems.getValue(q).take(3)} stems=${bm25.getValue(q).take(3)}")
+        }
+        println("=== end arabic ===")
+
+        assertTrue("Arabic recall@1 ($newR1) must reach 0.70", newR1 >= 0.70)
+        assertTrue("Arabic recall@3 ($newR3) must reach 0.85", newR3 >= 0.85)
+        assertTrue("Arabic stems must not lose recall@1 ($newR1 >= $plainR1)", newR1 >= plainR1)
+    }
+
+    @Test
+    fun arabicIndicDigitsMatchAsciiDigits() {
+        val target = KnowledgeSnippet(
+            id = 1,
+            category = "bills",
+            content = "فاتورة الكهرباء ٣٤٠ جنيه ومستحقة قبل يوم ٢٧",
+            tags = ""
+        )
+        val other = KnowledgeSnippet(
+            id = 2,
+            category = "general",
+            content = "فاتورة النت ٢٨٠ جنيه يوم ١٥",
+            tags = ""
+        )
+
+        val matches = HybridMemorySearchEngine.rank("فاتورة الكهرباء 340 جنيه", listOf(other, target), topK = 2)
+
+        assertTrue(matches.isNotEmpty())
+        assertEquals(target.id, matches.first().snippet.id)
+    }
+
+    private fun fixedArabicCorpus(): List<KnowledgeSnippet> {
+        return buildList {
+            fun addArabic(category: String, content: String) {
+                add(KnowledgeSnippet(id = size + 1L, category = category, content = content, tags = ""))
+            }
+
+            addArabic("appointments", "عيادة اسنان سلمى يوم الخميس الساعة 11 في المعادي")
+            addArabic("bills", "فاتورة الكهرباء ٣٤٠ جنيه ومستحقة قبل يوم ٢٧")
+            addArabic("work", "محمود طلب نموذج الاجازة قبل نهاية الاسبوع")
+            addArabic("receiving", "سيارة النقل رقم AX19-7721 وصلت مخزن الجيزة يوم الثلاثاء")
+            addArabic("preferences", "نور بتحب القهوة سادة بدون سكر")
+            addArabic("home", "موعد صيانة التكييف يوم ٢٨ الساعة ٤ العصر")
+            addArabic("places", "شقة الزمالك الايجار ٩٥٠٠ جنيه شهريا")
+            addArabic("health", "فاطمة عندها حساسية من المكسرات")
+            addArabic("places", "خالد ساكن في 6 اكتوبر قريب من المحور")
+            addArabic("security", "الباسورد بيتغير كل ٩٠ يوم")
+            addArabic("work", "تقرير المبيعات الشهري بيتسلم يوم ٥")
+            addArabic("places", "محل الصيدلية في الهرم بيفتح ٩ الصبح")
+            addArabic("reminders", "تذكير رخصة العربية بتنتهي في مارس")
+            addArabic("contacts", "مصطفى بيشتغل مهندس في شركة NileSoft")
+            addArabic("work", "اجتماع الفريق كل يوم احد الساعة ١٠")
+            addArabic("gifts", "هدية عيد ميلاد هبة كتاب عن التاريخ")
+            addArabic("bills", "فاتورة النت ٢٨٠ جنيه يوم ١٥")
+            addArabic("travel", "تكلفة رحلة الاسكندرية ١٢٠٠ جنيه")
+            addArabic("places", "ورشة النجارة في شارع الجيش")
+            addArabic("preferences", "سلمى بتحب الزهور البيضاء")
+            addArabic("appointments", "محمود عنده موعد مع الدكتور شريف الثلاثاء")
+            addArabic("home", "صيانة الغسالة يوم ١٩ الصبح")
+            addArabic("food", "مطعم سمك في المكس بسعر معقول")
+            addArabic("money", "كريم بيدفع ٤٠٠ جنيه اشتراك الجيم")
+            addArabic("study", "زينة عندها امتحان يوم ٢٢")
+            addArabic("study", "الكورس الجديد بيبدا يوم ٣ فبراير")
+            addArabic("car", "قطع غيار عربية تويوتا من التوفيقية")
+            addArabic("contacts", "رقم صباح الخير للشحن ١٩٤٤٨")
+            addArabic("health", "طبيب الاطفال دكتورة منى في الدقي")
+            addArabic("home", "الاسانسير محتاج صيانة في العمارة ٧")
+            addArabic("money", "سعر اللابتوب ٣٢ الف جنيه")
+            addArabic("gifts", "عيد ميلاد يوسف يوم ٣٠ اغسطس")
+            addArabic("office", "ورق التصوير خلص من المكتب")
+            addArabic("health", "موعد تحليل الدم يوم ١٤ الصبح")
+            addArabic("home", "سرير الاطفال في غرفة النوم التانية")
+            addArabic("work", "عقد الشغل بيخلص في ديسمبر")
+            addArabic("car", "سعر البنزين 95 بقى 15 جنيه")
+            addArabic("travel", "هدى سافرت اسوان الاسبوع اللي فات")
+            addArabic("money", "مكالمة مع البنك بخصوص القرض يوم ١٢")
+            addArabic("places", "صيدلية العزبي في المهندسين")
+
+            addArabic("general", "تذكير عام كل المواعيد بتتسجل في التقويم وبتتراجع كل اسبوع عشان مفيش حاجة تتنسى")
+            addArabic("general", "ملاحظة عن الفواتير الفواتير القديمة بتتحفظ في ملف منفصل والمراجعة بتحصل في نهاية الشهر")
+            addArabic("general", "اجتماع الفريق الاسبوعي بيناقش التقدم والمشاكل والحلول المقترحة للمرحلة الجاية")
+            addArabic("general", "قائمة مشتريات لبن وعيش وجبنة وبيض وزيت ورز وسكر وشاي")
+            addArabic("general", "ملاحظة عن تنظيم اليوم الصبح للشغل وبعد الضهر للمهام الشخصية وبالليل للراحة")
+            addArabic("general", "تذكير بمراجعة الميزانية الشهرية وتقليل المصاريف غير الضرورية")
+            addArabic("general", "ملاحظات عن القراءة كتابين في الشهر هدف واقعي")
+            addArabic("general", "مهام البيت غسيل ومكوى وتنظيف المطبخ وترتيب الدولاب")
+            addArabic("general", "ملاحظة عن التمارين المشي نصف ساعة يوميا افضل من تمرين عنيف مرة في الاسبوع")
+            addArabic("general", "تنظيم الملفات كل مشروع في فولدر باسمه والتعديلات بتتسجل في ملف نصي")
+            addArabic("general", "تذكير بمتابعة الكورسات الاونلاين وانهاء الدروس المتاخرة")
+            addArabic("general", "ملاحظات اجتماع مع الفريق التقني عن الاداء والاستقرار وخطة الاصدار القادم")
+            addArabic("general", "خطة السفر تحديد الميزانية وحجز التذاكر والفندق قبل الموعد بشهر")
+            addArabic("general", "ملاحظة عن الصحة شرب مية كفاية والنوم سبع ساعات")
+            addArabic("general", "تذكير بمراجعة الاهداف الشهرية وتحديث قائمة المهام")
+            addArabic("general", "ملاحظة عن الشبكة الراوتر محتاج اعادة تشغيل كل فترة لو النت بطيء")
+            addArabic("general", "مهام العمل مراجعة الكود والرد على الايميلات وتحديث التقارير")
+            addArabic("general", "ملاحظة عن الطبخ تحضير الوجبات لاسبوع كامل يوفر وقت وفلوس")
+            addArabic("general", "تذكير بمراجعة الاشتراكات الشهرية والغاء غير المستخدم")
+            addArabic("general", "ملاحظة عن المواعيد تاكيد الموعد قبلها بيوم بيقلل الغياب")
+        }
+    }
+
     private fun fixedRetrievalCorpus(): List<KnowledgeSnippet> {
         val random = kotlin.random.Random(20261001)
         return buildList {
