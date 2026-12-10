@@ -33,9 +33,14 @@ data class ProfilePersonalization(
     fun encode() = listOf("2", enabled.toString(), style.name, warmth.name, enthusiasm.name, structure.name, emoji.name,
         encodeText(occupation), encodeText(customInstructions), quickAnswers.toString(), suggestedPrompts.toString(),
         richResponses.toString(), memoryEnabled.toString(), referenceChatHistory.toString()).joinToString("|")
+
+    internal fun quickAnswerInstruction(): String? =
+        if (quickAnswers) "Prefer short, direct answers for simple questions. Avoid unnecessary research, but verify changing facts and never skip task execution or required checks."
+        else null
+
     fun prompt(name: String?, persona: String?): String {
         val behavior = buildList {
-            if (quickAnswers) add("Prefer short, direct answers for simple questions. Avoid unnecessary research, but verify changing facts and never skip task execution or required checks.")
+            quickAnswerInstruction()?.let { add(it) }
             if (!richResponses) add("Prefer plain prose. Avoid decorative formatting; preserve code and essential technical structure.")
             if (!memoryEnabled) add("Saved memory is disabled. Do not store or retrieve personal memories. Explicitly selected skills remain available.")
             if (!referenceChatHistory) add("Automatic recall of older conversations is disabled.")

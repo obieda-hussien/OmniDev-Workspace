@@ -38,6 +38,7 @@ class ScheduledTaskExecutor(private val context: Context) {
                 userMessage = task.prompt + if (dependencies.isBlank()) "" else "\n\nDependency results:\n$dependencies",
                 modelId = runtime.settingsRepository.observeModelIdForRole(ModelRole.AGENT).first(),
                 scopePath = runtime.settingsRepository.observeTargetContext().first().orEmpty(),
+                userContext = runtime.settingsRepository.observeProfilePersonalization().first().quickAnswerInstruction(),
                 runIdentity = RunIdentity(sessionId = session, forceFinishProtocol = true)
             ).collect { event ->
                 event.consoleEntry()?.let { entries.add(it) }

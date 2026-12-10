@@ -361,6 +361,7 @@ class WhatsAppBridgeService : Service() {
 
         val mode = chatModes.getOrDefault(jid, OmniMode.CHAT)
 
+        val quickAnswerInstruction = settingsRepository.observeProfilePersonalization().first().quickAnswerInstruction()
         val reply: String = withTimeoutOrNull(AGENT_TIMEOUT_MS) {
             when (mode) {
                 OmniMode.CHAT, OmniMode.AUTO -> {
@@ -368,7 +369,7 @@ class WhatsAppBridgeService : Service() {
                         ?: ModelRegistry.getDefaultModelForRole(ModelRole.CHAT).id
                     val request = com.omnidev.workspace.data.model.CompletionRequest(
                         modelId = modelId,
-                        systemPrompt = WHATSAPP_SYSTEM_PROMPT,
+                        systemPrompt = listOfNotNull(WHATSAPP_SYSTEM_PROMPT, quickAnswerInstruction).joinToString("\n"),
                         messages = history.takeLast(MAX_HISTORY_MSGS),
                         temperature = 0.7
                     )
@@ -390,7 +391,8 @@ class WhatsAppBridgeService : Service() {
                             userMessage = body,
                             conversationHistory = history.takeLast(MAX_HISTORY_MSGS),
                             modelId = modelId,
-                            scopePath = scope
+                            scopePath = scope,
+                            userContext = quickAnswerInstruction
                         ).collect { event ->
                             when (event) {
                                 is AgentEvent.FinalAnswer  -> { replyBuilder.clear(); replyBuilder.append(event.content) }
@@ -418,7 +420,8 @@ class WhatsAppBridgeService : Service() {
                             userMessage = body,
                             orchestratorModelId = orchestratorModelId,
                             workerModelId = workerModelId,
-                            scopePath = scope
+                            scopePath = scope,
+                            userContext = quickAnswerInstruction.orEmpty()
                         ).collect { event ->
                             when (event) {
                                 is SwarmEvent.Completed -> replyBuilder.append(event.summary)
