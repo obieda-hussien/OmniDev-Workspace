@@ -37,7 +37,7 @@ object HybridMemorySearchEngine {
         val minSemanticScore: Double = 0.15,
         val minCombinedScore: Double = 0.10,
         val useBm25: Boolean = true,
-        // Arabic notes carry attached conjunctions and prepositions (بالتكييف, وللغسالة).
+        // Arabic attaches conjunctions and prepositions to the word itself.
         // Indexing the bare stem beside the word keeps exact matches and adds those.
         val useArabicStems: Boolean = true,
         // legacy knobs (used only when useBm25 == false)
@@ -349,10 +349,10 @@ object HybridMemorySearchEngine {
     }
 
     /**
-     * Arabic attaches conjunctions and prepositions to the word, and notes are full of them:
-     * بالتكييف, وللغسالة, للمكتب. Removing up to two leading clitics and one trailing pronoun
-     * yields the form the note itself usually stores. The original token is always kept, so
-     * this can only add matches, never remove one.
+     * Arabic attaches conjunctions and prepositions to the word, and notes are full of them.
+     * Removing up to two leading clitics and one trailing pronoun yields the form the note
+     * itself usually stores. The original token is always kept, so this can only add matches,
+     * never remove one.
      */
     private fun arabicStems(token: String): List<String> {
         if (token.isEmpty() || token[0] !in ARABIC_LETTERS) return emptyList()
@@ -394,7 +394,7 @@ object HybridMemorySearchEngine {
 
     private val WHITESPACE = Regex("\\s+")
     private val ARABIC_LETTERS = '\u0621'..'\u064A'
-    // Longest first: وال must win before و, لل before ل.
+    // Longest first: a two-letter clitic must be tried before its one-letter part.
     private val ARABIC_PREFIXES = listOf("وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ك", "ل")
     private val ARABIC_SUFFIXES = listOf("ها", "هم", "هن", "كم", "نا", "ات", "ون", "ين", "ه", "ك", "ي")
     private const val RERANK_SHORTLIST = 30

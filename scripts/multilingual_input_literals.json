@@ -67,6 +67,10 @@
     "sha256": "9ed814d8c74504fbe95f18e895e351d2735ed462a402953fe5e425eafeec4a68",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/data/tools/HybridMemorySearchEngine.kt": {
+    "sha256": "dede021ce41f0fc86a8e5c04f2ce4dcf7465cd173c3deffc61073630cd253905",
+    "purpose": "Arabic clitic prefixes and suffixes used to index the bare stem for memory search; never displayed."
+  },
   "app/src/main/java/com/omnidev/workspace/data/tools/MemoryManager.kt": {
     "sha256": "114f442cea25964598519d62c1d849c42b676e95e78dadac836a1f1ea640072d",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
