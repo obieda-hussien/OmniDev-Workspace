@@ -81,4 +81,168 @@ class HybridMemorySearchEngineTest {
         assertEquals(tagged.id, matches.first().snippet.id)
         assertTrue(matches.first().score >= matches.last().score)
     }
+
+    @Test
+    fun bm25RerankImprovesOverLegacyOnFixedCorpus() {
+        val corpus = fixedRetrievalCorpus()
+        data class Query(val text: String, val expectedId: Long?)
+        val queries = listOf(
+            Query("shipment delivery status AX19-7721", 1),
+            Query("where is order BK42-6108 shipment", 2),
+            Query("return order delivery status CF83-2914", 3),
+            Query("warehouse shipment tracking DM56-8213", 4),
+            Query("crash during background sync com.acme.syncadapter", 5),
+            Query("token refresh failure com.acme.fieldclock", 6),
+            Query("android sync crash com.acme.stockscan", 7),
+            Query("background sync review com.acme.routepad", 8),
+            Query("production health check endpoint /v2/ledger-ready", 9),
+            Query("server status endpoint /v3/catalog-pulse", 10),
+            Query("health check endpoint /internal/queue-watch", 11),
+            Query("production server status /ops/archive-alive", 12),
+            Query("حالة اتصال شبكة الضيوف CedarLoft", 13),
+            Query("wifi SSID قاعة التدريب SaffronLab", 14),
+            Query("مراجعة تحديث شبكة المكتب PearlAnnex", 15),
+            Query("مشكلة اتصال wifi محطة الشحن HarborDesk", 16),
+            Query("leave parcels with the night concierge", 17),
+            Query("rotate the signing certificate after the beta", 18),
+            Query("موعد اجتماع الفريق صباح الثلاثاء", 19),
+            Query("شبكة الضيوف تتوقف عند منتصف الليل", 20),
+            Query("warehouse shipment backup server audit", 21),
+            Query("android inventory scanner office wifi pairing", 22),
+            Query("origami", null),
+            Query("زخرفة", null)
+        )
+
+        val legacy = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
+                .map { match -> match.snippet.id }
+        }
+        val bm25 = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
+                .map { match -> match.snippet.id }
+        }
+
+        fun evaluate(results: Map<Query, List<Long>>): Triple<Double, Double, Double> {
+            var recall1 = 0
+            var recall3 = 0
+            var mrrSum = 0.0
+            for (q in queries) {
+                val ids = results.getValue(q)
+                val expected = q.expectedId
+                if (expected == null) {
+                    if (ids.isEmpty()) {
+                        recall1++; recall3++; mrrSum += 1.0
+                    } else {
+                        // miss: returned something for must-miss
+                        mrrSum += 0.0
+                    }
+                    continue
+                }
+                if (ids.firstOrNull() == expected) recall1++
+                if (expected in ids.take(3)) recall3++
+                val rankPos = ids.indexOf(expected)
+                if (rankPos >= 0) mrrSum += 1.0 / (rankPos + 1)
+            }
+            val n = queries.size.toDouble()
+            return Triple(recall1 / n, recall3 / n, mrrSum / n)
+        }
+
+        val (oldR1, oldR3, oldMrr) = evaluate(legacy)
+        val (newR1, newR3, newMrr) = evaluate(bm25)
+
+        println("=== HybridMemorySearchEngine retrieval evaluation ===")
+        println("Corpus: ${corpus.size} snippets, Queries: ${queries.size}")
+        println("Metric\t\tLegacy(coverage)\tNew(BM25+rerank)")
+        println("Recall@1\t${"%.4f".format(oldR1)}\t\t\t${"%.4f".format(newR1)}")
+        println("Recall@3\t${"%.4f".format(oldR3)}\t\t\t${"%.4f".format(newR3)}")
+        println("MRR\t\t${"%.4f".format(oldMrr)}\t\t\t${"%.4f".format(newMrr)}")
+        println("Queries:")
+        for (q in queries) {
+            val oldIds = legacy.getValue(q).take(3)
+            val newIds = bm25.getValue(q).take(3)
+            println(" - ${q.text}: expected=${q.expectedId} legacyTop3=$oldIds newTop3=$newIds")
+        }
+        println("=== end ===")
+
+        for (q in queries.filter { it.expectedId == null }) {
+            assertTrue("Legacy must return empty for '${q.text}'", legacy.getValue(q).isEmpty())
+            assertTrue("BM25 must return empty for '${q.text}'", bm25.getValue(q).isEmpty())
+        }
+
+        assertTrue("new recall@1 >= old recall@1 ($newR1 >= $oldR1)", newR1 >= oldR1)
+        assertTrue("new recall@3 > old recall@3 ($newR3 > $oldR3)", newR3 > oldR3)
+        assertTrue("new MRR >= old MRR ($newMrr >= $oldMrr)", newMrr >= oldMrr)
+    }
+
+    private fun fixedRetrievalCorpus(): List<KnowledgeSnippet> {
+        val random = kotlin.random.Random(20261001)
+        return buildList {
+            fun addSnippet(category: String, content: String) {
+                val id = size + 1L
+                val timestamp = 1_790_812_800_000L + random.nextInt(30) * 86_400_000L
+                add(KnowledgeSnippet(
+                    id = id,
+                    category = category,
+                    content = content,
+                    createdAt = timestamp,
+                    validFrom = timestamp,
+                    recordedAt = timestamp
+                ))
+            }
+
+            addSnippet("receiving", "AX19-7721 reached the Cairo depot on Tuesday.")
+            addSnippet("receiving", "BK42-6108 is waiting at the Alexandria pickup counter.")
+            addSnippet("receiving", "CF83-2914 return accepted at the Giza depot.")
+            addSnippet("receiving", "DM56-8213 tracking shows a customs hold.")
+            addSnippet("mobile", "com.acme.syncadapter crashes when the device wakes from sleep.")
+            addSnippet("mobile", "Expired credentials cause refresh failures in com.acme.fieldclock.")
+            addSnippet("mobile", "com.acme.stockscan sync crashes on devices with low storage.")
+            addSnippet("mobile", "Background retries are disabled in com.acme.routepad.")
+            addSnippet("operations", "Ledger readiness probe is /v2/ledger-ready.")
+            addSnippet("operations", "Catalog responds at /v3/catalog-pulse.")
+            addSnippet("operations", "Queue depth probe moved to /internal/queue-watch.")
+            addSnippet("operations", "Archive liveness route is /ops/archive-alive.")
+            addSnippet("connectivity", "شبكة CedarLoft متاحة للزوار في الطابق الثاني.")
+            addSnippet("connectivity", "قاعة التدريب تستخدم SaffronLab.")
+            addSnippet("connectivity", "انتقلت شبكة المكتب إلى PearlAnnex يوم الخميس.")
+            addSnippet("connectivity", "محطة الشحن تستخدم HarborDesk.")
+            addSnippet("receiving", "For late deliveries, leave parcels with the night concierge.")
+            addSnippet("mobile", "Rotate the signing certificate after the beta closes.")
+            addSnippet("operations", "موعد اجتماع الفريق صباح الثلاثاء لمراجعة التنبيهات.")
+            addSnippet("connectivity", "شبكة الضيوف تتوقف عند منتصف الليل وتعود عند السادسة.")
+            addSnippet("operations", "The warehouse shipment reconciliation audit reads from the backup server.")
+            addSnippet("mobile", "Pair the Android inventory scanner using office wifi before enrolling it.")
+
+            val locations = listOf("Cairo", "Giza", "Alexandria", "Mansoura", "Aswan", "Suez")
+            val rooms = listOf("الاستقبال", "المكتب", "المخزن", "قاعة التدريب", "الطابق الثاني")
+            val shifts = listOf("morning", "afternoon", "evening")
+            repeat(36) { index ->
+                val site = locations.random(random)
+                val room = rooms.random(random)
+                val shift = shifts.random(random)
+                val batch = 3100 + index
+                addSnippet("receiving", "$site $shift shift checked shipment delivery status for batch $batch at the warehouse.")
+                addSnippet("mobile", "$site $shift shift reproduced an Android background sync crash during token refresh on build $batch.")
+                addSnippet("operations", "$site $shift shift recorded production server health check status for deployment $batch.")
+                addSnippet("connectivity", "مراجعة حالة اتصال شبكة الضيوف في $room بعد تحديث جهاز التوزيع رقم $batch.")
+            }
+
+            repeat(5) {
+                val site = locations.random(random)
+                val room = rooms.random(random)
+                addSnippet("receiving", "$site warehouse handover. Shipment delivery status is pending for the afternoon route. " +
+                    "The order tracking sheet lists each shipment and delivery status. Review shipment tracking with the warehouse " +
+                    "before the next pickup. The return order delivery status stays pending until the dock confirms receipt.")
+                addSnippet("mobile", "$site Android triage notes. A background sync crash was reported during token refresh. " +
+                    "The background sync review covers reports of a token refresh failure and an Android sync crash. " +
+                    "Compare crash reports with the previous token refresh review before assigning the background sync issue.")
+                addSnippet("operations", "$site production server handover. Review health check endpoint status before deploying. " +
+                    "The production server status board records how each health check endpoint responded. Use the production " +
+                    "health check endpoint status during handover and record any server timeout on the same board.")
+                addSnippet("connectivity", "سجل متابعة شبكة المكتب في $room. تمت مراجعة حالة اتصال شبكة الضيوف بعد تحديث جهاز التوزيع. " +
+                    "سجل الفريق مشكلة اتصال wifi قرب محطة الشحن وراجع حالة اتصال شبكة الضيوف مرة أخرى. " +
+                    "تتضمن مراجعة تحديث شبكة المكتب فحص wifi SSID في قاعة التدريب وقياس الإشارة.")
+            }
+        }.shuffled(random)
+    }
 }

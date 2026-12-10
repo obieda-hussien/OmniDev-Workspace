@@ -204,7 +204,7 @@ class ChatHistoryMetadataRoomTest {
             helper.close()
             val db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
             try {
-                assertEquals(23, db.openHelper.readableDatabase.version)
+                assertEquals(OmniDevDatabase.ALL_MIGRATIONS.maxOf { it.endVersion }, db.openHelper.readableDatabase.version)
                 assertEquals("Fix Gradle tests", db.chatMessageDao().getBySession(1).single().content)
                 assertEquals("Legacy chosen title", db.chatSessionDao().getById(1)!!.title)
                 db.chatSessionDao().refreshHistoryMetadata(1)

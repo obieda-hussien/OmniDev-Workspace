@@ -316,7 +316,7 @@ class FileToolManager(
     override suspend fun executeTool(
         name: String,
         arguments: Map<String, String>,
-        scopePath: String?
+        scopePath: String?, origin: ToolOrigin?
     ): ToolExecutionResult {
         // Fallback to a safe temp directory if scopePath is not provided by the context
         val safeScopePath = if (scopePath.isNullOrBlank()) "/data/local/tmp" else scopePath 

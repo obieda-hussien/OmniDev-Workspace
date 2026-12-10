@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.CompletableDeferred
@@ -18,7 +19,7 @@ class TeamCompletionPipelineTest {
             ToolDefinition("read_file", "Read source", listOf(ToolParameter("path", "string", "Path"))),
             ToolDefinition("write_file", "Write source", listOf(ToolParameter("path", "string", "Path"))),
             ToolDefinition("run_terminal", "Run build tests", listOf(ToolParameter("command", "string", "Command"))))
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
             paths += arguments["path"].orEmpty()
             return if (name == "write_file" && failWrites) ToolExecutionResult("GITHUB_AUTH_REQUIRED: blocked", true,
@@ -164,7 +165,7 @@ class TeamCompletionPipelineTest {
         var calls = 0
         val empty = object : ToolManager {
             override fun getToolDefinitions() = emptyList<ToolDefinition>()
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = error("No tools needed")
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = error("No tools needed")
         }
         val team = SwarmOrchestrator(empty, completionProvider = { r -> calls++
             if (r.systemPrompt.orEmpty().contains("Omni Team Orchestrator")) CompletionResponse(

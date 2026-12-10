@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -12,7 +13,7 @@ class MentionExecutionTest {
     private class Tools : ToolManager {
         val executed = mutableListOf<String>()
         override fun getToolDefinitions() = listOf("web_search", "fetch_page", "read_file").map { ToolDefinition(it, it) }
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
             return ToolExecutionResult("verified content")
         }

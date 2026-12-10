@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.tools
 
 import com.omnidev.workspace.data.db.entities.KnowledgeSnippet
 import com.omnidev.workspace.domain.engine.LocalSpecialistAdvice
+import kotlin.math.ln
 
 /**
  * Shared retrieval engine for Omni Memory.
@@ -20,7 +21,69 @@ object HybridMemorySearchEngine {
         val reason: String
     )
 
+    data class Weights(
+        val semanticWeight: Double = 0.45,
+        val bm25Weight: Double = 0.35,
+        val exactPhraseBonus: Double = 0.12,
+        val tagCategoryBoost: Double = 0.05,
+        val recencyWeight: Double = 0.03,
+        val neuralWeight: Double = 0.04,
+        val contentFieldWeight: Double = 1.0,
+        val tagFieldWeight: Double = 1.6,
+        val categoryFieldWeight: Double = 1.2,
+        val k1: Double = 1.2,
+        val b: Double = 0.75,
+        val prefixCredit: Double = 0.35,
+        val minSemanticScore: Double = 0.15,
+        val minCombinedScore: Double = 0.10,
+        val useBm25: Boolean = true,
+        // legacy knobs (used only when useBm25 == false)
+        val legacyOverlapWeight: Double = 0.58,
+        val legacyPrefixWeight: Double = 0.16,
+        val legacyTagCoverageWeight: Double = 0.18,
+        val legacyCategoryCoverageWeight: Double = 0.08,
+        val legacySemanticWeight: Double = 0.52,
+        val legacyLexicalWeight: Double = 0.34,
+        val legacyExactPhraseBonus: Double = 0.14,
+        val legacyTagBoost: Double = 0.04
+    ) {
+        companion object {
+            val DEFAULT = Weights()
+            val LEGACY = Weights(
+                semanticWeight = 0.52,
+                bm25Weight = 0.34,
+                exactPhraseBonus = 0.14,
+                tagCategoryBoost = 0.04,
+                recencyWeight = 0.0,
+                neuralWeight = 0.04,
+                minSemanticScore = 0.15,
+                minCombinedScore = 0.08,
+                useBm25 = false
+            )
+        }
+    }
+
     private data class CacheKey(val id: Long, val fingerprint: Int)
+
+    private data class DocStats(
+        val snippet: KnowledgeSnippet,
+        val normalizedContent: String,
+        val normalizedTags: String,
+        val normalizedCategory: String,
+        val document: String,
+        val contentTokens: List<String>,
+        val tagTokens: List<String>,
+        val categoryTokens: List<String>,
+        val docTokens: List<String>,
+        val contentTf: Map<String, Int>,
+        val tagTf: Map<String, Int>,
+        val categoryTf: Map<String, Int>,
+        val docTokenSet: Set<String>,
+        val contentTokenSet: Set<String>,
+        val tagTokenSet: Set<String>,
+        val categoryTokenSet: Set<String>,
+        val length: Int
+    )
 
     private val embeddingCache = object : LinkedHashMap<CacheKey, FloatArray>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, FloatArray>?): Boolean =
@@ -31,6 +94,13 @@ object HybridMemorySearchEngine {
         query: String,
         corpus: List<KnowledgeSnippet>,
         topK: Int
+    ): List<Match> = rank(query, corpus, topK, Weights.DEFAULT)
+
+    fun rank(
+        query: String,
+        corpus: List<KnowledgeSnippet>,
+        topK: Int,
+        weights: Weights
     ): List<Match> {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank() || corpus.isEmpty() || topK <= 0) return emptyList()
@@ -40,88 +110,198 @@ object HybridMemorySearchEngine {
         if (normalizedQuery.isBlank() || queryTokens.isEmpty()) return emptyList()
 
         val queryEmbedding = OmniMemoryEmbedder.embed(cleanQuery)
+        val docs = corpus.mapNotNull { buildDoc(it) }
+        if (docs.isEmpty()) return emptyList()
 
-        val order = compareByDescending<Match> { it.score }.thenByDescending { it.snippet.createdAt }
-        val shortlist = corpus.asSequence()
-            .mapNotNull { snippet -> score(snippet, normalizedQuery, queryTokens, queryEmbedding) }
+        val maxCreated = docs.maxOfOrNull { it.snippet.createdAt } ?: 0L
+        val minCreated = docs.minOfOrNull { it.snippet.createdAt } ?: 0L
+        val createdRange = (maxCreated - minCreated).coerceAtLeast(1L)
+
+        val bm25Scores = if (weights.useBm25) bm25Scores(queryTokens, docs, weights) else emptyMap()
+
+        val order = compareByDescending<Match> { it.score }
+            .thenByDescending { it.snippet.createdAt }
+            .thenByDescending { it.snippet.id }
+        val shortlist = docs.asSequence()
+            .mapNotNull { doc -> score(doc, normalizedQuery, queryTokens, queryEmbedding, bm25Scores[doc.snippet.id] ?: 0.0, minCreated, createdRange, weights) }
             .sortedWith(order)
-            .take(maxOf(topK, NEURAL_SHORTLIST))
+            .take(maxOf(topK, RERANK_SHORTLIST))
             .toList()
         if (shortlist.size <= 1) return shortlist.take(topK)
-        val model = LocalSpecialistAdvice.models ?: return shortlist.take(topK)
-        val encodedQuery = model.embed(cleanQuery)
-        val rescored = shortlist.take(NEURAL_SHORTLIST).map { match ->
-            // The learned vector only reorders matches admitted by the existing relevance checks.
-            val snippet = match.snippet
-            val vector = model.embed("${snippet.content} ${snippet.tags} ${snippet.category}")
-            val similarity = OmniMemoryEmbedder.cosine(encodedQuery, vector).coerceIn(0f, 1f)
-            match.copy(score = (match.score + 0.04 * similarity).coerceAtMost(1.0))
-        } + shortlist.drop(NEURAL_SHORTLIST)
-        return rescored.sortedWith(order).take(topK)
+
+        val reranked = rerank(shortlist, cleanQuery, maxOf(topK, RERANK_SHORTLIST), weights)
+        return reranked.sortedWith(order).take(topK)
     }
 
-    private fun score(
-        snippet: KnowledgeSnippet,
-        normalizedQuery: String,
-        queryTokens: Set<String>,
-        queryEmbedding: FloatArray
-    ): Match? {
+    private fun buildDoc(snippet: KnowledgeSnippet): DocStats? {
         val normalizedContent = OmniMemoryEmbedder.normalizeText(snippet.content).trim().replace(WHITESPACE, " ")
         val normalizedTags = OmniMemoryEmbedder.normalizeText(snippet.tags).trim().replace(WHITESPACE, " ")
         val normalizedCategory = OmniMemoryEmbedder.normalizeText(snippet.category).trim().replace(WHITESPACE, " ")
         val document = listOf(normalizedContent, normalizedTags, normalizedCategory)
             .filter { it.isNotBlank() }
             .joinToString(" ")
-
         if (document.isBlank()) return null
+        val contentTokens = tokenizeList(normalizedContent)
+        val tagTokens = tokenizeList(normalizedTags)
+        val categoryTokens = tokenizeList(normalizedCategory)
+        val docTokens = contentTokens + tagTokens + categoryTokens
+        return DocStats(
+            snippet = snippet,
+            normalizedContent = normalizedContent,
+            normalizedTags = normalizedTags,
+            normalizedCategory = normalizedCategory,
+            document = document,
+            contentTokens = contentTokens,
+            tagTokens = tagTokens,
+            categoryTokens = categoryTokens,
+            docTokens = docTokens,
+            contentTf = termFreq(contentTokens),
+            tagTf = termFreq(tagTokens),
+            categoryTf = termFreq(categoryTokens),
+            docTokenSet = docTokens.toSet(),
+            contentTokenSet = contentTokens.toSet(),
+            tagTokenSet = tagTokens.toSet(),
+            categoryTokenSet = categoryTokens.toSet(),
+            length = docTokens.size.coerceAtLeast(1)
+        )
+    }
 
-        val documentTokens = tokenize(document)
-        val tagTokens = tokenize(normalizedTags)
-        val categoryTokens = tokenize(normalizedCategory)
+    private fun bm25Scores(queryTokens: Set<String>, docs: List<DocStats>, weights: Weights): Map<Long, Double> {
+        val n = docs.size.toDouble()
+        val avgdl = docs.map { it.length }.average().coerceAtLeast(1.0)
+        val df = mutableMapOf<String, Int>()
+        for (q in queryTokens) {
+            var count = 0
+            for (d in docs) {
+                if (containsTokenOrPrefix(q, d.docTokenSet, weights.prefixCredit) > 0.0) count++
+            }
+            df[q] = count
+        }
+        val raw = docs.associate { doc ->
+            var score = 0.0
+            for (q in queryTokens) {
+                val docFreq = df[q] ?: 0
+                val idf = ln(1.0 + (n - docFreq + 0.5) / (docFreq + 0.5))
+                score += weights.contentFieldWeight * bm25Field(q, doc.contentTf, doc.contentTokens.size, doc.contentTokenSet, avgdl, weights, idf)
+                score += weights.tagFieldWeight * bm25Field(q, doc.tagTf, doc.tagTokens.size, doc.tagTokenSet, avgdl, weights, idf)
+                score += weights.categoryFieldWeight * bm25Field(q, doc.categoryTf, doc.categoryTokens.size, doc.categoryTokenSet, avgdl, weights, idf)
+            }
+            doc.snippet.id to score
+        }
+        val maxScore = raw.values.maxOrNull() ?: 0.0
+        if (maxScore <= 0.0) return raw
+        return raw.mapValues { (_, v) -> (v / maxScore).coerceIn(0.0, 1.0) }
+    }
 
-        val exactPhrase = normalizedContent.contains(normalizedQuery) || normalizedTags.contains(normalizedQuery)
-        val overlap = coverage(queryTokens, documentTokens)
-        val tagCoverage = coverage(queryTokens, tagTokens)
-        val categoryCoverage = coverage(queryTokens, categoryTokens)
-        val prefixCoverage = prefixCoverage(queryTokens, documentTokens)
+    private fun bm25Field(
+        queryToken: String,
+        tfMap: Map<String, Int>,
+        fieldLength: Int,
+        fieldTokenSet: Set<String>,
+        avgdl: Double,
+        weights: Weights,
+        idf: Double
+    ): Double {
+        if (fieldLength <= 0) return 0.0
+        val exactTf = tfMap[queryToken] ?: 0
+        val credit = if (exactTf > 0) 1.0 else containsTokenOrPrefix(queryToken, fieldTokenSet, weights.prefixCredit)
+        if (credit <= 0.0) return 0.0
+        val tf = if (exactTf > 0) exactTf.toDouble() else credit
+        val denom = tf + weights.k1 * (1.0 - weights.b + weights.b * (fieldLength.toDouble() / avgdl))
+        if (denom <= 0.0) return 0.0
+        return idf * ((tf * (weights.k1 + 1.0)) / denom) * credit
+    }
 
+    private fun containsTokenOrPrefix(queryToken: String, tokens: Set<String>, prefixCredit: Double): Double {
+        if (tokens.contains(queryToken)) return 1.0
+        // partial credit for prefix match inside BM25 rather than separate additive bucket
+        var best = 0.0
+        for (t in tokens) {
+            if (t.startsWith(queryToken) || queryToken.startsWith(t)) {
+                val minLen = minOf(t.length, queryToken.length).toDouble()
+                val maxLen = maxOf(t.length, queryToken.length).toDouble()
+                val ratio = (minLen / maxLen) * prefixCredit
+                if (ratio > best) best = ratio
+            }
+        }
+        return best
+    }
+
+    private fun score(
+        doc: DocStats,
+        normalizedQuery: String,
+        queryTokens: Set<String>,
+        queryEmbedding: FloatArray,
+        bm25Normalized: Double,
+        minCreated: Long,
+        createdRange: Long,
+        weights: Weights
+    ): Match? {
+        val exactPhrase = doc.normalizedContent.contains(normalizedQuery) || doc.normalizedTags.contains(normalizedQuery)
+        val tagCoverage = coverage(queryTokens, doc.tagTokenSet)
+        val categoryCoverage = coverage(queryTokens, doc.categoryTokenSet)
         val semantic = OmniMemoryEmbedder
-            .cosine(queryEmbedding, embeddingFor(snippet))
+            .cosine(queryEmbedding, embeddingFor(doc.snippet))
             .coerceAtLeast(0f)
             .toDouble()
 
-        val lexical = (
-            overlap * 0.58 +
-                prefixCoverage * 0.16 +
-                tagCoverage * 0.18 +
-                categoryCoverage * 0.08
-            ).coerceIn(0.0, 1.0)
-
-        var combined = semantic * 0.52 + lexical * 0.34
-        if (exactPhrase) combined += 0.14
-        if (tagCoverage >= 0.5) combined += 0.04
+        val lexical: Double
+        var combined: Double
+        if (weights.useBm25) {
+            lexical = bm25Normalized.coerceIn(0.0, 1.0)
+            val tagCat = ((tagCoverage * 0.7) + (categoryCoverage * 0.3)).coerceIn(0.0, 1.0)
+            val recency = ((doc.snippet.createdAt - minCreated).toDouble() / createdRange.toDouble()).coerceIn(0.0, 1.0)
+            combined = semantic * weights.semanticWeight + lexical * weights.bm25Weight + tagCat * weights.tagCategoryBoost + recency * weights.recencyWeight
+            if (exactPhrase) combined += weights.exactPhraseBonus
+        } else {
+            val overlap = coverage(queryTokens, doc.docTokenSet)
+            val prefixCoverage = prefixCoverage(queryTokens, doc.docTokenSet)
+            lexical = (
+                overlap * weights.legacyOverlapWeight +
+                    prefixCoverage * weights.legacyPrefixWeight +
+                    tagCoverage * weights.legacyTagCoverageWeight +
+                    categoryCoverage * weights.legacyCategoryCoverageWeight
+                ).coerceIn(0.0, 1.0)
+            combined = semantic * weights.legacySemanticWeight + lexical * weights.legacyLexicalWeight
+            if (exactPhrase) combined += weights.legacyExactPhraseBonus
+            if (tagCoverage >= 0.5) combined += weights.legacyTagBoost
+        }
         combined = combined.coerceIn(0.0, 1.0)
 
         // Hash embeddings can collide. Require either lexical evidence or a meaningful semantic
         // signal before a candidate can enter the result set.
-        if (!exactPhrase && lexical <= 0.0 && semantic < MIN_SEMANTIC_SCORE) return null
-        if (combined < MIN_COMBINED_SCORE) return null
+        if (!exactPhrase && lexical <= 0.0 && semantic < weights.minSemanticScore) return null
+        if (combined < weights.minCombinedScore) return null
 
         val reason = when {
             exactPhrase -> "exact phrase"
             tagCoverage >= 0.5 -> "tags + semantic"
-            overlap >= 0.5 -> "keyword + semantic"
+            lexical >= 0.5 -> "keyword + semantic"
             semantic >= 0.45 -> "strong semantic"
             else -> "semantic"
         }
 
         return Match(
-            snippet = snippet,
+            snippet = doc.snippet,
             score = combined,
             semanticScore = semantic,
             lexicalScore = lexical,
             reason = reason
         )
+    }
+
+    private fun rerank(shortlist: List<Match>, query: String, limit: Int, weights: Weights): List<Match> {
+        val top = shortlist.take(limit)
+        val model = LocalSpecialistAdvice.models ?: return top
+        val encodedQuery = model.embed(query)
+        return shortlist.mapIndexed { index, match ->
+            if (index >= limit) return@mapIndexed match
+            // The learned vector only reorders matches admitted by the existing relevance checks.
+            val snippet = match.snippet
+            val vector = model.embed("${snippet.content} ${snippet.tags} ${snippet.category}")
+            val similarity = OmniMemoryEmbedder.cosine(encodedQuery, vector).coerceIn(0f, 1f)
+            match.copy(score = (match.score + weights.neuralWeight * similarity).coerceAtMost(1.0))
+        }
     }
 
     private fun embeddingFor(snippet: KnowledgeSnippet): FloatArray {
@@ -147,6 +327,21 @@ object HybridMemorySearchEngine {
             .take(MAX_QUERY_TOKENS)
             .toSet()
 
+    private fun tokenizeList(normalized: String): List<String> =
+        normalized
+            .split(WHITESPACE)
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+            .take(MAX_QUERY_TOKENS)
+            .toList()
+
+    private fun termFreq(tokens: List<String>): Map<String, Int> {
+        val m = LinkedHashMap<String, Int>()
+        for (t in tokens) m[t] = (m[t] ?: 0) + 1
+        return m
+    }
+
     private fun coverage(query: Set<String>, candidate: Set<String>): Double {
         if (query.isEmpty() || candidate.isEmpty()) return 0.0
         return query.count { it in candidate }.toDouble() / query.size.toDouble()
@@ -163,11 +358,9 @@ object HybridMemorySearchEngine {
     }
 
     private val WHITESPACE = Regex("\\s+")
-    private const val NEURAL_SHORTLIST = 24
+    private const val RERANK_SHORTLIST = 30
     private const val MAX_QUERY_TOKENS = 64
     private const val MAX_EMBEDDING_CACHE = 4096
-    private const val MIN_SEMANTIC_SCORE = 0.15
-    private const val MIN_COMBINED_SCORE = 0.08
 
     private val STOP_WORDS = setOf(
         "the", "a", "an", "and", "or", "is", "are", "to", "of", "for", "in", "on",

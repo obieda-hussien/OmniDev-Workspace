@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -12,7 +13,7 @@ class TeamDependencyRepairTest {
         var workerRequests = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("github_manager", "Read GitHub source"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = error("No tool selected")
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = error("No tool selected")
         }
         val team = SwarmOrchestrator(tools, completionProvider = { r ->
             if (r.systemPrompt.orEmpty().contains("Omni Team Orchestrator")) {
