@@ -24,7 +24,6 @@ import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import com.omnidev.workspace.data.background.BackgroundChatRuntime
-import com.omnidev.workspace.data.background.BackgroundChatTaskStore
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -106,18 +105,7 @@ internal object NotificationAutopilot {
         serializeWake {
             if (!ensureLoaded(app) || stopped.get()) return@serializeWake
             runCatching {
-                wakeStore(app).resumePending(
-                    nowMs = System.currentTimeMillis(),
-                    recoverIfLive = { token ->
-                        if (BackgroundChatTaskStore.get(app, token)?.isTerminal == false) {
-                            // A listener can restart the process before the chat runtime starts.
-                            // Recovery uses the same onRunFinished callback as an uninterrupted run.
-                            BackgroundChatRuntime.ensureStarted(app)
-                        }
-                        BackgroundChatTaskStore.get(app, token)?.isTerminal == false
-                    },
-                    start = { startBatch(app, it) },
-                )
+                resumePending(app, wakeStore(app), System.currentTimeMillis())
             }
         }
     }
@@ -282,9 +270,26 @@ internal object NotificationAutopilot {
             }
             val next = matched ?: return@serializeWake
             mutable.update { it.copy(rule = next.rule, error = null) }
-            runCatching { store.startPending(next, nowMs) { startBatch(app, it) } }
+            runCatching { resumePending(app, store, nowMs) }
             if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }
+    }
+
+    private suspend fun resumePending(context: Context, store: NotificationWakeStore, nowMs: Long) {
+        store.resumePending(
+            nowMs = nowMs,
+            recoverIfLive = { token ->
+                val run = BackgroundChatRuntime.expireInactiveWakeRun(context, token, nowMs)
+                if (run?.isTerminal == false) {
+                    BackgroundChatRuntime.ensureStarted(context)
+                    true
+                } else {
+                    if (run != null) runCatching { AutopilotControl.recordRunState(context, token, run.state) }
+                    false
+                }
+            },
+            start = { startBatch(context, it) },
+        )
     }
 
     fun onRunFinished(context: Context, token: String, state: String, reply: suspend () -> Boolean) {

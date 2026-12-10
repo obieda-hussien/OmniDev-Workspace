@@ -120,13 +120,13 @@ internal class NotificationWakeStore(
 
     suspend fun resumePending(
         nowMs: Long,
-        recoverIfLive: (String) -> Boolean,
+        recoverIfLive: suspend (String) -> Boolean,
         start: suspend (List<NotificationWakeEvent>) -> String?,
     ): String? {
         val state = read()
         val token = state.activeRunToken ?: return startPending(state, nowMs, start)
         if (recoverIfLive(token)) return null
-        return clearAndDrain(state, nowMs, start)
+        return finishRun(token, nowMs, start)
     }
 
     suspend fun finishRun(

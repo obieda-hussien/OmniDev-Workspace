@@ -175,6 +175,46 @@ class NotificationWakeStoreTest {
         assertEquals(listOf(listOf(owed.timestampMs)), batches)
     }
 
+    @Test
+    fun staleRunningTokenDrainsTwoOwedWakesOnce() = runBlocking {
+        val firstOwed = queueWakeBehindInterruptedRun()
+        val secondOwed = firstOwed.copy(timestampMs = firstOwed.timestampMs + 1)
+        val store = openStore()
+        assertNotNull(store.receive(secondOwed, now + 2, mayStart = false))
+
+        val updatedAt = now
+        var taskState = "RUNNING"
+        var failures = 0
+        val batches = mutableListOf<List<Long>>()
+        val start: suspend (List<NotificationWakeEvent>) -> String = { batch ->
+            batches += batch.map { it.timestampMs }
+            "follow-up"
+        }
+        fun recoverIfLive(token: String, at: Long): Boolean {
+            assertEquals("interrupted", token)
+            if (taskState == "RUNNING" && AutopilotWakeRun.isInactive(updatedAt, at)) {
+                taskState = "FAILED"
+                failures++
+            }
+            return taskState == "RUNNING"
+        }
+
+        val deadline = updatedAt + 90_000L
+        assertNull(store.resumePending(deadline - 1, { recoverIfLive(it, deadline - 1) }, start))
+        assertEquals("RUNNING", taskState)
+        assertEquals("follow-up", openStore().resumePending(deadline, { recoverIfLive(it, deadline) }, start))
+        assertEquals("FAILED", taskState)
+        assertEquals(1, failures)
+        assertNull(store.finishRun("interrupted", deadline + 1, start))
+        assertEquals("follow-up", store.read().activeRunToken)
+        assertEquals(listOf(firstOwed.timestampMs, secondOwed.timestampMs),
+            store.read().pending.filter { it.handledByRun == "follow-up" }.map { it.timestampMs })
+        assertEquals(emptyList<NotificationWakeEvent>(), store.read().pending.filter { it.owedRun })
+        assertNull(store.finishRun("follow-up", deadline + 2, start))
+        assertNull(store.resumePending(deadline + 3, { error("No active token expected") }, start))
+        assertEquals(listOf(listOf(firstOwed.timestampMs, secondOwed.timestampMs)), batches)
+    }
+
     private suspend fun queueWakeBehindInterruptedRun(): NotificationWakeEvent {
         val store = openStore()
         val first = requireNotNull(store.receive(event, now, mayStart = true))
