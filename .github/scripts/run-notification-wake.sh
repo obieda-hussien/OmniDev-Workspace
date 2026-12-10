@@ -275,3 +275,111 @@ if ! grep -q 'OK (1 test)' <<< "$reply"; then
 fi
 echo '--- stand-in reply log'
 timeout 60 adb logcat -d -s StandInReply | tail -5 || true
+
+echo '--- experiment 3: kill the app while a run is in flight, then restart'
+before_token=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+echo "  before_token=${before_token:-absent}"
+adbq shell am start -n com.whatsapp/.PostConversation --es conversation "$conversation" --es text mid-run-kill > /dev/null || echo '  the post command returned non-zero, continuing'
+
+run_token=
+for _ in $(seq 1 30); do
+  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
+  current_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  if [[ -n "$current_token" && "$current_token" != "$before_token" ]]; then
+    run_token="$current_token"
+    break
+  fi
+  sleep 2
+done
+if [[ -z "$run_token" ]]; then
+  echo '::error::The second wake did not start a run'
+  exit 1
+fi
+echo "  run_token=${run_token}"
+
+task_run_field() {
+  local field="$1"
+  local raw
+  raw=$(adbq shell run-as "$app" cat shared_prefs/background_chat_runs_v1.xml 2>/dev/null | tr -d '\r' \
+    | sed 's/&quot;/"/g' \
+    | sed 's/{"token":/\n{"token":/g' \
+    | grep -F "\"token\":\"$run_token\"" || true)
+  if [[ -z "$raw" ]]; then
+    return 0
+  fi
+  case "$field" in
+    state)
+      printf '%s\n' "$raw" | grep -o '"state":"[A-Z_]*"' | cut -d'"' -f4 | tail -1 || true
+      ;;
+    attempts)
+      printf '%s\n' "$raw" | grep -o '"attempts":[0-9]*' | cut -d: -f2 | tail -1 || true
+      ;;
+  esac
+}
+
+state_before=$(task_run_field state)
+attempts_before=$(task_run_field attempts)
+echo "  attempts_before=${attempts_before:-unknown} state_before=${state_before:-unknown}"
+
+echo '  killing the process as root (mid-run)'
+timeout 60 adb root || true
+root_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid=0'; then
+    root_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$root_ready" ]]; then
+  echo '::error::adbd did not come back as root'
+  exit 1
+fi
+pid_before_mid_kill="$(app_pid)"
+kill_out=$(adbq shell kill -9 "$pid_before_mid_kill" 2>&1) || true
+printf '%s\n' "$kill_out"
+pid_after_mid_kill="$(app_pid)"
+for _ in $(seq 1 20); do
+  [[ "$(app_pid)" == "$pid_before_mid_kill" ]] || break
+  sleep 1
+done
+timeout 30 adb unroot || true
+unroot_ready=
+for _ in $(seq 1 30); do
+  if timeout 10 adb shell id 2>/dev/null | tr -d '\r' | grep -q 'uid='; then
+    unroot_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$unroot_ready" ]]; then
+  echo '::error::adbd did not come back after unroot'
+  exit 1
+fi
+echo "FINDING mid-run kill: pid before=${pid_before_mid_kill:-absent}; after kill=${pid_after_mid_kill:-absent}"
+
+echo '  restarting the app'
+timeout 60 adb shell am start -W -n "$app/com.omnidev.workspace.MainActivity" > /dev/null
+sleep 10
+
+state_after=
+attempts_after=
+recovered=
+for _ in $(seq 1 24); do
+  state_after=$(task_run_field state)
+  attempts_after=$(task_run_field attempts)
+  if [[ -n "$attempts_after" && -n "$attempts_before" && "$attempts_after" -gt "$attempts_before" ]]; then
+    recovered=1
+    break
+  fi
+  if [[ "$state_after" == "RECOVERING" || "$state_after" == "COMPLETED" || "$state_after" == "FAILED" || "$state_after" == "CANCELLED" ]]; then
+    recovered=1
+    break
+  fi
+  sleep 5
+done
+echo "FINDING restart recovery: task=${state_after:-unknown} attempts=${attempts_before:-unknown}->${attempts_after:-unknown}"
+if [[ -z "$recovered" && "$state_after" == "$state_before" && "$attempts_after" == "$attempts_before" ]]; then
+  echo '::error::The interrupted run was never picked up after restart'
+  exit 1
+fi
