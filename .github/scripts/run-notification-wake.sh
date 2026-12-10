@@ -181,6 +181,27 @@ fi
 if [[ -n "$last_run_token" ]]; then token=present; else token=absent; fi
 echo "FINDING run after kill: wake=${wake_ms} lastRunAt=${last_run_at} token=${token} state=${last_run_state:-unknown}"
 
+echo '--- waiting for the run to end (state must leave RUNNING)'
+run_end_state=
+run_end_token=
+run_ended=
+for _ in $(seq 1 90); do
+  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
+  run_end_state=$(printf '%s\n' "$control_raw" | grep -o '"lastRunState":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  run_end_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  if [[ "$run_end_state" == "COMPLETED" || "$run_end_state" == "FAILED" || "$run_end_state" == "CANCELLED" ]]; then
+    run_ended=1
+    break
+  fi
+  sleep 2
+done
+if [[ -z "$run_ended" ]]; then
+  echo '::error::The run never recorded a terminal state'
+  exit 1
+fi
+if [[ -n "$run_end_token" ]]; then end_token=present; else end_token=absent; fi
+echo "FINDING run end after kill: state=${run_end_state} token=${end_token}"
+
 echo '--- experiment 2: force-stop, then post'
 echo '  force-stopping the app'; adbq shell am force-stop "$app"
 sleep 1
