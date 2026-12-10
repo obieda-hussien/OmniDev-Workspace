@@ -79,6 +79,7 @@ object HybridMemorySearchEngine {
         val tagTf: Map<String, Int>,
         val categoryTf: Map<String, Int>,
         val docTokenSet: Set<String>,
+        val contentTokenSet: Set<String>,
         val tagTokenSet: Set<String>,
         val categoryTokenSet: Set<String>,
         val length: Int
@@ -158,6 +159,7 @@ object HybridMemorySearchEngine {
             tagTf = termFreq(tagTokens),
             categoryTf = termFreq(categoryTokens),
             docTokenSet = docTokens.toSet(),
+            contentTokenSet = contentTokens.toSet(),
             tagTokenSet = tagTokens.toSet(),
             categoryTokenSet = categoryTokens.toSet(),
             length = docTokens.size.coerceAtLeast(1)
@@ -180,7 +182,7 @@ object HybridMemorySearchEngine {
             for (q in queryTokens) {
                 val docFreq = df[q] ?: 0
                 val idf = ln(1.0 + (n - docFreq + 0.5) / (docFreq + 0.5))
-                score += weights.contentFieldWeight * bm25Field(q, doc.contentTf, doc.contentTokens.size, doc.docTokenSet, avgdl, weights, idf)
+                score += weights.contentFieldWeight * bm25Field(q, doc.contentTf, doc.contentTokens.size, doc.contentTokenSet, avgdl, weights, idf)
                 score += weights.tagFieldWeight * bm25Field(q, doc.tagTf, doc.tagTokens.size, doc.tagTokenSet, avgdl, weights, idf)
                 score += weights.categoryFieldWeight * bm25Field(q, doc.categoryTf, doc.categoryTokens.size, doc.categoryTokenSet, avgdl, weights, idf)
             }
