@@ -76,7 +76,7 @@ sleep 10
 
 echo '--- arming the watch from the app itself'
 seed_ok=
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4 5; do
   adbq shell am force-stop "$app" || true
   seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
     -e conversation "$conversation" "$runner" || true)
@@ -85,9 +85,14 @@ for attempt in 1 2 3; do
     seed_ok=1
     break
   fi
-  if [[ "$attempt" -lt 3 ]]; then
+  timeout 30 adb logcat -d -s AndroidRuntime | tail -5 || true
+  if [[ "$attempt" -lt 5 ]]; then
     echo "  the seed attempt $attempt did not pass, retrying"
-    sleep 5
+    case "$attempt" in
+      1) sleep 5 ;;
+      2) sleep 15 ;;
+      *) sleep 30 ;;
+    esac
   fi
 done
 if [[ -z "$seed_ok" ]]; then
