@@ -46,8 +46,12 @@ class TeamRecallProfileTest {
                 knowledge.insert(KnowledgeSnippet(category = "user_preference", content = memoryText, tags = "fixture"))
                 val tools = object : ToolManager {
                     override fun getToolDefinitions() = emptyList<ToolDefinition>()
-                    override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) =
-                        error("This run uses tool-free workers")
+                    override suspend fun executeTool(
+                        name: String,
+                        arguments: Map<String, String>,
+                        scopePath: String?,
+                        origin: com.omnidev.workspace.data.tools.ToolOrigin?
+                    ) = error("This run uses tool-free workers")
                 }
                 val synthesisPrompts = mutableListOf<String>()
                 val team = SwarmOrchestrator(
