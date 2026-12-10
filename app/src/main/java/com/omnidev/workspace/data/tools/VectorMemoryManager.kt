@@ -85,10 +85,11 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
         if (query.isBlank()) return ToolExecutionResult("Search query cannot be blank.", isError = true)
 
         val topK = args["top_k"]?.toIntOrNull()?.coerceIn(1, 20) ?: 5
-        val corpus = knowledgeDao.getAll()
+        val corpus = knowledgeDao.currentAll()
         if (corpus.isEmpty()) return ToolExecutionResult("Omni Memory is empty.")
 
         val matches = HybridMemorySearchEngine.rank(query, corpus, topK)
+            .filter { MemoryTemporal.isCurrentAt(it.snippet, System.currentTimeMillis()) }
         if (matches.isEmpty()) {
             return ToolExecutionResult("No relevant Omni Memory entries found for: \"$query\"")
         }
@@ -109,7 +110,7 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
 
         val source = knowledgeDao.findById(id)
             ?: return ToolExecutionResult("No memory entry found with id=$id", isError = true)
-        val corpus = knowledgeDao.getAll().filter { it.id != id }
+        val corpus = knowledgeDao.currentAll().filter { it.id != id }
         if (corpus.isEmpty()) return ToolExecutionResult("No other Omni Memory entries to compare against.")
 
         val query = buildString {
@@ -118,6 +119,7 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
             if (source.category.isNotBlank()) append(" ${source.category}")
         }
         val matches = HybridMemorySearchEngine.rank(query, corpus, topK)
+            .filter { MemoryTemporal.isCurrentAt(it.snippet, System.currentTimeMillis()) }
         if (matches.isEmpty()) return ToolExecutionResult("No similar memories found for entry id=$id")
 
         val formatted = matches.joinToString("\n\n") { match ->
