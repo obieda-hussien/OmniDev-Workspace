@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -14,7 +15,7 @@ class AgentPipelineRecoveryTest {
             ToolDefinition(if (count == 1) "read_file" else "tool_$it", "operation_$it", listOf(ToolParameter("path", "string", "Path")))
         }
         override fun getToolDefinitions() = definitions
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
             return ToolExecutionResult("verified file content")
         }

@@ -23,12 +23,14 @@ interface ToolManager {
      * @param scopePath The user's active target context directory. File-based tools
      * must validate paths against this scope. Non-file tools
      * (e.g., system toggles, web search) can safely ignore it.
+     * @param origin Optional provenance of the call for tools that persist derived data.
      * @return The [ToolExecutionResult] containing the outcome or error message.
      */
     suspend fun executeTool(
         name: String,
         arguments: Map<String, String>,
-        scopePath: String? = null
+        scopePath: String? = null,
+        origin: ToolOrigin? = null
     ): ToolExecutionResult
 }
 

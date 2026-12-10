@@ -48,10 +48,13 @@ fun MemoryExplorerScreen(knowledgeDao: KnowledgeDao, onNavigateBack: () -> Unit)
     LaunchedEffect(categories, loaded) { if (loaded != null && category != null && category !in categories) category = null }
     val filtered = remember(snippets, query, category, oldestFirst) {
         val search = query.trim()
-        snippets.filter {
+        val matched = snippets.filter {
             (category == null || it.category == category) &&
                 (search.isBlank() || listOf(it.content, it.tags, it.category).any { text -> text.contains(search, true) })
-        }.let { if (oldestFirst) it.sortedBy { row -> row.createdAt } else it.sortedByDescending { row -> row.createdAt } }
+        }
+        val byCreated = if (oldestFirst) compareBy<KnowledgeSnippet> { row -> row.createdAt }
+            else compareByDescending<KnowledgeSnippet> { row -> row.createdAt }
+        matched.sortedWith(compareBy<KnowledgeSnippet> { row -> row.validTo != null }.then(byCreated))
     }
     if (editTarget != null || adding) {
         val target = editTarget
@@ -148,11 +151,18 @@ private fun MemoryCard(snippet: KnowledgeSnippet, onEdit: () -> Unit, onDelete: 
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(prettyCategory(snippet.category), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            if (snippet.validTo != null) {
+                Text("No longer current", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
             SelectionContainer {
                 Text(snippet.content, style = MaterialTheme.typography.bodyLarge, maxLines = if (expanded) Int.MAX_VALUE else 4,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (snippet.tags.isNotBlank()) Text("Tags · ${snippet.tags}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            memorySourceLabel(snippet.sourceType, snippet.sourceRef)?.let { source ->
+                Text(source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(snippet.createdAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Read full memory") }
@@ -187,3 +197,15 @@ private fun MemoryEditDialog(initial: KnowledgeSnippet?, saving: Boolean, error:
 
 private fun prettyCategory(category: String): String = category.split('_', '-', ' ').filter { it.isNotBlank() }
     .joinToString(" ") { it.replaceFirstChar { character -> character.uppercase() } }.ifBlank { "General" }
+
+internal fun memorySourceLabel(sourceType: String, sourceRef: String): String? {
+    val type = sourceType.trim()
+    if (type.isBlank()) return null
+    val label = when (type.lowercase()) {
+        "chat_message" -> "from a chat message"
+        else -> "from " + type.replace('_', ' ').replace('-', ' ').trim()
+    }
+    val ref = sourceRef.trim()
+    val shortRef = if (ref.length > 8) ref.take(8) else ref
+    return if (shortRef.isBlank()) label else "$label · $shortRef"
+}

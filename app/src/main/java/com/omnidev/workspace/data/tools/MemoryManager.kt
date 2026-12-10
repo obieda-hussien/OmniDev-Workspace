@@ -73,11 +73,11 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
         )
     )
 
-    suspend fun executeTool(name: String, arguments: Map<String, String>): ToolExecutionResult =
+    suspend fun executeTool(name: String, arguments: Map<String, String>, origin: ToolOrigin? = null): ToolExecutionResult =
         withContext(Dispatchers.IO) {
             if (!preferences().permitsMemoryTool(name, arguments)) return@withContext ToolExecutionResult("Saved memory is disabled. Enable Use saved memories in Your profile to store or search facts.", isError = true)
             when (name) {
-                "remember_fact" -> rememberFact(arguments)
+                "remember_fact" -> rememberFact(arguments, origin)
                 "search_knowledge" -> searchKnowledge(arguments)
                 "update_memory" -> updateMemory(arguments)
                 "delete_memory" -> deleteMemory(arguments)
@@ -85,7 +85,7 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
             }
         }
 
-    private suspend fun rememberFact(args: Map<String, String>): ToolExecutionResult {
+    private suspend fun rememberFact(args: Map<String, String>, origin: ToolOrigin?): ToolExecutionResult {
         val rawContent = args["content"]
             ?: return ToolExecutionResult("Missing required argument: content", isError = true)
         val category = args["category"]?.takeIf { it.isNotBlank() }?.lowercase()?.trim() ?: "general"
@@ -128,7 +128,9 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
                 tags = tags,
                 createdAt = now,
                 validFrom = now,
-                recordedAt = now
+                recordedAt = now,
+                sourceType = origin?.sourceType.orEmpty(),
+                sourceRef = origin?.sourceRef.orEmpty()
             )
         )
         return ToolExecutionResult(

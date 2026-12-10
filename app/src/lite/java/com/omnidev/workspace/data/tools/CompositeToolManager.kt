@@ -57,7 +57,7 @@ class CompositeToolManager(
         addAll(MessageSearchTool.getToolDefinitions())
     })
 
-    override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+    override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
         TierToolGate.denyReason(name)?.let { return ToolExecutionResult(it, true) }
         com.omnidev.workspace.domain.engine.ToolCallPreflight(getToolDefinitions()).check(
             com.omnidev.workspace.data.model.ToolCall("lite", name, arguments))?.let { return it }
@@ -74,7 +74,7 @@ class CompositeToolManager(
         agentBrainTools?.execute(name, arguments)?.let { return it }
         causalChainPlannerTool?.execute(name, arguments)?.let { return it }
         progressiveTrustTool?.execute(name, arguments)?.let { return it }
-        if (name in memoryManager.getToolDefinitions().map { it.name }) return memoryManager.executeTool(name, arguments)
+        if (name in memoryManager.getToolDefinitions().map { it.name }) return memoryManager.executeTool(name, arguments, origin)
         if (name.startsWith("vector_")) return vectorMemoryManager?.executeTool(name, arguments) ?: ToolExecutionResult("Memory unavailable", true)
         return when (name) {
             "compress_context" -> ContextCompressionTool.result()
