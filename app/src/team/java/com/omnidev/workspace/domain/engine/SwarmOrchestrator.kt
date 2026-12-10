@@ -211,6 +211,16 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
             ?: ModelRegistry.getModelById(orchestratorModelId)
         val orchestratorApiKey = apiKeyRepository?.getApiKey(orchestratorModel.provider)
         val runtimeClock = currentRuntimeClock()
+        val recallContext = try {
+            listOfNotNull(
+                memoryManager?.buildKnowledgeContext(includeSkills = false)?.take(4_000),
+                memoryManager?.buildHistoryContext(rootObjective, sessionId)
+            ).joinToString("\n\n")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ""
+        }
 
         val restoredPlan = durable?.plan(revision)
         val runtimeTasks = if (restoredPlan != null) restoredPlan.tasks else {
@@ -225,6 +235,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 appendLine(mentionFocus.prompt())
                 appendLine(focusContext)
                 appendLine(profileContext)
+                if (recallContext.isNotBlank()) appendLine(recallContext)
                 appendLine("RUNTIME CLOCK: $runtimeClock")
                 if (godModeEnabled) {
                     appendLine("God Mode flag is enabled, but actual privilege still depends on runtime tool evidence.")
@@ -686,7 +697,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 scopePath = scopePath,
                 enableThinking = enableDeepThinking && orchestratorModel.supportsThinking,
                 observedTokens = observedTeamTokens,
-                profileContext = profileContext,
+                profileContext = if (recallContext.isBlank()) profileContext else "$profileContext\n$recallContext",
                 selectedSkillContext = focusContext,
                 onStart = { send(SwarmEvent.SynthesisStarted) }
             ) ?: deterministicEvidenceSummary(completed, failed, skipped)

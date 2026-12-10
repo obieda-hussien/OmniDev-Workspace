@@ -522,9 +522,11 @@ class ExternalAgentGatewayService : Service() {
                 throw IllegalArgumentException("Team mode is not included in this build")
             }
             if (request.mode == AgentClientMode.TEAM) {
+                val quickAnswerInstruction = runtime.settingsRepository.observeProfilePersonalization().first()
+                    .quickAnswerInstruction().orEmpty()
                 runTeam(
                     runtime, request, callback, sessionId, history, executionPrompt,
-                    modelId, scopePath, deepThinking
+                    modelId, scopePath, deepThinking, quickAnswerInstruction
                 )
             } else {
                 runAgent(
@@ -745,7 +747,8 @@ class ExternalAgentGatewayService : Service() {
         prompt: String,
         modelId: String,
         scopePath: String,
-        deepThinking: Boolean
+        deepThinking: Boolean,
+        userContext: String
     ) {
         var assistant = ChatMessage(
             role = MessageRole.ASSISTANT,
@@ -779,7 +782,9 @@ class ExternalAgentGatewayService : Service() {
                 orchestratorModelId = modelId,
                 workerModelId = modelId,
                 scopePath = scopePath,
-                enableDeepThinking = deepThinking
+                enableDeepThinking = deepThinking,
+                userContext = userContext,
+                sessionId = sessionId
             ).collect { event ->
                 appendTeamConsole(console, event)
                 when (event) {

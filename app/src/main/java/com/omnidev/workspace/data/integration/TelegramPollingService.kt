@@ -1438,7 +1438,10 @@ class TelegramPollingService : Service() {
                             orchestratorModelId = orchestratorModelId,
                             workerModelId = workerModelId,
                             scopePath = scope,
-                            userContext = execution.recoveryContext.orEmpty()
+                            userContext = listOfNotNull(
+                                execution.recoveryContext,
+                                settingsRepository.observeProfilePersonalization().first().quickAnswerInstruction()
+                            ).joinToString("\n")
                         ).collect { event ->
                             when (event) {
                                 is com.omnidev.workspace.domain.engine.SwarmEvent.Completed ->
