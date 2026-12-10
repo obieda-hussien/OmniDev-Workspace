@@ -35,7 +35,7 @@ class TeamRecallProfileTest {
         val database = Room.inMemoryDatabaseBuilder(context, OmniDevDatabase::class.java).build()
         val topic = "recallfixture" + UUID.randomUUID().toString().replace("-", "")
         val memoryText = "Saved memory fixture"
-        val historyText = "$topic came from an older conversation."
+        val historyText = "We talked about $topic, so explain the older conversation about $topic."
         try {
             val session = chats.chatSessionDao().insert(ChatSessionEntity(title = topic))
             try {
