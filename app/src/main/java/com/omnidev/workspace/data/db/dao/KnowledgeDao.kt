@@ -33,6 +33,18 @@ interface KnowledgeDao {
     @Query("SELECT * FROM knowledge_snippets WHERE category = :category ORDER BY createdAt DESC")
     suspend fun findByCategory(category: String): List<KnowledgeSnippet>
 
+    /** Load current (non-invalidated) snippets for a given category. */
+    @Query("SELECT * FROM knowledge_snippets WHERE category = :category AND validTo IS NULL ORDER BY createdAt DESC")
+    suspend fun currentByCategory(category: String): List<KnowledgeSnippet>
+
+    /** Mark a snippet as no longer current. */
+    @Query("UPDATE knowledge_snippets SET validTo = :at, invalidatedAt = :at WHERE id = :id")
+    suspend fun invalidate(id: Long, at: Long)
+
+    /** Load all current snippets as a one-time snapshot (used by retrieval). */
+    @Query("SELECT * FROM knowledge_snippets WHERE validTo IS NULL ORDER BY createdAt DESC")
+    suspend fun currentAll(): List<KnowledgeSnippet>
+
     /** Observe all snippets ordered newest-first (for a management UI). */
     @Query("SELECT * FROM knowledge_snippets ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<KnowledgeSnippet>>

@@ -115,15 +115,16 @@ class TeamStateRoomTest {
             val store = TeamStateEngine(RoomTeamStateBackend(db)) { 100L }
             store.create("team", session, "Saved objective", "/tmp", "owner")
             assertEquals("Saved objective", store.summaries(session).single().originalObjective)
-            assertEquals(22, db.openHelper.readableDatabase.version)
-            for (version in 1 until 22) {
+            assertEquals(23, db.openHelper.readableDatabase.version)
+            val target = db.openHelper.readableDatabase.version
+            for (version in 1 until target) {
                 var next = version
-                while (next < 22) {
+                while (next < target) {
                     val migration = OmniDevDatabase.ALL_MIGRATIONS.single { it.startVersion == next }
                     assertTrue(migration.endVersion > next)
                     next = migration.endVersion
                 }
-                assertEquals(22, next)
+                assertEquals(target, next)
             }
         } finally { db.close() }
     }

@@ -38,11 +38,13 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
             name = "remember_fact",
             description = "Store a fact, preference, rule, or reusable knowledge item in Omni Memory. " +
                 "All memories are saved to one canonical store and become available to both keyword and semantic retrieval. " +
-                "Special case: category='agent_skill' installs a validated SKILL.md into the local Agent Skills registry.",
+                "Special case: category='agent_skill' installs a validated SKILL.md into the local Agent Skills registry. " +
+                "If supersedes_id is provided, the referenced memory is invalidated before the new row is stored.",
             parameters = listOf(
                 ToolParameter("content", "string", "Fact text or complete SKILL.md for category=agent_skill.", required = true),
                 ToolParameter("category", "string", "user_preference, project_rule, architecture, api_key_hint, general, or agent_skill.", required = false),
-                ToolParameter("tags", "string", "Comma-separated memory keywords.", required = false)
+                ToolParameter("tags", "string", "Comma-separated memory keywords.", required = false),
+                ToolParameter("supersedes_id", "string", "Numeric memory ID to invalidate before storing the replacement.", required = false)
             )
         ),
         ToolDefinition(
@@ -110,9 +112,31 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
         val content = rawContent.trim()
         if (content.isBlank()) return ToolExecutionResult("Memory content cannot be blank.", isError = true)
         val tags = args["tags"]?.lowercase()?.trim() ?: ""
-        val id = knowledgeDao.insert(KnowledgeSnippet(category = category, content = content, tags = tags))
+        val supersedesId = args["supersedes_id"]?.takeIf { it.isNotBlank() }?.let {
+            it.toLongOrNull() ?: return ToolExecutionResult("Invalid argument: supersedes_id (must be a number)", isError = true)
+        }
+        val now = System.currentTimeMillis()
+        if (supersedesId != null) {
+            val existing = knowledgeDao.findById(supersedesId)
+                ?: return ToolExecutionResult("No memory entry found with id=$supersedesId to supersede; nothing stored.", isError = true)
+            knowledgeDao.invalidate(supersedesId, now)
+        }
+        val id = knowledgeDao.insert(
+            KnowledgeSnippet(
+                category = category,
+                content = content,
+                tags = tags,
+                createdAt = now,
+                validFrom = now,
+                recordedAt = now
+            )
+        )
         return ToolExecutionResult(
-            "✅ Stored in Omni Memory (id=$id). It is available to both keyword and semantic retrieval."
+            if (supersedesId != null) {
+                "✅ Stored in Omni Memory (id=$id). Superseded memory id=$supersedesId (kept on record, no longer current)."
+            } else {
+                "✅ Stored in Omni Memory (id=$id). It is available to both keyword and semantic retrieval."
+            }
         )
     }
 
@@ -169,12 +193,13 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
             )
         }
 
-        val corpus = knowledgeDao.getAll()
+        val corpus = knowledgeDao.currentAll()
         val shared = runCatching {
             OmniDevDatabase.getInstance(context).sharedMemoryDao()
                 .search(query.take(256), limit = 6)
         }.getOrDefault(emptyList())
         val matches = HybridMemorySearchEngine.rank(query, corpus, MAX_SEARCH_RESULTS)
+            .filter { MemoryTemporal.isCurrentAt(it.snippet, System.currentTimeMillis()) }
         if (matches.isEmpty() && shared.isEmpty()) {
             return ToolExecutionResult(
                 "No relevant Omni Memory entries found for: \"$query\". Try a broader natural-language query."
@@ -232,9 +257,9 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
 
     suspend fun buildKnowledgeContext(selectedSkillNames: Set<String> = emptySet(), includeSkills: Boolean = true): String? = withContext(Dispatchers.IO) {
         val useMemory = preferences().memoryEnabled
-        val projectRules = if (!useMemory) emptyList() else knowledgeDao.findByCategory("project_rule").take(MAX_INJECTED_RULES)
-        val userPrefs = if (!useMemory) emptyList() else knowledgeDao.findByCategory("user_preference").take(MAX_INJECTED_PREFS)
-        val archNotes = if (!useMemory) emptyList() else knowledgeDao.findByCategory("architecture").take(5)
+        val projectRules = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("project_rule").take(MAX_INJECTED_RULES)
+        val userPrefs = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("user_preference").take(MAX_INJECTED_PREFS)
+        val archNotes = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("architecture").take(5)
         val all = projectRules + userPrefs + archNotes
         val skillContext = if (!includeSkills) "" else if (selectedSkillNames.isNotEmpty()) {
             SkillManager(OmniDevApp.instance.applicationContext).buildMentionedPromptContext(selectedSkillNames)
