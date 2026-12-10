@@ -73,7 +73,7 @@ class AutoModelPinRoomTest {
             assertEquals("Legacy conversation", db.chatSessionDao().getById(id)!!.title)
             val scope = AutoModelPinScope.forSession(id, ModelRole.CHAT)!!
             assertEquals("GEMINI::new", RoomAutoModelPinStore(db.chatSessionDao()).claim(scope, "GEMINI::new"))
-            assertEquals(22, db.openHelper.readableDatabase.version)
+            assertEquals(23, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
             context.deleteDatabase(filename)
