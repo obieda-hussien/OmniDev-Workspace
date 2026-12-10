@@ -36,9 +36,10 @@ internal class NotificationWakeStore(
 ) {
     companion object {
         const val MAX_PENDING_WAKES = 32
-        // Handled events are the record that a message was answered; the recent ones are enough,
-        // and keeping every one would grow the file without bound on a long-lived watch.
-        const val MAX_HANDLED_WAKES = 32
+        // Handled events are the record that a message was answered. Keeping every one would grow
+        // the file without bound on a long-lived watch, so only recent runs are kept, and the
+        // newest run's record always stays whole.
+        const val MAX_HANDLED_WAKES = 64
     }
 
     fun read(): NotificationWakeState {
@@ -160,11 +161,14 @@ internal class NotificationWakeStore(
         return startPending(idle, nowMs, start)
     }
 
-    /** Owed events are never dropped; the waiting backlog and the handled history are bounded. */
+    /** Owed events are never dropped; the waiting backlog and the older handled history are bounded. */
     private fun retainWakes(events: List<NotificationWakeEvent>): List<NotificationWakeEvent> {
         val owed = events.filter { it.owedRun }
         val waiting = events.filter { !it.owedRun && it.handledByRun == null }.takeLast(MAX_PENDING_WAKES)
-        val handled = events.filter { !it.owedRun && it.handledByRun != null }.takeLast(MAX_HANDLED_WAKES)
-        return (owed + waiting + handled).sortedBy { it.timestampMs }
+        val handled = events.filter { !it.owedRun && it.handledByRun != null }
+        val newestRun = handled.lastOrNull()?.handledByRun
+        val currentRun = handled.filter { it.handledByRun == newestRun }
+        val olderRuns = handled.filter { it.handledByRun != newestRun }.takeLast(MAX_HANDLED_WAKES)
+        return (owed + waiting + olderRuns + currentRun).sortedBy { it.timestampMs }
     }
 }

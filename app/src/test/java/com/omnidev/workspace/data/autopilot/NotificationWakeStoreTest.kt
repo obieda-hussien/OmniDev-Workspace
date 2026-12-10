@@ -251,9 +251,9 @@ class NotificationWakeStoreTest {
         }
 
         val stored = store.read().pending
-        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES, stored.size)
+        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES + 1, stored.size)
         assertEquals(ts, stored.last().timestampMs)
-        assertNotNull(stored.last().handledByRun)
+        assertEquals("run-$ts", stored.last().handledByRun)
     }
 
     @Test
@@ -274,7 +274,7 @@ class NotificationWakeStoreTest {
 
         val owed = store.read().pending.filter { it.owedRun }
         assertEquals(listOf(ts), owed.map { it.timestampMs })
-        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES + 1, store.read().pending.size)
+        assertEquals(NotificationWakeStore.MAX_HANDLED_WAKES + 2, store.read().pending.size)
     }
 
     @Test
