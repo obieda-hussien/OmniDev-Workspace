@@ -18,6 +18,8 @@ import androidx.room.PrimaryKey
  * @property validTo Unix timestamp (ms) when this fact stopped being current; null means current.
  * @property recordedAt Unix timestamp (ms) when this row was recorded.
  * @property invalidatedAt Unix timestamp (ms) when this row was invalidated; null means not invalidated.
+ * @property sourceType What produced this fact (for example "chat_message"); blank means unknown.
+ * @property sourceRef Stable reference to the producing message or run; blank means unknown.
  */
 @Entity(tableName = "knowledge_snippets")
 data class KnowledgeSnippet(
@@ -29,5 +31,7 @@ data class KnowledgeSnippet(
     val validFrom: Long = System.currentTimeMillis(),
     val validTo: Long? = null,
     val recordedAt: Long = System.currentTimeMillis(),
-    val invalidatedAt: Long? = null
+    val invalidatedAt: Long? = null,
+    val sourceType: String = "",
+    val sourceRef: String = ""
 )

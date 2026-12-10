@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -14,7 +15,7 @@ class ToolCorrectionPipelineTest {
             override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read source", listOf(
                 ToolParameter("action", "string", "Operation", allowedValues = listOf("read")),
                 ToolParameter("path", "string", "Source path"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 calls += arguments
                 return ToolExecutionResult("class Source: inspected")
             }

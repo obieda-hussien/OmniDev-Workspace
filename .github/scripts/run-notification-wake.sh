@@ -25,6 +25,40 @@ record=no_backup/omni-notification-autopilot-v1.json
 control=no_backup/omni-autopilot-control-v1.json
 conversation=wake-after-kill
 
+wait_for_property() {
+  local property="$1" expected="$2" seconds="$3" value
+  local deadline=$((SECONDS + seconds))
+  while (( SECONDS < deadline )); do
+    if value=$(timeout 5 adb shell getprop "$property" 2>/dev/null) &&
+      [[ "${value//$'\r'/}" == "$expected" ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "::error::Timed out waiting for emulator property $property to become $expected" >&2
+  exit 1
+}
+
+wait_for_emulator() {
+  echo '--- waiting for the emulator to finish booting'
+  timeout 90 adb wait-for-device || { echo '::error::adb wait-for-device failed or timed out' >&2; exit 1; }
+  wait_for_property sys.boot_completed 1 180
+  wait_for_property init.svc.bootanim stopped 90
+  timeout 30 adb shell input keyevent 82 || { echo '::error::Failed to dismiss the emulator lock screen' >&2; exit 1; }
+}
+
+check_instrumentation() {
+  local installed
+  if ! installed=$(adbq shell pm list instrumentation); then
+    echo '::error::Failed to list installed instrumentation' >&2
+    exit 1
+  fi
+  if ! grep -Fxq "instrumentation:$runner (target=$app)" <<< "${installed//$'\r'/}"; then
+    echo "::error::Required test instrumentation $runner is not installed for $app" >&2
+    exit 1
+  fi
+}
+
 pending_count() {
   # Counts stored wake events without decoding the whole record. An empty backlog is a
   # successful zero, not a failed grep: the force-stop experiment is allowed to find none.
@@ -54,38 +88,43 @@ print_evidence() {
 }
 trap print_evidence EXIT
 
+wait_for_emulator
+
 # Assembled before the emulator boots. Norm is the flavor that carries the listener.
 timeout 300 adb install -r -t app/build/outputs/apk/norm/debug/app-norm-debug.apk
 timeout 300 adb install -r -t app/build/outputs/apk/androidTest/norm/debug/app-norm-debug-androidTest.apk
 timeout 300 adb install -r -t -g whatsapp-stand-in/build/outputs/apk/debug/whatsapp-stand-in-debug.apk
+check_instrumentation
 adbq shell cmd notification allow_listener "$listener"
 
 # Capture everything the app does, so a wedged run still leaves evidence in the artifact.
 adbq logcat -c || true
-( timeout 3000 adb logcat > "$logcat_file" 2>&1 & ) || true
-
-# The runner crashed at startup on a freshly booted emulator ("UiAutomation not
-# connected"), so wait until the package manager is responsive before instrumenting.
-for _ in $(seq 1 60); do
-  if timeout 20 adb shell pm list packages 2>/dev/null | grep -q 'com.omnidev.workspace.norm'; then
-    break
-  fi
-  sleep 1
-done
-sleep 10
+: > "$logcat_file"
+( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
 
 echo '--- arming the watch from the app itself'
 seed_ok=
 for attempt in 1 2 3 4 5; do
   adbq shell am force-stop "$app" || true
   seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
-    -e conversation "$conversation" "$runner" || true)
+    -e conversation "$conversation" "$runner" 2>&1 || true)
   printf '%s\n' "$seed"
   if grep -q 'OK (1 test)' <<< "$seed"; then
     seed_ok=1
     break
   fi
-  timeout 30 adb logcat -d -s AndroidRuntime | tail -5 || true
+  runtime=$(timeout 30 adb logcat -d -s AndroidRuntime || true)
+  printf '%s\n' "$runtime" | tail -5
+  if [[ "$attempt" -eq 1 ]] && grep -Fq 'UiAutomation not connected' <<< "$seed"$'\n'"$runtime"; then
+    echo '  restarting the adb server after the UiAutomation startup failure'
+    if ! timeout 30 adb kill-server || ! timeout 30 adb start-server; then
+      echo '::error::Failed to restart the adb server' >&2
+      exit 1
+    fi
+    wait_for_emulator
+    check_instrumentation
+    ( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
+  fi
   if [[ "$attempt" -lt 5 ]]; then
     echo "  the seed attempt $attempt did not pass, retrying"
     case "$attempt" in

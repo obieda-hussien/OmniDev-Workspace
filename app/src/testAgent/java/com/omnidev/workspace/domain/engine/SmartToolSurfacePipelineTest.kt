@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import com.omnidev.workspace.domain.engine.completion.*
@@ -22,7 +23,7 @@ class SmartToolSurfacePipelineTest {
             ToolDefinition("patch_file_content", "Patch source", listOf(ToolParameter("path", "string", "Path"), ToolParameter("content", "string", "Content"))))
         val manager = object : ToolManager {
             override fun getToolDefinitions() = definitions
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 executed += name
                 return ToolExecutionResult(if (name == "read_file") "class Source { fixed }" else "Observed result")
             }

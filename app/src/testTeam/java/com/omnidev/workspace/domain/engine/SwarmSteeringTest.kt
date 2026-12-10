@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.CompletableDeferred
@@ -14,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class SwarmSteeringTest {
     private class Tools : ToolManager {
         override fun getToolDefinitions(): List<ToolDefinition> = emptyList()
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = ToolExecutionResult("done")
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = ToolExecutionResult("done")
     }
 
     @Test fun `correction during planning discards old plan and does not create a failed task`() = runTest {
@@ -78,7 +79,7 @@ class SwarmSteeringTest {
         var plans = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("write_file", "Write implementation"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 executions++
                 started.complete(Unit)
                 release.await()
@@ -119,7 +120,7 @@ class SwarmSteeringTest {
         var toolSettled = false
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read layout documentation"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 toolStarted.complete(Unit)
                 try { releaseTool.await() } catch (error: kotlinx.coroutines.CancellationException) { toolCancelled = true; throw error }
                 toolSettled = true

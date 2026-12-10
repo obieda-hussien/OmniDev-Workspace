@@ -21,7 +21,7 @@ class FileToolManager(godModeEnabled: Boolean = false) : ToolManager {
         ToolDefinition("delete_file", "Delete one authorized file after confirmation.", path()),
         ToolDefinition("multi_read", "Read up to 20 authorized files.", listOf(ToolParameter("filePaths", "string", "JSON array of paths", true)))
     )
-    override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult = withContext(Dispatchers.IO) {
+    override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult = withContext(Dispatchers.IO) {
         if (name !in getToolDefinitions().map { it.name }) return@withContext ToolExecutionResult("File operation is not included in Lite.", true)
         val context = com.omnidev.workspace.OmniDevApp.instance
         if (name != "multi_read") DelegatedDocumentTools(context, confirmationGate).execute(name, arguments)?.let { return@withContext it }

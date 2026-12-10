@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import com.omnidev.workspace.data.network.PartialCompletionException
@@ -15,7 +16,7 @@ class ChatCompletionRecoveryTest {
         var attempts = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("web_search", "Search"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 executions++; return ToolExecutionResult("verified source")
             }
         }
@@ -56,7 +57,7 @@ class ChatCompletionRecoveryTest {
             ChatMessage(MessageRole.TOOL, "x".repeat(6000), toolResults = listOf(ToolCallResult("old", "web_search", "x".repeat(6000), true))))
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ContextCompressionTool.definition())
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = ContextCompressionTool.result()
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = ContextCompressionTool.result()
         }
         var round = 0
         ChatToolLoop(tools).run(CompletionRequest("test", original), emptySet(), "user", complete = {

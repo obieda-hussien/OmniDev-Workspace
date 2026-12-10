@@ -1,5 +1,6 @@
 package com.omnidev.workspace.ui.chat
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,7 +29,7 @@ class WhatsAppAutopilotChatTest {
         val dispatches = AtomicInteger()
         val toolManager = object : ToolManager {
             override fun getToolDefinitions() = emptyList<ToolDefinition>()
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): Nothing {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): Nothing {
                 dispatches.incrementAndGet()
                 error("Setting up the watch must not execute a tool")
             }

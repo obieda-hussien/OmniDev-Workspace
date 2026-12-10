@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import com.omnidev.workspace.domain.engine.completion.*
@@ -19,7 +20,7 @@ class AgentExecutionRepairTest {
                 ToolDefinition("run_terminal", "Run shell", listOf(ToolParameter("command", "string", "Command", true))),
                 ToolDefinition("github_manager", "GitHub repositories", listOf(ToolParameter("action", "string", "Action", true),
                     ToolParameter("repo", "string", "Repository"), ToolParameter("path", "string", "Path"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 executed += name
                 return if (name == "run_terminal") MissingGitCapability.classify(arguments.getValue("command"), 127, "", "/system/bin/sh: git: inaccessible or not found")!!
                 else ToolExecutionResult("Observed README at actual main SHA")
@@ -54,7 +55,7 @@ class AgentExecutionRepairTest {
         val manager = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("headless_browser", "Browser", listOf(
                 ToolParameter("action", "string", "Supported operation", true, allowedValues = BrowserToolPolicy.allActions.sorted()))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 actions += arguments.getValue("action"); return ToolExecutionResult("Actual screenshot observation")
             }
         }
@@ -75,7 +76,7 @@ class AgentExecutionRepairTest {
         var executions = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("headless_browser", "Browser", listOf(ToolParameter("action", "string", "Action", true))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 executions++; return ToolExecutionResult("Should not run")
             }
         }
@@ -93,7 +94,7 @@ class AgentExecutionRepairTest {
     @Test fun `incomplete P0 terminal is never advertised as publishing a verified result`() = runTest {
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read source"))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) = error("No execution")
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) = error("No execution")
         }
         val p = AgentPipeline(tools, completionProvider = { CompletionResponse("", listOf(ToolCall("finish", FinishTool.NAME,
             mapOf("status" to "incomplete", "summary" to "No repository was read")))) }, config = config)

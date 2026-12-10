@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import kotlinx.coroutines.flow.toList
@@ -15,7 +16,7 @@ class AssistantToolEligibilityTest {
         val manager = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition(toolName, "Inspect current screen",
                 listOf(ToolParameter("action", "string", "Inspection action"))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 invoked = true
                 return ToolExecutionResult("Should not execute")
             }

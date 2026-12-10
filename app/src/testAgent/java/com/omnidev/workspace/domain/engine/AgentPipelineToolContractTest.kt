@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
 import com.omnidev.workspace.registry.ModelRegistry
@@ -12,7 +13,7 @@ class AgentPipelineToolContractTest {
     private class FakeTools : ToolManager {
         val executed = mutableListOf<String>()
         override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read a file", listOf(ToolParameter("path", "string", "Path"))))
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
             return ToolExecutionResult("verified file content")
         }
@@ -24,7 +25,7 @@ class AgentPipelineToolContractTest {
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("github_manager", "GitHub repository reads", listOf(
                 ToolParameter("action", "string", "Action"), ToolParameter("repo", "string", "Repository", required = false))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?) =
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) =
                 if (arguments["action"] == "get_repo") ToolExecutionResult("HTTP404", true, classification = "GITHUB_RESOURCE_NOT_FOUND")
                 else ToolExecutionResult("Repository names only")
         }
@@ -46,7 +47,7 @@ class AgentPipelineToolContractTest {
         val tools = object : ToolManager {
             override fun getToolDefinitions() = listOf(ToolDefinition("github_manager", "GitHub repository reads", listOf(
                 ToolParameter("action", "string", "Action"), ToolParameter("repo", "string", "Repository", required = false))))
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 dispatched++
                 return if (dispatched == 1) ToolExecutionResult("HTTP404", true, classification = "GITHUB_RESOURCE_NOT_FOUND")
                 else ToolExecutionResult("Verified repository metadata")
@@ -218,7 +219,7 @@ class AgentPipelineToolContractTest {
         override fun getToolDefinitions() = listOf(ToolDefinition("omni_link", "Launcher control", listOf(
             ToolParameter("action", "string", "Action"), ToolParameter("action_name", "string", "Capability"),
             ToolParameter("json_payload", "string", "Payload", required = false))))
-        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             val action = arguments.getValue("action_name")
             val alreadyMoved = "launcher.move_items" in executed
             executed += action
@@ -263,7 +264,7 @@ class AgentPipelineToolContractTest {
         val control = RunSteering()
         val delegate = launcherTools(executed)
         val tools = object : ToolManager by delegate {
-            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?): ToolExecutionResult {
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
                 val result = delegate.executeTool(name, arguments, scopePath)
                 if (arguments["action_name"] == "launcher.move_items") control.submit("Keep the dock unchanged")
                 return result

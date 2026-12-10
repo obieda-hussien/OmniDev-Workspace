@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.CompletionResponse
 import com.omnidev.workspace.data.model.TokenUsage
 import com.omnidev.workspace.data.model.ToolCall
@@ -30,7 +31,7 @@ internal object OfflineRecoveryFixture {
         val dispatched = mutableListOf<String>()
         override fun getToolDefinitions() = listOf(browser)
         override suspend fun executeTool(
-            name: String, arguments: Map<String, String>, scopePath: String?
+            name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?
         ): ToolExecutionResult {
             dispatched += name
             return ToolExecutionResult("Unexpected dispatch in an offline fixture.", isError = true)
