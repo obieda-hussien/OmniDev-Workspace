@@ -80,42 +80,30 @@ class AutopilotControlTest {
     }
 
     @Test
-    fun recordRunStateUpdatesOnlyMatchingTokenAndPreservesRunTime() {
-        var record = ""
-        val store = AutopilotControlStore(
-            readRecord = { record },
-            writeRecord = { record = it },
-        )
+    fun recordRunStateUpdatesOnlyTheMatchingTokenAndKeepsTheRunTime() {
+        val store = openStore()
+        store.recordRun("run-1", "RUNNING", 111L)
+        store.recordRunState("run-1", "COMPLETED")
 
-        store.recordRun("a", "RUNNING", 111L)
-        store.recordRunState("a", "COMPLETED")
+        assertEquals("COMPLETED", store.state.value.lastRunState)
+        assertEquals(111L, store.state.value.lastRunAtMs)
 
-        val updated = store.state.value
-        assertEquals("COMPLETED", updated.lastRunState)
-        assertEquals(111L, updated.lastRunAtMs)
-
-        store.recordRunState("b", "FAILED")
-        assertEquals(updated, store.state.value)
+        // A late write from an older run must not overwrite the run the record now holds.
+        store.recordRunState("run-2", "FAILED")
+        assertEquals("run-1", store.state.value.lastRunToken)
+        assertEquals("COMPLETED", store.state.value.lastRunState)
+        assertEquals(111L, store.state.value.lastRunAtMs)
     }
 
     @Test
-    fun recordRunStateRoundTripsThroughFreshStore() {
-        var record = ""
-        val store = AutopilotControlStore(
-            readRecord = { record },
-            writeRecord = { record = it },
-        )
+    fun terminalStateSurvivesReopeningTheStore() {
+        val store = openStore()
+        store.recordRun("run-1", "RUNNING", 111L)
+        store.recordRunState("run-1", "FAILED")
 
-        store.recordRun("a", "RUNNING", 111L)
-        store.recordRunState("a", "COMPLETED")
-
-        val reopened = AutopilotControlStore(
-            readRecord = { record },
-            writeRecord = { record = it },
-        ).state.value
-
-        assertEquals("a", reopened.lastRunToken)
-        assertEquals("COMPLETED", reopened.lastRunState)
+        val reopened = openStore().state.value
+        assertEquals("run-1", reopened.lastRunToken)
+        assertEquals("FAILED", reopened.lastRunState)
         assertEquals(111L, reopened.lastRunAtMs)
     }
 }
