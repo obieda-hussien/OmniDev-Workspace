@@ -180,27 +180,61 @@ if [[ -z "$run_after_kill" ]]; then
 fi
 if [[ -n "$last_run_token" ]]; then token=present; else token=absent; fi
 echo "FINDING run after kill: wake=${wake_ms} lastRunAt=${last_run_at} token=${token} state=${last_run_state:-unknown}"
+if [[ -z "$last_run_token" ]]; then
+  echo '::error::The killed-state wake recorded a run attempt without a token'
+  exit 1
+fi
+run_token="$last_run_token"
 
-echo '--- waiting for the run to end (state must leave RUNNING)'
+task_run_state() {
+  local raw
+  raw=$(adbq shell run-as "$app" cat shared_prefs/background_chat_runs_v1.xml 2>/dev/null | tr -d '\r' \
+    | sed 's/&quot;/"/g' \
+    | sed 's/{"token":/\n{"token":/g' \
+    | grep -F "\"token\":\"$run_token\"" \
+    | grep -o '"state":"[A-Z_]*"' \
+    | cut -d'"' -f4) || return 0
+  if [[ -n "$raw" ]]; then
+    printf '%s\n' "$raw"
+  fi
+  return 0
+}
+
+echo '--- waiting for the run to end (the run record decides when)'
 run_end_state=
-run_end_token=
 run_ended=
-for _ in $(seq 1 90); do
-  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
-  run_end_state=$(printf '%s\n' "$control_raw" | grep -o '"lastRunState":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
-  run_end_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+for _ in $(seq 1 180); do
+  run_end_state=$(task_run_state)
   if [[ "$run_end_state" == "COMPLETED" || "$run_end_state" == "FAILED" || "$run_end_state" == "CANCELLED" ]]; then
     run_ended=1
     break
   fi
-  sleep 2
+  sleep 5
 done
 if [[ -z "$run_ended" ]]; then
-  echo '::error::The run never recorded a terminal state'
+  echo '::error::The run never reached a terminal state'
   exit 1
 fi
-if [[ -n "$run_end_token" ]]; then end_token=present; else end_token=absent; fi
-echo "FINDING run end after kill: state=${run_end_state} token=${end_token}"
+
+control_state=
+control_raw=
+for _ in $(seq 1 30); do
+  control_raw=$(adbq shell run-as "$app" cat "$control" 2>/dev/null | tr -d '\r' || true)
+  control_state=$(printf '%s\n' "$control_raw" | grep -o '"lastRunState":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+  if [[ "$control_state" == "$run_end_state" ]]; then
+    break
+  fi
+  sleep 2
+done
+
+control_token=$(printf '%s\n' "$control_raw" | grep -o '"lastRunToken":"[^"]*"' | cut -d: -f2- | tr -d '"' | tail -1 || true)
+if [[ -n "$control_token" ]]; then end_token=present; else end_token=absent; fi
+echo "FINDING run end after kill: task=${run_end_state} control=${control_state} token=${end_token}"
+
+if [[ "$control_state" != "$run_end_state" ]]; then
+  echo '::error::The control record disagrees with the run record'
+  exit 1
+fi
 
 echo '--- experiment 2: force-stop, then post'
 echo '  force-stopping the app'; adbq shell am force-stop "$app"
