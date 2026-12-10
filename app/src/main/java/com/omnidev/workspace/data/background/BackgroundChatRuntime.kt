@@ -348,6 +348,9 @@ object BackgroundChatRuntime {
         }
         BackgroundChatTaskStore.prune(context)
         BackgroundChatCoordinator.releaseViewModelIfIdle()
+        if (run.eventTriggered) {
+            scope?.launch { runCatching { AutopilotControl.recordRunState(context, run.token, state) } }
+        }
         if (state == BackgroundChatRun.STATE_COMPLETED && run.eventTriggered && !replyCandidate.isNullOrBlank()) {
             deliverReply(run, replyCandidate)
         }

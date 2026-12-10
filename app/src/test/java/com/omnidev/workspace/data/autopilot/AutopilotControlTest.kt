@@ -78,4 +78,44 @@ class AutopilotControlTest {
         assertFalse(shouldDisarmOnRunEnd(agent, "RUNNING"))
         assertFalse(shouldDisarmOnRunEnd(AutopilotControlState(), "COMPLETED"))
     }
+
+    @Test
+    fun recordRunStateUpdatesOnlyMatchingTokenAndPreservesRunTime() {
+        var record = ""
+        val store = AutopilotControlStore(
+            readRecord = { record },
+            writeRecord = { record = it },
+        )
+
+        store.recordRun("a", "RUNNING", 111L)
+        store.recordRunState("a", "COMPLETED")
+
+        val updated = store.state.value
+        assertEquals("COMPLETED", updated.lastRunState)
+        assertEquals(111L, updated.lastRunAtMs)
+
+        store.recordRunState("b", "FAILED")
+        assertEquals(updated, store.state.value)
+    }
+
+    @Test
+    fun recordRunStateRoundTripsThroughFreshStore() {
+        var record = ""
+        val store = AutopilotControlStore(
+            readRecord = { record },
+            writeRecord = { record = it },
+        )
+
+        store.recordRun("a", "RUNNING", 111L)
+        store.recordRunState("a", "COMPLETED")
+
+        val reopened = AutopilotControlStore(
+            readRecord = { record },
+            writeRecord = { record = it },
+        ).state.value
+
+        assertEquals("a", reopened.lastRunToken)
+        assertEquals("COMPLETED", reopened.lastRunState)
+        assertEquals(111L, reopened.lastRunAtMs)
+    }
 }
