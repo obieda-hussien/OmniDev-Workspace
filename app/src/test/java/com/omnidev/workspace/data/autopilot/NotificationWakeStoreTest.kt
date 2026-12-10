@@ -133,6 +133,57 @@ class NotificationWakeStoreTest {
         assertEquals(2, batches.size)
     }
 
+    @Test
+    fun restartDrainsOwedWakeBehindStaleToken() = runBlocking {
+        val owed = queueWakeBehindInterruptedRun()
+        val restarted = openStore()
+        val batches = mutableListOf<List<Long>>()
+        val start: suspend (List<NotificationWakeEvent>) -> String = { batch ->
+            batches += batch.map { it.timestampMs }
+            "follow-up"
+        }
+
+        assertEquals("follow-up", restarted.resumePending(now + 2, { token ->
+            assertEquals("interrupted", token)
+            false
+        }, start))
+        assertNull(restarted.finishRun("interrupted", now + 3, start))
+        assertEquals("follow-up", restarted.read().activeRunToken)
+        assertEquals("follow-up", restarted.read().pending.single { it.timestampMs == owed.timestampMs }.handledByRun)
+        assertNull(restarted.finishRun("follow-up", now + 4, start))
+        assertNull(restarted.read().activeRunToken)
+        assertEquals(listOf(listOf(owed.timestampMs)), batches)
+    }
+
+    @Test
+    fun recoveryFinishingAfterLoadDrainsOwedWakeOnce() = runBlocking {
+        val owed = queueWakeBehindInterruptedRun()
+        val restarted = openStore()
+        val batches = mutableListOf<List<Long>>()
+        val start: suspend (List<NotificationWakeEvent>) -> String = { batch ->
+            batches += batch.map { it.timestampMs }
+            "follow-up"
+        }
+
+        assertNull(restarted.resumePending(now + 2, { true }, start))
+        assertEquals("interrupted", restarted.read().activeRunToken)
+        assertEquals(emptyList<List<Long>>(), batches)
+
+        assertEquals("follow-up", restarted.finishRun("interrupted", now + 3, start))
+        assertNull(restarted.finishRun("interrupted", now + 4, start))
+        assertNull(restarted.finishRun("follow-up", now + 5, start))
+        assertEquals(listOf(listOf(owed.timestampMs)), batches)
+    }
+
+    private suspend fun queueWakeBehindInterruptedRun(): NotificationWakeEvent {
+        val store = openStore()
+        val first = requireNotNull(store.receive(event, now, mayStart = true))
+        assertEquals("interrupted", store.startPending(first, now) { "interrupted" })
+        val owed = event.copy(timestampMs = event.timestampMs + 1)
+        assertNotNull(store.receive(owed, now + 1, mayStart = false))
+        return owed
+    }
+
     private fun recordWake() {
         val store = openStore()
         assertNotNull(store.recordMatch(store.read(), event, now))

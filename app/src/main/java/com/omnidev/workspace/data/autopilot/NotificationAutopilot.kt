@@ -23,6 +23,7 @@ import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
+import com.omnidev.workspace.data.background.BackgroundChatRuntime
 import com.omnidev.workspace.data.background.BackgroundChatTaskStore
 import java.io.File
 import java.io.FileNotFoundException
@@ -103,17 +104,20 @@ internal object NotificationAutopilot {
         if (!available(context)) return
         val app = context.applicationContext
         serializeWake {
-            if (storageLoaded || !ensureLoaded(app) || stopped.get()) return@serializeWake
+            if (!ensureLoaded(app) || stopped.get()) return@serializeWake
             runCatching {
-                val store = wakeStore(app)
-                val saved = store.read()
-                val active = saved.activeRunToken
-                val nowMs = System.currentTimeMillis()
-                if (active == null) {
-                    store.startPending(saved, nowMs) { startBatch(app, it) }
-                } else if (BackgroundChatTaskStore.get(app, active)?.isTerminal != false) {
-                    store.finishRun(active, nowMs) { startBatch(app, it) }
-                }
+                wakeStore(app).resumePending(
+                    nowMs = System.currentTimeMillis(),
+                    recoverIfLive = { token ->
+                        if (BackgroundChatTaskStore.get(app, token)?.isTerminal == false) {
+                            // A listener can restart the process before the chat runtime starts.
+                            // Recovery uses the same onRunFinished callback as an uninterrupted run.
+                            BackgroundChatRuntime.ensureStarted(app)
+                        }
+                        BackgroundChatTaskStore.get(app, token)?.isTerminal == false
+                    },
+                    start = { startBatch(app, it) },
+                )
             }
         }
     }
@@ -293,7 +297,7 @@ internal object NotificationAutopilot {
             val next = runCatching {
                 store.finishRun(token, System.currentTimeMillis()) { startBatch(context, it) }
             }
-            if (next.isSuccess && next.getOrNull() == null && hadReplyMapping &&
+            if (next.isSuccess && next.getOrNull() == null && hadReplyMapping && control.lastRunToken == token &&
                 store.read().pending.none { it.owedRun } && shouldDisarmOnRunEnd(control, state)
             ) {
                 AutopilotControl.disarm(context, "the run finished")
