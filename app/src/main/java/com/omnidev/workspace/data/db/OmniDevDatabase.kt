@@ -61,6 +61,7 @@ import com.omnidev.workspace.data.db.entities.TaskStepEntity
  *  16 → added external-app conversation identity + per-message source context
  *  21 → added derived chat-history titles, topics and service tags
  *  22 → durable Auto model affinity scoped to conversations and workers
+ *  23 → knowledge snippet temporal validity (history kept, current fact resolved)
  */
 @Database(
     entities = [
@@ -91,7 +92,7 @@ import com.omnidev.workspace.data.db.entities.TaskStepEntity
         TaskEventEntity::class,
         com.omnidev.workspace.data.db.entities.TeamRunEntity::class,
         com.omnidev.workspace.data.db.entities.AutoModelPinEntity::class],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class OmniDevDatabase : RoomDatabase() {
@@ -722,11 +723,23 @@ abstract class OmniDevDatabase : RoomDatabase() {
             }
         }
 
+        /** v23: temporal memory history; existing rows become valid from creation time. */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validFrom INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN validTo INTEGER")
+                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN recordedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE knowledge_snippets ADD COLUMN invalidatedAt INTEGER")
+                db.execSQL("UPDATE knowledge_snippets SET validFrom = createdAt WHERE validFrom = 0")
+                db.execSQL("UPDATE knowledge_snippets SET recordedAt = createdAt WHERE recordedAt = 0")
+            }
+        }
+
         /** Every migration in order. The database builder and the migration tests use this one list. */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
             MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-            MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22
+            MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
         )
 
         fun getInstance(context: Context): OmniDevDatabase =
