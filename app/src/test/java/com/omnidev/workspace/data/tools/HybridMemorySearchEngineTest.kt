@@ -84,56 +84,50 @@ class HybridMemorySearchEngineTest {
 
     @Test
     fun bm25RerankImprovesOverLegacyOnFixedCorpus() {
-        val corpus = listOf(
-            KnowledgeSnippet(id = 1, category = "user_preference", content = "المستخدم يفضل تطوير تطبيقات اندرويد باستخدام كوتلن و Jetpack Compose", tags = "android,kotlin,compose", createdAt = 1001),
-            KnowledgeSnippet(id = 2, category = "general", content = "المستخدم يحب لعب الدومينو في وقت الفراغ مع الاصدقاء", tags = "games,domino", createdAt = 1002),
-            KnowledgeSnippet(id = 3, category = "architecture", content = "OmniDev uses Jetpack Compose for UI and Kotlin on Android", tags = "android,architecture,compose,kotlin", createdAt = 1003),
-            KnowledgeSnippet(id = 4, category = "general", content = "Coffee preference is black coffee without sugar", tags = "coffee", createdAt = 1004),
-            KnowledgeSnippet(id = 5, category = "orders", content = "Shipment order AX19-7721 delivered to Cairo warehouse on Tuesday", tags = "shipping,order", createdAt = 1005),
-            KnowledgeSnippet(id = 6, category = "notes", content = "Meeting notes general discussion about project status update timeline budget review planning next steps action items follow up team sync", tags = "meeting,notes", createdAt = 1006),
-            KnowledgeSnippet(id = 7, category = "bugfix", content = "Fixed crash in com.acme.syncadapter when token refresh fails during background sync", tags = "android,bug,sync", createdAt = 1007),
-            KnowledgeSnippet(id = 8, category = "bugfix", content = "Crash in com.acme.syncadapter during background sync after token refresh failure was fixed", tags = "android,sync", createdAt = 1008),
-            KnowledgeSnippet(id = 9, category = "network", content = "Office wifi password is RiverStone42 and the SSID is OmniGuest", tags = "wifi,network", createdAt = 1009),
-            KnowledgeSnippet(id = 10, category = "security", content = "PaymentVault stores card secrets encrypted with AES GCM and never logs keys", tags = "security,paymentvault", createdAt = 1010),
-            KnowledgeSnippet(id = 11, category = "meeting", content = "موعد اجتماع الفريق يوم الاثنين الساعة التاسعة صباحا لمراجعة خطة الاصدار", tags = "meeting,plan", createdAt = 1011),
-            KnowledgeSnippet(id = 12, category = "travel", content = "سافر المستخدم الى دبي لحضور مؤتمر technology الاسبوع الماضي", tags = "travel,dubai", createdAt = 1012),
-            KnowledgeSnippet(id = 13, category = "recipe", content = "Pasta recipe uses tomato basil garlic olive oil and simmer for twenty minutes", tags = "food,recipe", createdAt = 1013),
-            KnowledgeSnippet(id = 14, category = "devops", content = "Git workflow requires feature branch pull request and green CI before merge", tags = "git,workflow", createdAt = 1014),
-            KnowledgeSnippet(id = 15, category = "finance", content = "Invoice INV-2048-Q was paid by bank transfer on March third", tags = "invoice,finance", createdAt = 1015),
-            KnowledgeSnippet(id = 16, category = "user_preference", content = "The user prefers dark theme at night to reduce eye strain", tags = "ui,theme,preference", createdAt = 1016),
-            KnowledgeSnippet(id = 17, category = "user_preference", content = "User likes dark mode during nighttime because it is easier on the eyes", tags = "ui,theme", createdAt = 1017),
-            KnowledgeSnippet(id = 18, category = "health", content = "تذكير صحي شرب الماء كل ساعتين والمشي لمدة عشر دقائق", tags = "health,reminder", createdAt = 1018),
-            KnowledgeSnippet(id = 19, category = "api", content = "Production server endpoint is https://api.omnidev.local/v2/status for health checks", tags = "server,api", createdAt = 1019),
-            KnowledgeSnippet(id = 20, category = "music", content = "Favorite music while coding is ambient electronic lo fi", tags = "music", createdAt = 1020),
-            KnowledgeSnippet(id = 21, category = "project", content = "مشروع OmniDev Workspace يدعم multilingual memory search داخل التطبيق", tags = "omnidev,memory,search", createdAt = 1021),
-            KnowledgeSnippet(id = 22, category = "ops", content = "Database backup runs every night at two AM and keeps seven daily snapshots", tags = "backup,database", createdAt = 1022),
-            KnowledgeSnippet(id = 23, category = "noise", content = "General note update status info item detail thing stuff misc shipping delivered order project meeting team review planning timeline budget action items follow up sync general note update status info item detail thing stuff misc repeated text for padding long noisy document", tags = "misc,notes", createdAt = 1023),
-            KnowledgeSnippet(id = 24, category = "contact", content = "Support contact email is support+bridge@omnidev.example for urgent incidents", tags = "contact,support", createdAt = 1024)
-        )
-
-        data class Q(val name: String, val query: String, val expectedId: Long?)
+        val corpus = fixedRetrievalCorpus()
+        data class Query(val text: String, val expectedId: Long?)
         val queries = listOf(
-            Q("exact-phrase", "dark theme at night", 16L),
-            Q("rare-token-order", "AX19-7721", 5L),
-            Q("rare-token-invoice", "INV-2048-Q bank transfer", 15L),
-            Q("rare-token-package", "com.acme.syncadapter token refresh crash", 7L),
-            Q("paraphrase-no-shared-words", "nighttime interface color preference", 16L),
-            Q("arabic", "موعد اجتماع الفريق يوم الاثنين", 11L),
-            Q("mixed-arabic-english", "مشروع OmniDev Workspace multilingual memory search", 21L),
-            Q("english-architecture", "Jetpack Compose UI Kotlin Android architecture", 3L),
-            Q("wifi-rare", "RiverStone42 OmniGuest wifi", 9L),
-            Q("endpoint", "api.omnidev.local health checks endpoint", 19L),
-            Q("backup-schedule", "nightly database backup snapshots two AM", 22L),
-            Q("must-miss", "quantum tractor banana orbit 9917", null)
+            Query("shipment delivery status AX19-7721", 1),
+            Query("where is order BK42-6108 shipment", 2),
+            Query("return order delivery status CF83-2914", 3),
+            Query("warehouse shipment tracking DM56-8213", 4),
+            Query("crash during background sync com.acme.syncadapter", 5),
+            Query("token refresh failure com.acme.fieldclock", 6),
+            Query("android sync crash com.acme.stockscan", 7),
+            Query("background sync review com.acme.routepad", 8),
+            Query("production health check endpoint /v2/ledger-ready", 9),
+            Query("server status endpoint /v3/catalog-pulse", 10),
+            Query("health check endpoint /internal/queue-watch", 11),
+            Query("production server status /ops/archive-alive", 12),
+            Query("حالة اتصال شبكة الضيوف CedarLoft", 13),
+            Query("wifi SSID قاعة التدريب SaffronLab", 14),
+            Query("مراجعة تحديث شبكة المكتب PearlAnnex", 15),
+            Query("مشكلة اتصال wifi محطة الشحن HarborDesk", 16),
+            Query("leave parcels with the night concierge", 17),
+            Query("rotate the signing certificate after the beta", 18),
+            Query("موعد اجتماع الفريق صباح الثلاثاء", 19),
+            Query("شبكة الضيوف تتوقف عند منتصف الليل", 20),
+            Query("warehouse shipment backup server audit", 21),
+            Query("android inventory scanner office wifi pairing", 22),
+            Query("origami", null),
+            Query("زخرفة", null)
         )
 
-        fun evaluate(weights: HybridMemorySearchEngine.Weights): Triple<Double, Double, Double> {
+        val legacy = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
+                .map { match -> match.snippet.id }
+        }
+        val bm25 = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
+                .map { match -> match.snippet.id }
+        }
+
+        fun evaluate(results: Map<Query, List<Long>>): Triple<Double, Double, Double> {
             var recall1 = 0
             var recall3 = 0
             var mrrSum = 0.0
             for (q in queries) {
-                val matches = HybridMemorySearchEngine.rank(q.query, corpus, topK = 5, weights = weights)
-                val ids = matches.map { it.snippet.id }
+                val ids = results.getValue(q)
                 val expected = q.expectedId
                 if (expected == null) {
                     if (ids.isEmpty()) {
@@ -153,8 +147,8 @@ class HybridMemorySearchEngineTest {
             return Triple(recall1 / n, recall3 / n, mrrSum / n)
         }
 
-        val (oldR1, oldR3, oldMrr) = evaluate(HybridMemorySearchEngine.Weights.LEGACY)
-        val (newR1, newR3, newMrr) = evaluate(HybridMemorySearchEngine.Weights.DEFAULT)
+        val (oldR1, oldR3, oldMrr) = evaluate(legacy)
+        val (newR1, newR3, newMrr) = evaluate(bm25)
 
         println("=== HybridMemorySearchEngine retrieval evaluation ===")
         println("Corpus: ${corpus.size} snippets, Queries: ${queries.size}")
@@ -164,20 +158,91 @@ class HybridMemorySearchEngineTest {
         println("MRR\t\t${"%.4f".format(oldMrr)}\t\t\t${"%.4f".format(newMrr)}")
         println("Queries:")
         for (q in queries) {
-            val oldIds = HybridMemorySearchEngine.rank(q.query, corpus, topK = 3, weights = HybridMemorySearchEngine.Weights.LEGACY).map { it.snippet.id }
-            val newIds = HybridMemorySearchEngine.rank(q.query, corpus, topK = 3, weights = HybridMemorySearchEngine.Weights.DEFAULT).map { it.snippet.id }
-            println(" - ${q.name}: expected=${q.expectedId} legacyTop3=$oldIds newTop3=$newIds")
+            val oldIds = legacy.getValue(q).take(3)
+            val newIds = bm25.getValue(q).take(3)
+            println(" - ${q.text}: expected=${q.expectedId} legacyTop3=$oldIds newTop3=$newIds")
         }
         println("=== end ===")
 
-        val mustMiss = queries.first { it.expectedId == null }
-        val oldMustMiss = HybridMemorySearchEngine.rank(mustMiss.query, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.LEGACY)
-        val newMustMiss = HybridMemorySearchEngine.rank(mustMiss.query, corpus, topK = 5, weights = HybridMemorySearchEngine.Weights.DEFAULT)
-        assertTrue("must-miss query must return empty for legacy", oldMustMiss.isEmpty())
-        assertTrue("must-miss query must return empty for new", newMustMiss.isEmpty())
+        for (q in queries.filter { it.expectedId == null }) {
+            assertTrue("Legacy must return empty for '${q.text}'", legacy.getValue(q).isEmpty())
+            assertTrue("BM25 must return empty for '${q.text}'", bm25.getValue(q).isEmpty())
+        }
 
         assertTrue("new recall@1 >= old recall@1 ($newR1 >= $oldR1)", newR1 >= oldR1)
         assertTrue("new recall@3 > old recall@3 ($newR3 > $oldR3)", newR3 > oldR3)
         assertTrue("new MRR >= old MRR ($newMrr >= $oldMrr)", newMrr >= oldMrr)
+    }
+
+    private fun fixedRetrievalCorpus(): List<KnowledgeSnippet> {
+        val random = kotlin.random.Random(20261001)
+        return buildList {
+            fun addSnippet(category: String, content: String) {
+                val id = size + 1L
+                val timestamp = 1_790_812_800_000L + random.nextInt(30) * 86_400_000L
+                add(KnowledgeSnippet(
+                    id = id,
+                    category = category,
+                    content = content,
+                    createdAt = timestamp,
+                    validFrom = timestamp,
+                    recordedAt = timestamp
+                ))
+            }
+
+            addSnippet("receiving", "AX19-7721 reached the Cairo depot on Tuesday.")
+            addSnippet("receiving", "BK42-6108 is waiting at the Alexandria pickup counter.")
+            addSnippet("receiving", "CF83-2914 return accepted at the Giza depot.")
+            addSnippet("receiving", "DM56-8213 tracking shows a customs hold.")
+            addSnippet("mobile", "com.acme.syncadapter crashes when the device wakes from sleep.")
+            addSnippet("mobile", "Expired credentials cause refresh failures in com.acme.fieldclock.")
+            addSnippet("mobile", "com.acme.stockscan sync crashes on devices with low storage.")
+            addSnippet("mobile", "Background retries are disabled in com.acme.routepad.")
+            addSnippet("operations", "Ledger readiness probe is /v2/ledger-ready.")
+            addSnippet("operations", "Catalog responds at /v3/catalog-pulse.")
+            addSnippet("operations", "Queue depth probe moved to /internal/queue-watch.")
+            addSnippet("operations", "Archive liveness route is /ops/archive-alive.")
+            addSnippet("connectivity", "شبكة CedarLoft متاحة للزوار في الطابق الثاني.")
+            addSnippet("connectivity", "قاعة التدريب تستخدم SaffronLab.")
+            addSnippet("connectivity", "انتقلت شبكة المكتب إلى PearlAnnex يوم الخميس.")
+            addSnippet("connectivity", "محطة الشحن تستخدم HarborDesk.")
+            addSnippet("receiving", "For late deliveries, leave parcels with the night concierge.")
+            addSnippet("mobile", "Rotate the signing certificate after the beta closes.")
+            addSnippet("operations", "موعد اجتماع الفريق صباح الثلاثاء لمراجعة التنبيهات.")
+            addSnippet("connectivity", "شبكة الضيوف تتوقف عند منتصف الليل وتعود عند السادسة.")
+            addSnippet("operations", "The warehouse shipment reconciliation audit reads from the backup server.")
+            addSnippet("mobile", "Pair the Android inventory scanner using office wifi before enrolling it.")
+
+            val locations = listOf("Cairo", "Giza", "Alexandria", "Mansoura", "Aswan", "Suez")
+            val rooms = listOf("الاستقبال", "المكتب", "المخزن", "قاعة التدريب", "الطابق الثاني")
+            val shifts = listOf("morning", "afternoon", "evening")
+            repeat(36) { index ->
+                val site = locations.random(random)
+                val room = rooms.random(random)
+                val shift = shifts.random(random)
+                val batch = 3100 + index
+                addSnippet("receiving", "$site $shift shift checked shipment delivery status for batch $batch at the warehouse.")
+                addSnippet("mobile", "$site $shift shift reproduced an Android background sync crash during token refresh on build $batch.")
+                addSnippet("operations", "$site $shift shift recorded production server health check status for deployment $batch.")
+                addSnippet("connectivity", "مراجعة حالة اتصال شبكة الضيوف في $room بعد تحديث جهاز التوزيع رقم $batch.")
+            }
+
+            repeat(5) {
+                val site = locations.random(random)
+                val room = rooms.random(random)
+                addSnippet("receiving", "$site warehouse handover. Shipment delivery status is pending for the afternoon route. " +
+                    "The order tracking sheet lists each shipment and delivery status. Review shipment tracking with the warehouse " +
+                    "before the next pickup. The return order delivery status stays pending until the dock confirms receipt.")
+                addSnippet("mobile", "$site Android triage notes. A background sync crash was reported during token refresh. " +
+                    "The background sync review covers reports of a token refresh failure and an Android sync crash. " +
+                    "Compare crash reports with the previous token refresh review before assigning the background sync issue.")
+                addSnippet("operations", "$site production server handover. Review health check endpoint status before deploying. " +
+                    "The production server status board records how each health check endpoint responded. Use the production " +
+                    "health check endpoint status during handover and record any server timeout on the same board.")
+                addSnippet("connectivity", "سجل متابعة شبكة المكتب في $room. تمت مراجعة حالة اتصال شبكة الضيوف بعد تحديث جهاز التوزيع. " +
+                    "سجل الفريق مشكلة اتصال wifi قرب محطة الشحن وراجع حالة اتصال شبكة الضيوف مرة أخرى. " +
+                    "تتضمن مراجعة تحديث شبكة المكتب فحص wifi SSID في قاعة التدريب وقياس الإشارة.")
+            }
+        }.shuffled(random)
     }
 }
