@@ -80,9 +80,19 @@ class AutoHealBuildUseCase(
     fun execute(
         scopePath: String,
         buildCommand: String = DEFAULT_BUILD_COMMAND,
+        maxRetries: Int = DEFAULT_MAX_RETRIES
+    ): Flow<BuildEvent> = executeWith(scopePath, buildCommand, maxRetries, token = "", evidence = null)
+
+    /**
+     * The same loop, with the run token and the evidence it keeps, for an unattended run that has to
+     * resume at the attempt it reached instead of starting over.
+     */
+    internal fun executeWith(
+        scopePath: String,
+        buildCommand: String = DEFAULT_BUILD_COMMAND,
         maxRetries: Int = DEFAULT_MAX_RETRIES,
-        token: String = "",
-        evidence: BuildLoopEvidence? = null
+        token: String,
+        evidence: BuildLoopEvidence?
     ): Flow<BuildEvent> = channelFlow {
         val modelId = settingsRepository
             .observeModelIdForRole(ModelRole.AGENT)

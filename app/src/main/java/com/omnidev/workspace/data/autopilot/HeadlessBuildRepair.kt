@@ -118,7 +118,7 @@ internal class HeadlessBuildRepairSession(context: Context) {
     /** The loop itself, sharing the chat-screen use case, its five attempts and its stop rule. */
     val repair: HeadlessBuildRepair = HeadlessBuildRepair(
         events = { scope, command, token ->
-            useCase.execute(
+            useCase.executeWith(
                 scopePath = scope,
                 buildCommand = command,
                 maxRetries = BuildRepairLoop.MAX_ATTEMPTS,
