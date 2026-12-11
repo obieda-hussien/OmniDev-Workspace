@@ -27,15 +27,15 @@ internal class RunCapabilityStore(
     fun recordStart(token: String, lease: CapabilityLease): Record? {
         if (!token.matches(TOKEN)) return null
         val record = Record(lease.label, nowMs(), 0L)
-        write(read() + (token to record))
+        write(readMap() + (token to record))
         return record
     }
 
     fun recordEnd(token: String): Record? {
         if (!token.matches(TOKEN)) return null
-        val existing = read()[token] ?: return null
+        val existing = readMap()[token] ?: return null
         val updated = existing.copy(endedAtMs = nowMs())
-        write(read() + (token to updated))
+        write(readMap() + (token to updated))
         return updated
     }
 
