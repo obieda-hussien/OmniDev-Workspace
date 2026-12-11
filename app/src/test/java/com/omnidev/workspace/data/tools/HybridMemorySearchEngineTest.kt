@@ -346,6 +346,126 @@ class HybridMemorySearchEngineTest {
         }
     }
 
+    @Test
+    fun englishMorphologyBenchmark() {
+        val corpus = fixedMorphologyCorpus()
+        data class MorphQuery(val text: String, val expectedId: Long)
+        val queries = listOf(
+            MorphQuery("retries budget", 1),
+            MorphQuery("policies retention", 2),
+            MorphQuery("deliveries concierge", 3),
+            MorphQuery("scheduling nightly", 4),
+            MorphQuery("rotating certificate", 5),
+            MorphQuery("scheduled snapshot", 6)
+        )
+
+        val legacy = queries.associateWith {
+            HybridMemorySearchEngine.rank(
+                it.text, corpus, topK = 5,
+                weights = HybridMemorySearchEngine.Weights.LEGACY.copy(useEnglishStems = false)
+            ).map { match -> match.snippet.id }
+        }
+        val plain = queries.associateWith {
+            HybridMemorySearchEngine.rank(
+                it.text, corpus, topK = 5,
+                weights = HybridMemorySearchEngine.Weights.DEFAULT.copy(useEnglishStems = false)
+            ).map { match -> match.snippet.id }
+        }
+        val stems = queries.associateWith {
+            HybridMemorySearchEngine.rank(it.text, corpus, topK = 5)
+                .map { match -> match.snippet.id }
+        }
+
+        fun recallAt1(results: Map<MorphQuery, List<Long>>): Double =
+            queries.count { results.getValue(it).firstOrNull() == it.expectedId }.toDouble() / queries.size
+
+        fun recallAt3(results: Map<MorphQuery, List<Long>>): Double =
+            queries.count { it.expectedId in results.getValue(it).take(3) }.toDouble() / queries.size
+
+        fun mrr(results: Map<MorphQuery, List<Long>>): Double {
+            var sum = 0.0
+            for (q in queries) {
+                val position = results.getValue(q).indexOf(q.expectedId)
+                if (position >= 0) sum += 1.0 / (position + 1)
+            }
+            return sum / queries.size
+        }
+
+        println("=== English morphology evaluation ===")
+        println("Corpus: ${corpus.size} snippets, Queries: ${queries.size}")
+        println("Metric\t\tLegacy\t\tBM25(no stems)\tBM25+enStems")
+        println("Recall@1\t${"%.4f".format(recallAt1(legacy))}\t\t${"%.4f".format(recallAt1(plain))}\t\t${"%.4f".format(recallAt1(stems))}")
+        println("Recall@3\t${"%.4f".format(recallAt3(legacy))}\t\t${"%.4f".format(recallAt3(plain))}\t\t${"%.4f".format(recallAt3(stems))}")
+        println("MRR\t\t${"%.4f".format(mrr(legacy))}\t\t${"%.4f".format(mrr(plain))}\t\t${"%.4f".format(mrr(stems))}")
+        for (q in queries) {
+            println(" - ${q.text}: expected=${q.expectedId} legacy=${legacy.getValue(q).take(3)} " +
+                "plain=${plain.getValue(q).take(3)} stems=${stems.getValue(q).take(3)}")
+        }
+        println("=== end english morphology ===")
+
+        assertTrue(
+            "stems recall@1 >= plain recall@1 (${recallAt1(stems)} >= ${recallAt1(plain)})",
+            recallAt1(stems) >= recallAt1(plain)
+        )
+        assertTrue(
+            "stems recall@1 beats plain recall@1 (${recallAt1(stems)} > ${recallAt1(plain)})",
+            recallAt1(stems) > recallAt1(plain)
+        )
+        assertTrue(
+            "stems MRR >= plain MRR (${mrr(stems)} >= ${mrr(plain)})",
+            mrr(stems) >= mrr(plain)
+        )
+    }
+
+    private fun fixedMorphologyCorpus(): List<KnowledgeSnippet> {
+        val random = kotlin.random.Random(20261211)
+        return buildList {
+            fun addSnippet(content: String) {
+                val id = size + 1L
+                val timestamp = 1_792_512_000_000L + random.nextInt(30) * 86_400_000L
+                add(KnowledgeSnippet(
+                    id = id,
+                    category = "general",
+                    content = content,
+                    createdAt = timestamp,
+                    validFrom = timestamp,
+                    recordedAt = timestamp
+                ))
+            }
+
+            addSnippet("Set the retry limit to three per upload.")
+            addSnippet("The chat log policy keeps ninety days.")
+            addSnippet("Late delivery goes to the night desk.")
+            addSnippet("Schedule the backup at two.")
+            addSnippet("Rotate the signing key every March.")
+            addSnippet("The database dump runs at two.")
+            addSnippet("The monthly budget covers the Cairo office rent.")
+            addSnippet("Sara keeps the travel budget on a shared sheet.")
+            addSnippet("The hardware budget was approved in June.")
+            addSnippet("Retention of the audit trail follows the legal review.")
+            addSnippet("Data retention was raised at the quarterly review.")
+            addSnippet("Retention for voice notes is still undecided.")
+            addSnippet("The night concierge signs for the courier boxes.")
+            addSnippet("Ask the concierge for the spare gate key.")
+            addSnippet("The concierge desk closes at eleven.")
+            addSnippet("The nightly audit reads from the standby server.")
+            addSnippet("A nightly sweep removes empty drafts.")
+            addSnippet("The nightly report lands in the shared folder.")
+            addSnippet("The certificate renewal is handled by finance.")
+            addSnippet("Nobody could find the old certificate file.")
+            addSnippet("The certificate expiry warning fires a month early.")
+            addSnippet("Each snapshot is kept for seven days.")
+            addSnippet("The snapshot restore took forty minutes.")
+            addSnippet("A snapshot of the ledger is copied to Giza.")
+            addSnippet("Nadia prefers voice notes over long replies.")
+            addSnippet("The kitchen order arrives before noon.")
+            addSnippet("Parking at the Giza office fills by eight.")
+            addSnippet("The printer on the third floor jams often.")
+            addSnippet("Youssef handles the supplier contracts.")
+            addSnippet("The gym membership renews in April.")
+        }
+    }
+
     private fun fixedRetrievalCorpus(): List<KnowledgeSnippet> {
         val random = kotlin.random.Random(20261001)
         return buildList {
