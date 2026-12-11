@@ -140,6 +140,9 @@ internal class UnattendedAwakeHold(
 
 private const val AWAKE_HOLD_FILE_NAME = "omni-awake-hold-v1.json"
 
+/** The name the hold was written under before it was renamed, still read so an update cannot strand one. */
+private const val LEGACY_HOLD_FILE_NAME = "omni-screen-hold-v1.json"
+
 private object SharedHold {
     var instance: UnattendedAwakeHold? = null
 }
@@ -160,6 +163,7 @@ internal fun unattendedAwakeHold(
     val dpm = app.getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin = OmniDeviceAdminReceiver.getComponentName(app)
     val file = AtomicFile(File(app.noBackupFilesDir, AWAKE_HOLD_FILE_NAME))
+    val legacyFile = AtomicFile(File(app.noBackupFilesDir, LEGACY_HOLD_FILE_NAME))
     return UnattendedAwakeHold(
         lease = lease,
         isCharging = {
@@ -181,7 +185,16 @@ internal fun unattendedAwakeHold(
             }.getOrDefault(false)
         },
         processStartedAtMs = { AutopilotWakeRun.processStartedAtMs() },
-        loadHeld = { readAwakeHold(file) },
+        loadHeld = {
+            // A hold written before the rename is adopted, then moved to the current name, so an
+            // update that killed the holding process still gives the device back.
+            readAwakeHold(file) ?: readAwakeHold(legacyFile)?.also { record ->
+                runCatching {
+                    writeAwakeHold(file, record)
+                    legacyFile.delete()
+                }
+            }
+        },
         saveHeld = { record -> writeAwakeHold(file, record) },
         scheduleRestore = { delayMs, restore ->
             Handler(Looper.getMainLooper()).postDelayed(restore, delayMs.coerceAtLeast(0L))
