@@ -86,6 +86,9 @@ object HybridMemorySearchEngine {
         val categoryTf: Map<String, Int>,
         val docTokenSet: Set<String>,
         val contentTokenSet: Set<String>,
+        val contentWords: Int,
+        val tagWords: Int,
+        val categoryWords: Int,
         val tagTokenSet: Set<String>,
         val categoryTokenSet: Set<String>,
         val length: Int
@@ -150,6 +153,9 @@ object HybridMemorySearchEngine {
         val contentTokens = tokenizeList(normalizedContent, arabicStems, englishStems)
         val tagTokens = tokenizeList(normalizedTags, arabicStems, englishStems)
         val categoryTokens = tokenizeList(normalizedCategory, arabicStems, englishStems)
+        val contentWords = wordCount(normalizedContent)
+        val tagWords = wordCount(normalizedTags)
+        val categoryWords = wordCount(normalizedCategory)
         val docTokens = contentTokens + tagTokens + categoryTokens
         return DocStats(
             snippet = snippet,
@@ -166,9 +172,12 @@ object HybridMemorySearchEngine {
             categoryTf = termFreq(categoryTokens),
             docTokenSet = docTokens.toSet(),
             contentTokenSet = contentTokens.toSet(),
+            contentWords = contentWords,
+            tagWords = tagWords,
+            categoryWords = categoryWords,
             tagTokenSet = tagTokens.toSet(),
             categoryTokenSet = categoryTokens.toSet(),
-            length = docTokens.size.coerceAtLeast(1)
+            length = (contentWords + tagWords + categoryWords).coerceAtLeast(1)
         )
     }
 
@@ -188,9 +197,9 @@ object HybridMemorySearchEngine {
             for (q in queryTokens) {
                 val docFreq = df[q] ?: 0
                 val idf = ln(1.0 + (n - docFreq + 0.5) / (docFreq + 0.5))
-                score += weights.contentFieldWeight * bm25Field(q, doc.contentTf, doc.contentTokens.size, doc.contentTokenSet, avgdl, weights, idf)
-                score += weights.tagFieldWeight * bm25Field(q, doc.tagTf, doc.tagTokens.size, doc.tagTokenSet, avgdl, weights, idf)
-                score += weights.categoryFieldWeight * bm25Field(q, doc.categoryTf, doc.categoryTokens.size, doc.categoryTokenSet, avgdl, weights, idf)
+                score += weights.contentFieldWeight * bm25Field(q, doc.contentTf, doc.contentWords, doc.contentTokenSet, avgdl, weights, idf)
+                score += weights.tagFieldWeight * bm25Field(q, doc.tagTf, doc.tagWords, doc.tagTokenSet, avgdl, weights, idf)
+                score += weights.categoryFieldWeight * bm25Field(q, doc.categoryTf, doc.categoryWords, doc.categoryTokenSet, avgdl, weights, idf)
             }
             doc.snippet.id to score
         }
@@ -408,6 +417,20 @@ object HybridMemorySearchEngine {
         stems.remove(token)
         return stems.filter { it.length >= 4 }
     }
+
+    /**
+     * How many words a field holds, before any stem is indexed beside them. BM25 normalises by
+     * document length, and a stem is not a word the note contains, so counting stems would make
+     * an inflected note look longer than it is and dilute its score.
+     */
+    private fun wordCount(normalized: String): Int =
+        normalized
+            .split(WHITESPACE)
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+            .take(MAX_QUERY_TOKENS)
+            .count()
 
     private fun termFreq(tokens: List<String>): Map<String, Int> {
         val m = LinkedHashMap<String, Int>()
