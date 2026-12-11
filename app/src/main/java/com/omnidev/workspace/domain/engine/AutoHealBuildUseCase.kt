@@ -74,88 +74,78 @@ class AutoHealBuildUseCase(
             .observeModelIdForRole(ModelRole.AGENT)
             .first()
 
-        for (attempt in 1..maxRetries) {
-            send(BuildEvent.BuildAttempt(attempt, maxRetries))
-
-            // Execute the build command
-            val buildResult = try {
-                toolManager.executeTool(
-                    name = "advanced_terminal",
-                    arguments = mapOf(
-                        "command" to buildCommand,
-                        "workingDirectory" to scopePath
-                    ),
-                    scopePath = scopePath
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                send(BuildEvent.BuildFailed(attempt, "Build execution error: ${e.message}"))
-                continue
-            }
-
-            // Check if build succeeded
-            if (!buildResult.isError && buildResult.output.contains("BUILD SUCCESSFUL")) {
-                send(BuildEvent.BuildSuccess(attempt, buildResult.output))
-                return@channelFlow
-            }
-
-            // Build failed — extract errors
-            val errors = buildResult.output
-            send(BuildEvent.BuildFailed(attempt, errors))
-
-            if (attempt >= maxRetries) {
-                send(BuildEvent.LoopExhausted(attempt))
-                return@channelFlow
-            }
-
-            // Ask the Agent to fix the errors
-            send(BuildEvent.FixAttempt(attempt))
-
-            val fixPrompt = buildString {
-                appendLine("The build failed with the following errors:")
-                appendLine("```")
-                // Truncate very long error output to stay within context limits
-                appendLine(errors.takeLast(MAX_ERROR_CONTEXT_LENGTH))
-                appendLine("```")
-                appendLine()
-                appendLine("Please analyze the compilation errors above and use the `patch_file_content` tool " +
-                    "to fix the bugs in the respective files. Focus on the most critical errors first. " +
-                    "After applying fixes, reply with a brief summary of what you changed.")
-            }
-
-            var fixSummary = ""
-            var fixFailed = false
-
-            try {
-                agentPipeline.execute(
-                    userMessage = fixPrompt,
-                    modelId = modelId,
-                    scopePath = scopePath,
-                    enableDeepThinking = false
-                ).collect { event ->
-                    send(BuildEvent.AgentProgress(event))
-                    when (event) {
-                        is AgentEvent.FinalAnswer -> fixSummary = event.content
-                        is AgentEvent.Error -> {
-                            fixFailed = true
-                            fixSummary = event.message
-                        }
-                        else -> { /* forward other events */ }
-                    }
+        val loop = BuildRepairLoop(
+            maxAttempts = maxRetries,
+            runBuild = {
+                try {
+                    val result = toolManager.executeTool(
+                        name = "advanced_terminal",
+                        arguments = mapOf(
+                            "command" to buildCommand,
+                            "workingDirectory" to scopePath
+                        ),
+                        scopePath = scopePath
+                    )
+                    result.isError to result.output
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    true to "Build execution error: ${e.message}"
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fixFailed = true
-                fixSummary = e.message ?: "Unknown fix error"
-            }
+            },
+            fix = { attempt, errors ->
+                send(BuildEvent.FixAttempt(attempt))
+                var fixed = true
+                var summary = ""
+                try {
+                    agentPipeline.execute(
+                        userMessage = repairPrompt(errors),
+                        modelId = modelId,
+                        scopePath = scopePath,
+                        enableDeepThinking = false
+                    ).collect { event ->
+                        send(BuildEvent.AgentProgress(event))
+                        when (event) {
+                            is AgentEvent.FinalAnswer -> summary = event.content
+                            is AgentEvent.Error -> {
+                                fixed = false
+                                summary = event.message
+                            }
+                            else -> { /* forward other events */ }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fixed = false
+                    summary = e.message ?: "Unknown fix error"
+                }
+                if (fixed) send(BuildEvent.FixApplied(attempt, summary))
+                else send(BuildEvent.FixFailed(attempt, summary))
+                fixed
+            },
+            onAttempt = { attempt -> send(BuildEvent.BuildAttempt(attempt, maxRetries)) },
+            onBuildFailed = { attempt, errors -> send(BuildEvent.BuildFailed(attempt, errors)) }
+        )
 
-            if (fixFailed) {
-                send(BuildEvent.FixFailed(attempt, fixSummary))
-            } else {
-                send(BuildEvent.FixApplied(attempt, fixSummary))
+        when (val result = loop.run()) {
+            is BuildRepairResult.Succeeded -> send(BuildEvent.BuildSuccess(result.attempt, result.output))
+            is BuildRepairResult.Exhausted -> send(BuildEvent.LoopExhausted(result.attempts))
+            is BuildRepairResult.Stopped -> {
+                send(BuildEvent.BuildFailed(result.attempt, result.reason))
+                send(BuildEvent.LoopExhausted(result.attempt))
             }
         }
+    }
+
+    private fun repairPrompt(errors: String): String = buildString {
+        appendLine("The build failed with the following errors:")
+        appendLine("```")
+        appendLine(errors.takeLast(MAX_ERROR_CONTEXT_LENGTH))
+        appendLine("```")
+        appendLine()
+        appendLine("Please analyze the compilation errors above and use the `patch_file_content` tool " +
+            "to fix the bugs in the respective files. Focus on the most critical errors first. " +
+            "After applying fixes, reply with a brief summary of what you changed.")
     }
 }
