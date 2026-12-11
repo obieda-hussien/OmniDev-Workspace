@@ -267,34 +267,18 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
         val projectRules = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("project_rule").take(MAX_INJECTED_RULES)
         val userPrefs = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("user_preference").take(MAX_INJECTED_PREFS)
         val archNotes = if (!useMemory) emptyList() else knowledgeDao.currentByCategory("architecture").take(5)
-        val all = projectRules + userPrefs + archNotes
         val skillContext = if (!includeSkills) "" else if (selectedSkillNames.isNotEmpty()) {
             SkillManager(OmniDevApp.instance.applicationContext).buildMentionedPromptContext(selectedSkillNames)
         } else runCatching {
             SkillManager(OmniDevApp.instance.applicationContext).buildEnabledPromptContext(selectedNames = selectedSkillNames)
         }.getOrDefault("")
 
-        if (all.isEmpty() && skillContext.isBlank()) return@withContext null
+        val block = memoryContextBlock(projectRules, userPrefs, archNotes)
+        if (block == null && skillContext.isBlank()) return@withContext null
 
         buildString {
             if (skillContext.isNotBlank()) append(skillContext)
-            if (all.isNotEmpty()) {
-                appendLine("\n--- 🧠 OMNI MEMORY (Auto-Injected) ---")
-                if (projectRules.isNotEmpty()) {
-                    appendLine("\nProject Rules:")
-                    projectRules.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
-                }
-                if (userPrefs.isNotEmpty()) {
-                    appendLine("\nUser Preferences:")
-                    userPrefs.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
-                }
-                if (archNotes.isNotEmpty()) {
-                    appendLine("\nArchitecture Notes:")
-                    archNotes.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
-                }
-                appendLine("\n(Use search_knowledge for hybrid retrieval of older or task-specific memories. When a memory shows where it came from, say so.)")
-                appendLine("--- END OMNI MEMORY ---")
-            }
+            if (block != null) appendLine(block)
         }
     }
 
