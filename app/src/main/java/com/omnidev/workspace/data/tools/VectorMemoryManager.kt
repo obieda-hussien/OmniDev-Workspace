@@ -104,7 +104,8 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
                 content = snippet.content,
                 tags = snippet.tags,
                 sourceType = snippet.sourceType,
-                sourceRef = snippet.sourceRef
+                sourceRef = snippet.sourceRef,
+                recordedAt = snippet.recordedAt
             )
         }
         return ToolExecutionResult("Omni Memory hybrid results (${matches.size}):\n\n$formatted")
@@ -139,7 +140,8 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
                 content = snippet.content,
                 tags = snippet.tags,
                 sourceType = snippet.sourceType,
-                sourceRef = snippet.sourceRef
+                sourceRef = snippet.sourceRef,
+                recordedAt = snippet.recordedAt
             )
         }
         return ToolExecutionResult("Top ${matches.size} Omni Memory entries similar to id=$id:\n\n$formatted")

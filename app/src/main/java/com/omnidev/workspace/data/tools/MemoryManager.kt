@@ -218,7 +218,8 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
                 content = snippet.content,
                 tags = snippet.tags,
                 sourceType = snippet.sourceType,
-                sourceRef = snippet.sourceRef
+                sourceRef = snippet.sourceRef,
+                recordedAt = snippet.recordedAt
             )
         }
         val sharedFormatted = shared.joinToString("\n\n") { record ->
