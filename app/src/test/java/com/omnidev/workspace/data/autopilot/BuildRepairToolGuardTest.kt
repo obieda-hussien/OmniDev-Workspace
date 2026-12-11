@@ -51,7 +51,15 @@ class BuildRepairToolGuardTest {
     @Test fun aPushThroughTheTerminalIsRefused() = runBlocking {
         val delegate = FakeTools()
         val guard = BuildRepairToolGuard(delegate)
-        for (command in listOf("git push origin main", "git -C /p merge other", "git remote add up url", "gh pr merge 5")) {
+        for (command in listOf(
+            "git push origin main",
+            "git -C /p merge other",
+            "git remote add up url",
+            "gh pr merge 5",
+            "git --no-pager push",
+            "git -C '/p' reset --hard HEAD",
+            "git clean -fd",
+        )) {
             val result = guard.executeTool("advanced_terminal", mapOf("command" to command), "/p")
             assertTrue("expected a refusal for $command", result.isError)
         }
@@ -63,6 +71,14 @@ class BuildRepairToolGuardTest {
         val guard = BuildRepairToolGuard(delegate)
         assertEquals("ok", guard.executeTool("advanced_terminal", mapOf("command" to "./gradlew assembleDebug"), "/p").output)
         assertEquals("ok", guard.executeTool("advanced_terminal", mapOf("command" to "git status --porcelain"), "/p").output)
-        assertEquals(listOf("advanced_terminal", "advanced_terminal"), delegate.calls)
+        assertEquals(
+            "ok",
+            guard.executeTool(
+                "advanced_terminal",
+                mapOf("command" to "git -C '/p' status --porcelain; git -C '/p' diff --stat"),
+                "/p",
+            ).output,
+        )
+        assertEquals(listOf("advanced_terminal", "advanced_terminal", "advanced_terminal"), delegate.calls)
     }
 }

@@ -19,7 +19,9 @@ internal class BuildRepairToolGuard(private val delegate: ToolManager) : ToolMan
         const val REFUSAL =
             "The repair path never pushes, merges or touches the remote. The fix stays in the working tree for the user to decide on."
 
-        private val REMOTE_COMMAND = Regex("""\bgit\s+(push|merge|pull|fetch|remote|rebase|reset\s+--hard|clean\s+-[a-z]*d)\b""")
+        // Options may sit between git and its subcommand ("git -C /p merge"), so they are skipped.
+        private val REMOTE_COMMAND =
+            Regex("""\bgit\b[^\n;&|]*?\b(push|merge|pull|fetch|remote|rebase|reset\s+--hard|clean\s+-[a-z]*[df])\b""")
         private val REMOTE_CLI = Regex("""\bgh\s+(pr|repo|api|release)\b""")
     }
 
