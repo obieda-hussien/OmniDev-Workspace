@@ -104,7 +104,40 @@ internal object AutopilotWakeRun {
         runCatching {
             AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
         }
+        runCatching {
+            // The rung this device actually grants, recorded with the run so a dead run leaves it behind.
+            capabilityStore(context).recordStart(token, com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context))
+        }
         return token
+    }
+
+    private const val CAPABILITY_FILE_NAME = "omni-autopilot-run-capabilities-v1.json"
+
+    /** Which capability rung each unattended run used, kept beside the run-event snapshot. */
+    internal fun capabilityStore(context: Context): com.omnidev.workspace.data.admin.RunCapabilityStore {
+        check(!context.isDeviceProtectedStorage) { "Autopilot needs credential-protected storage" }
+        val file = AtomicFile(File(context.noBackupFilesDir, CAPABILITY_FILE_NAME))
+        return com.omnidev.workspace.data.admin.RunCapabilityStore(
+            readSnapshot = {
+                try {
+                    file.readFully().toString(Charsets.UTF_8)
+                } catch (_: FileNotFoundException) {
+                    null
+                } catch (_: IOException) {
+                    null
+                }
+            },
+            writeSnapshot = { payload ->
+                file.startWrite()
+                try {
+                    file.write(payload.toByteArray(Charsets.UTF_8))
+                    file.finishWrite()
+                } catch (e: IOException) {
+                    file.failWrite(e)
+                    throw e
+                }
+            }
+        )
     }
 
     internal fun runEventStore(context: Context): AutopilotRunEventStore {
