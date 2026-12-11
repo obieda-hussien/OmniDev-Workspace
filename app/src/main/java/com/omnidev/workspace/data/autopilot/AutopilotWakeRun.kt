@@ -106,7 +106,17 @@ internal object AutopilotWakeRun {
         }
         runCatching {
             // The rung this device actually grants, recorded with the run so a dead run leaves it behind.
-            capabilityStore(context).recordStart(token, com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context))
+            val lease = com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context)
+            val store = capabilityStore(context)
+            store.recordStart(token, lease)
+            val hold = com.omnidev.workspace.data.admin.unattendedScreenControl(context, lease).begin()
+            store.recordScreen(
+                token,
+                when (hold) {
+                    is com.omnidev.workspace.data.admin.ScreenHold.Holding -> "holding:${hold.previousValue}"
+                    is com.omnidev.workspace.data.admin.ScreenHold.NotAvailable -> hold.reason
+                }
+            )
         }
         return token
     }

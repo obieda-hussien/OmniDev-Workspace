@@ -61,11 +61,18 @@ internal class UnattendedScreenControl(
     }
 }
 
-/** The real device behind [UnattendedScreenControl]. */
+@Volatile
+private var shared: UnattendedScreenControl? = null
+
+/**
+ * One hold per process, so the run that starts it and the run that finishes it act on the same
+ * lease. If the process dies while holding, the value it replaced is kept in the run record.
+ */
 internal fun unattendedScreenControl(
     context: Context,
     lease: CapabilityLease = DeviceCapabilityLadder.probe(context),
 ): UnattendedScreenControl {
+    shared?.let { return it }
     val app = context.applicationContext
     val dpm = app.getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin = OmniDeviceAdminReceiver.getComponentName(app)
@@ -89,5 +96,5 @@ internal fun unattendedScreenControl(
                 true
             }.getOrDefault(false)
         }
-    )
+    ).also { shared = it }
 }
