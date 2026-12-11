@@ -22,7 +22,8 @@ class MemorySourceLabelTest {
     }
 
     @Test fun unknownSourceTypeStaysReadable() {
-        assertEquals("from a run log", memorySourceLabel("run-log", ""))
+        assertEquals("from run log", memorySourceLabel("run-log", ""))
+        assertEquals(" (from run log)", memorySourceSuffix("run_log", ""))
     }
 
     @Test fun longReferenceIsShortened() {
