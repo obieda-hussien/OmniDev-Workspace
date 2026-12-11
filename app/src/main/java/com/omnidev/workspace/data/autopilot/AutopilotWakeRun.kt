@@ -88,6 +88,10 @@ internal object AutopilotWakeRun {
         events: List<NotificationWakeEvent>,
     ): String? {
         val event = events.first()
+        val decision = BuildRepairTrigger.decide(taskPrompt)
+        if (decision is BuildRepairTrigger.Decision.Repair) {
+            return startRepair(context, decision)
+        }
         val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) ?: return null
         try {
             runEventStore(context).put(
@@ -111,6 +115,10 @@ internal object AutopilotWakeRun {
             val store = capabilityStore(context)
             store.recordStart(token, lease)
             val hold = com.omnidev.workspace.data.admin.unattendedAwakeHold(context, lease).begin(token)
+            if (decision is BuildRepairTrigger.Decision.Skipped) {
+                // A repair was asked for without a directory: today's behaviour, and the reason recorded.
+                store.recordRepair(token, "skipped", decision.reason)
+            }
             store.recordAwake(
                 token,
                 when (hold) {
@@ -120,6 +128,43 @@ internal object AutopilotWakeRun {
             )
         }
         return token
+    }
+
+    /**
+     * The build repair path: the loop is the run, not a step in a chat turn, because a tool call is
+     * capped at sixty seconds. The trigger and the directory are recorded before any work starts,
+     * so a run that dies still leaves what it was asked to do.
+     */
+    private suspend fun startRepair(context: Context, decision: BuildRepairTrigger.Decision.Repair): String? {
+        val token = "repair-" + System.currentTimeMillis().toString(36)
+        val store = capabilityStore(context)
+        val lease = com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context)
+        store.recordStart(token, lease)
+        store.recordAwake(token, "not_applicable: repair run")
+        store.recordRepair(token, decision.phrase, decision.directory)
+        runCatching {
+            AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
+        }
+        if (!BuildRepairWorker.enqueue(context, token, decision.directory)) {
+            store.recordRepairOutcome(token, "failed: the repair run could not be scheduled", "")
+            return null
+        }
+        return token
+    }
+
+    /** How long a repair with no recorded outcome is still treated as running. */
+    private const val REPAIR_MAX_AGE_MS = 30 * 60 * 1000L
+    private const val REPAIR_RECHECK_MS = 60 * 1000L
+    internal const val REPAIR_TOKEN_PREFIX = "repair-"
+
+    /**
+     * How long to wait before looking at a repair run again, or null when [token] is not a repair
+     * run still in progress. The notification queue uses this so a wake that arrives mid-repair
+     * stays owed instead of being dropped or starting a second run.
+     */
+    internal fun repairRecheckDelayMs(context: Context, token: String, nowMs: Long): Long? {
+        if (!token.startsWith(REPAIR_TOKEN_PREFIX)) return null
+        return if (capabilityStore(context).repairRunning(token, nowMs, REPAIR_MAX_AGE_MS)) REPAIR_RECHECK_MS else null
     }
 
     private const val CAPABILITY_FILE_NAME = "omni-autopilot-run-capabilities-v1.json"

@@ -44,6 +44,8 @@ internal class BuildLoopEvidenceStore(
         write(entries)
     }
 
+    override fun result(token: String): String? = read()[token]?.result?.takeIf { it.isNotBlank() }
+
     override fun recordResult(token: String, result: String) {
         if (!token.matches(TOKEN)) return
         val entries = read().toMutableMap()

@@ -39,6 +39,9 @@ internal interface BuildLoopEvidence {
     fun completedAttempts(token: String): Int
     fun recordAttempt(token: String, attempt: Int, errors: String)
     fun recordResult(token: String, result: String)
+
+    /** The last result written for [token], so a run that ends can say how it ended. */
+    fun result(token: String): String? = null
 }
 
 /**
