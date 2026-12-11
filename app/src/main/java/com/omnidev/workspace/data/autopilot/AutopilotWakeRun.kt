@@ -88,6 +88,10 @@ internal object AutopilotWakeRun {
         events: List<NotificationWakeEvent>,
     ): String? {
         val event = events.first()
+        val decision = BuildRepairTrigger.decide(taskPrompt)
+        if (decision is BuildRepairTrigger.Decision.Repair) {
+            return startRepair(context, decision)
+        }
         val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) ?: return null
         try {
             runEventStore(context).put(
@@ -104,6 +108,12 @@ internal object AutopilotWakeRun {
         runCatching {
             AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
         }
+        if (decision is BuildRepairTrigger.Decision.Skipped) {
+            runCatching {
+                // A repair was asked for without a directory: the run keeps today's behaviour and says why.
+                capabilityStore(context).recordRepair(token, "skipped", decision.reason)
+            }
+        }
         runCatching {
             // The rung this device grants and the awake hold it could take, recorded with the run so a
             // dead run leaves both behind.
@@ -118,6 +128,25 @@ internal object AutopilotWakeRun {
                     is com.omnidev.workspace.data.admin.AwakeHold.NotAvailable -> hold.reason
                 }
             )
+        }
+        return token
+    }
+
+    /**
+     * The build repair path: the loop is the run, not a step in a chat turn, because a tool call is
+     * capped at sixty seconds. The trigger and the directory are recorded before any work starts,
+     * so a run that dies still leaves what it was asked to do.
+     */
+    private suspend fun startRepair(context: Context, decision: BuildRepairTrigger.Decision.Repair): String? {
+        val token = "repair-" + System.currentTimeMillis().toString(36)
+        val store = capabilityStore(context)
+        val lease = com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context)
+        store.recordStart(token, lease)
+        store.recordAwake(token, "not_applicable: repair run")
+        store.recordRepair(token, decision.phrase, decision.directory)
+        if (!BuildRepairWorker.enqueue(context, token, decision.directory)) {
+            store.recordRepairOutcome(token, "failed: the repair run could not be scheduled", "")
+            return null
         }
         return token
     }

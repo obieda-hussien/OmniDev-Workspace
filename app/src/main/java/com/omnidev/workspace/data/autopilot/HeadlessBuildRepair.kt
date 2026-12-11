@@ -98,34 +98,25 @@ internal class HeadlessBuildRepair(
 private const val EVIDENCE_FILE_NAME = "omni-build-repair-evidence-v1.json"
 
 /**
- * The loop wired to this app's real build and agent, with its attempts kept on disk under [token]
- * so an interrupted run resumes at the attempt it reached.
+ * One repair run's wiring: this app's real build and agent, its attempts kept on disk under the run
+ * token so an interrupted run resumes at the attempt it reached, and a tool guard so the fix can
+ * never reach the remote.
  */
-internal fun headlessBuildRepair(context: Context): HeadlessBuildRepair {
-    val app = context.applicationContext
-    val runtime = AgentRuntime(app)
-    val file = AtomicFile(File(app.noBackupFilesDir, EVIDENCE_FILE_NAME))
-    val evidence = BuildLoopEvidenceStore(
-        readSnapshot = { runCatching { file.readFully().toString(Charsets.UTF_8) }.getOrNull() },
-        writeSnapshot = { payload ->
-            val stream = file.startWrite()
-            try {
-                stream.write(payload.toByteArray(Charsets.UTF_8))
-                stream.fd.sync()
-                file.finishWrite(stream)
-            } catch (failure: Exception) {
-                file.failWrite(stream)
-                throw failure
-            }
-        },
-    )
-    val useCase = AutoHealBuildUseCase(
+internal class HeadlessBuildRepairSession(context: Context) {
+    private val app = context.applicationContext
+    private val runtime = AgentRuntime(app)
+    private val evidence = evidenceStore(app)
+    private val guarded = BuildRepairToolGuard(runtime.toolManager)
+
+    private val useCase = AutoHealBuildUseCase(
         agentPipeline = runtime.agentPipeline,
         settingsRepository = runtime.settingsRepository,
         apiKeyRepository = runtime.apiKeyRepository,
-        toolManager = runtime.toolManager,
+        toolManager = guarded,
     )
-    return HeadlessBuildRepair(
+
+    /** The loop itself, sharing the chat-screen use case, its five attempts and its stop rule. */
+    val repair: HeadlessBuildRepair = HeadlessBuildRepair(
         events = { scope, command, token ->
             useCase.execute(
                 scopePath = scope,
@@ -137,4 +128,43 @@ internal fun headlessBuildRepair(context: Context): HeadlessBuildRepair {
         },
         evidence = evidence,
     )
+
+    /**
+     * What the run leaves behind for the user to decide on: the changed paths and a diff summary,
+     * read only. No commit, no push and no merge is issued here.
+     */
+    suspend fun changedFiles(directory: String): String {
+        val quoted = "'" + directory.replace("'", "'\\''") + "'"
+        val result = runCatching {
+            guarded.executeTool(
+                name = "advanced_terminal",
+                arguments = mapOf(
+                    "command" to "git -C $quoted status --porcelain; git -C $quoted diff --stat",
+                    "workingDirectory" to directory,
+                ),
+                scopePath = directory,
+            )
+        }.getOrNull() ?: return ""
+        return if (result.isError) "" else result.output.trim().take(2_000)
+    }
+
+    private companion object {
+        fun evidenceStore(app: Context): BuildLoopEvidenceStore {
+            val file = AtomicFile(File(app.noBackupFilesDir, EVIDENCE_FILE_NAME))
+            return BuildLoopEvidenceStore(
+                readSnapshot = { runCatching { file.readFully().toString(Charsets.UTF_8) }.getOrNull() },
+                writeSnapshot = { payload ->
+                    val stream = file.startWrite()
+                    try {
+                        stream.write(payload.toByteArray(Charsets.UTF_8))
+                        stream.fd.sync()
+                        file.finishWrite(stream)
+                    } catch (failure: Exception) {
+                        file.failWrite(stream)
+                        throw failure
+                    }
+                },
+            )
+        }
+    }
 }

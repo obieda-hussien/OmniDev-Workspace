@@ -22,6 +22,9 @@ internal class RunCapabilityStore(
         val startedAtMs: Long,
         val endedAtMs: Long,
         val awakeHold: String = "",
+        val repair: String = "",
+        val repairOutcome: String = "",
+        val changedFiles: String = "",
     )
 
     fun recordStart(token: String, lease: CapabilityLease): Record? {
@@ -48,6 +51,29 @@ internal class RunCapabilityStore(
         return updated
     }
 
+    /** Which trigger fired and which directory the repair ran in, or the reason it was skipped. */
+    fun recordRepair(token: String, trigger: String, directory: String): Record? {
+        if (!token.matches(TOKEN)) return null
+        val existing = readMap()[token] ?: return null
+        val label = (trigger.take(60) + " @ " + directory.take(120)).take(200)
+        val updated = existing.copy(repair = label)
+        write(readMap() + (token to updated))
+        return updated
+    }
+
+    /** How the repair ended, and the paths it left changed for the user to decide on. */
+    fun recordRepairOutcome(token: String, outcome: String, changedFiles: String): Record? {
+        if (!token.matches(TOKEN)) return null
+        val existing = readMap()[token] ?: return null
+        val updated = existing.copy(
+            repairOutcome = outcome.take(200),
+            changedFiles = changedFiles.take(600),
+            endedAtMs = if (existing.endedAtMs == 0L) nowMs() else existing.endedAtMs,
+        )
+        write(readMap() + (token to updated))
+        return updated
+    }
+
     fun read(token: String): Record? = readMap()[token]
 
     private fun readMap(): Map<String, Record> {
@@ -60,7 +86,10 @@ internal class RunCapabilityStore(
                     rung = value.optString("rung", ""),
                     startedAtMs = value.optLong("startedAtMs", 0L),
                     endedAtMs = value.optLong("endedAtMs", 0L),
-                    awakeHold = value.optString("awakeHold", "")
+                    awakeHold = value.optString("awakeHold", ""),
+                    repair = value.optString("repair", ""),
+                    repairOutcome = value.optString("repairOutcome", ""),
+                    changedFiles = value.optString("changedFiles", "")
                 )
             }.toMap()
         }.getOrDefault(emptyMap())
@@ -77,6 +106,9 @@ internal class RunCapabilityStore(
                     put("startedAtMs", record.startedAtMs)
                     put("endedAtMs", record.endedAtMs)
                     put("awakeHold", record.awakeHold)
+                    put("repair", record.repair)
+                    put("repairOutcome", record.repairOutcome)
+                    put("changedFiles", record.changedFiles)
                 })
             }
         runCatching { writeSnapshot(root.toString()) }
