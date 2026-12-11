@@ -12,11 +12,12 @@ internal sealed interface BuildAttemptResult {
  * never ran, or one that reported no build result at all, is stopped on rather than retried, so the
  * loop does not burn its attempts on something the agent cannot patch.
  */
-internal fun classifyBuildAttempt(couldNotRun: Boolean, output: String): BuildAttemptResult {
-    if (couldNotRun) return BuildAttemptResult.CouldNotRun("the build command could not run")
+internal fun classifyBuildAttempt(toolReportedError: Boolean, output: String): BuildAttemptResult {
+    // A failing build exits nonzero and the terminal reports that as a tool error, so the text
+    // decides first: a compiler failure is exactly what the loop is for, not a reason to stop.
     if (output.contains("BUILD SUCCESSFUL")) return BuildAttemptResult.Finished(output)
-    val looksLikeCompileError = BUILD_ERROR_MARKERS.any { output.contains(it) }
-    return if (looksLikeCompileError) BuildAttemptResult.CompileError(output)
+    if (BUILD_ERROR_MARKERS.any { output.contains(it) }) return BuildAttemptResult.CompileError(output)
+    return if (toolReportedError) BuildAttemptResult.CouldNotRun("the build command could not run")
     else BuildAttemptResult.CouldNotRun("the command did not report a build result")
 }
 

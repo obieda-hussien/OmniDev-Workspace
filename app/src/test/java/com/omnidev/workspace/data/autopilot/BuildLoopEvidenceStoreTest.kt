@@ -6,8 +6,13 @@ import org.junit.Test
 class BuildLoopEvidenceStoreTest {
 
     private var snapshot: String? = null
+    private var clock = 1_000L
 
-    private fun store() = BuildLoopEvidenceStore(readSnapshot = { snapshot }, writeSnapshot = { snapshot = it })
+    private fun store() = BuildLoopEvidenceStore(
+        readSnapshot = { snapshot },
+        writeSnapshot = { snapshot = it },
+        nowMs = { clock }
+    )
 
     @Test
     fun attemptsSurviveTheRoundTrip() {
@@ -37,4 +42,14 @@ class BuildLoopEvidenceStoreTest {
 
     private fun countEntries(): Int =
         org.json.JSONObject(snapshot.orEmpty()).keys().asSequence().count()
+
+    @Test fun aNewRunIsNotEvictedByOlderRunsWithMoreAttempts() {
+        (1..BuildLoopEvidenceStore.MAX_TOKENS).forEach { index ->
+            clock = index.toLong()
+            store().recordAttempt("old-$index", attempt = 5, errors = "e: old")
+        }
+        clock = 10_000L
+        store().recordAttempt("fresh", attempt = 1, errors = "e: fresh")
+        assertEquals("the newest run must survive eviction", 1, store().completedAttempts("fresh"))
+    }
 }

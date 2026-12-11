@@ -99,4 +99,26 @@ class BuildRepairLoopTest {
         assertEquals("must continue at attempt 3", 3, (result as BuildRepairResult.Succeeded).attempt)
         assertEquals("must not repeat the spent attempts", 1, builds)
     }
+
+    @Test
+    fun aCompilerFailureReportedAsAToolErrorIsStillRepaired() = runTest {
+        // The terminal reports a nonzero build as a tool error; that must not stop the loop.
+        val outputs = ArrayDeque(
+            listOf(
+                true to "> Task :app:compileDebugKotlin FAILED\nBUILD FAILED\ne: file.kt:3 unresolved reference",
+                true to "BUILD SUCCESSFUL in 40s"
+            )
+        )
+        var fixes = 0
+        val loop = BuildRepairLoop(
+            runBuild = { outputs.removeFirst() },
+            fix = { _, _ -> fixes++; true }
+        )
+
+        val result = loop.run()
+
+        assertTrue("expected success, got $result", result is BuildRepairResult.Succeeded)
+        assertEquals(2, (result as BuildRepairResult.Succeeded).attempt)
+        assertEquals(1, fixes)
+    }
 }
