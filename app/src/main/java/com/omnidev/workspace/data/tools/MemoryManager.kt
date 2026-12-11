@@ -213,6 +213,7 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
             val pct = "%.1f".format(match.score * 100.0)
             buildString {
                 append("[ID: ${snippet.id}] ($pct% • ${match.reason}) [${snippet.category}] ${snippet.content}")
+                append(memorySourceSuffix(snippet.sourceType, snippet.sourceRef))
                 if (snippet.tags.isNotBlank()) append("\n  Tags: ${snippet.tags}")
             }
         }
@@ -277,17 +278,17 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
                 appendLine("\n--- 🧠 OMNI MEMORY (Auto-Injected) ---")
                 if (projectRules.isNotEmpty()) {
                     appendLine("\nProject Rules:")
-                    projectRules.forEach { appendLine("• [${it.id}] ${it.content}") }
+                    projectRules.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
                 }
                 if (userPrefs.isNotEmpty()) {
                     appendLine("\nUser Preferences:")
-                    userPrefs.forEach { appendLine("• [${it.id}] ${it.content}") }
+                    userPrefs.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
                 }
                 if (archNotes.isNotEmpty()) {
                     appendLine("\nArchitecture Notes:")
-                    archNotes.forEach { appendLine("• [${it.id}] ${it.content}") }
+                    archNotes.forEach { appendLine("• [${it.id}] ${it.content}${memorySourceSuffix(it.sourceType, it.sourceRef)}") }
                 }
-                appendLine("\n(Use search_knowledge for hybrid retrieval of older or task-specific memories.)")
+                appendLine("\n(Use search_knowledge for hybrid retrieval of older or task-specific memories. When a memory shows where it came from, say so.)")
                 appendLine("--- END OMNI MEMORY ---")
             }
         }
