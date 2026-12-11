@@ -109,7 +109,7 @@ internal object AutopilotWakeRun {
             val lease = com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context)
             val store = capabilityStore(context)
             store.recordStart(token, lease)
-            val hold = com.omnidev.workspace.data.admin.unattendedScreenControl(context, lease).begin()
+            val hold = com.omnidev.workspace.data.admin.unattendedScreenControl(context, lease).begin(token)
             store.recordScreen(
                 token,
                 when (hold) {
