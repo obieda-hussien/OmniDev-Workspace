@@ -1,5 +1,6 @@
 package com.omnidev.workspace.ui.settings
 
+import com.omnidev.workspace.data.tools.memorySourceLabel
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -198,14 +199,3 @@ private fun MemoryEditDialog(initial: KnowledgeSnippet?, saving: Boolean, error:
 private fun prettyCategory(category: String): String = category.split('_', '-', ' ').filter { it.isNotBlank() }
     .joinToString(" ") { it.replaceFirstChar { character -> character.uppercase() } }.ifBlank { "General" }
 
-internal fun memorySourceLabel(sourceType: String, sourceRef: String): String? {
-    val type = sourceType.trim()
-    if (type.isBlank()) return null
-    val label = when (type.lowercase()) {
-        "chat_message" -> "from a chat message"
-        else -> "from " + type.replace('_', ' ').replace('-', ' ').trim()
-    }
-    val ref = sourceRef.trim()
-    val shortRef = if (ref.length > 8) ref.take(8) else ref
-    return if (shortRef.isBlank()) label else "$label · $shortRef"
-}
