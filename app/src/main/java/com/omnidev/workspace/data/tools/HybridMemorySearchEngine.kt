@@ -40,6 +40,9 @@ object HybridMemorySearchEngine {
         // Arabic attaches conjunctions and prepositions to the word itself.
         // Indexing the bare stem beside the word keeps exact matches and adds those.
         val useArabicStems: Boolean = true,
+        // English writes the same word as retry/retries and rotate/rotating/rotated.
+        // Prefix credit cannot bridge those, so index the base form beside the word too.
+        val useEnglishStems: Boolean = true,
         // legacy knobs (used only when useBm25 == false)
         val legacyOverlapWeight: Double = 0.58,
         val legacyPrefixWeight: Double = 0.16,
@@ -109,11 +112,11 @@ object HybridMemorySearchEngine {
         if (cleanQuery.isBlank() || corpus.isEmpty() || topK <= 0) return emptyList()
 
         val normalizedQuery = OmniMemoryEmbedder.normalizeText(cleanQuery).trim().replace(WHITESPACE, " ")
-        val queryTokens = tokenize(normalizedQuery, weights.useArabicStems)
+        val queryTokens = tokenize(normalizedQuery, weights.useArabicStems, weights.useEnglishStems)
         if (normalizedQuery.isBlank() || queryTokens.isEmpty()) return emptyList()
 
         val queryEmbedding = OmniMemoryEmbedder.embed(cleanQuery)
-        val docs = corpus.mapNotNull { buildDoc(it, weights.useArabicStems) }
+        val docs = corpus.mapNotNull { buildDoc(it, weights.useArabicStems, weights.useEnglishStems) }
         if (docs.isEmpty()) return emptyList()
 
         val maxCreated = docs.maxOfOrNull { it.snippet.createdAt } ?: 0L
@@ -136,7 +139,7 @@ object HybridMemorySearchEngine {
         return reranked.sortedWith(order).take(topK)
     }
 
-    private fun buildDoc(snippet: KnowledgeSnippet, arabicStems: Boolean): DocStats? {
+    private fun buildDoc(snippet: KnowledgeSnippet, arabicStems: Boolean, englishStems: Boolean): DocStats? {
         val normalizedContent = OmniMemoryEmbedder.normalizeText(snippet.content).trim().replace(WHITESPACE, " ")
         val normalizedTags = OmniMemoryEmbedder.normalizeText(snippet.tags).trim().replace(WHITESPACE, " ")
         val normalizedCategory = OmniMemoryEmbedder.normalizeText(snippet.category).trim().replace(WHITESPACE, " ")
@@ -144,9 +147,9 @@ object HybridMemorySearchEngine {
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (document.isBlank()) return null
-        val contentTokens = tokenizeList(normalizedContent, arabicStems)
-        val tagTokens = tokenizeList(normalizedTags, arabicStems)
-        val categoryTokens = tokenizeList(normalizedCategory, arabicStems)
+        val contentTokens = tokenizeList(normalizedContent, arabicStems, englishStems)
+        val tagTokens = tokenizeList(normalizedTags, arabicStems, englishStems)
+        val categoryTokens = tokenizeList(normalizedCategory, arabicStems, englishStems)
         val docTokens = contentTokens + tagTokens + categoryTokens
         return DocStats(
             snippet = snippet,
@@ -321,31 +324,43 @@ object HybridMemorySearchEngine {
         return generated
     }
 
-    private fun tokenize(normalized: String, arabicStems: Boolean): Set<String> =
-        normalized
-            .split(WHITESPACE)
-            .asSequence()
-            .map { it.trim() }
-            .filter { it.length >= 2 && it !in STOP_WORDS }
-            .flatMap { expand(it, arabicStems) }
-            .take(MAX_QUERY_TOKENS)
-            .toSet()
+    private fun tokenize(normalized: String, arabicStems: Boolean, englishStems: Boolean): Set<String> =
+        tokens(normalized, arabicStems, englishStems).toSet()
 
-    private fun tokenizeList(normalized: String, arabicStems: Boolean): List<String> =
-        normalized
+    private fun tokenizeList(normalized: String, arabicStems: Boolean, englishStems: Boolean): List<String> =
+        tokens(normalized, arabicStems, englishStems)
+
+    /**
+     * Every word first, then the stems that prefix credit cannot reach while the budget allows.
+     * A stem must never push a word out of the window: a long note would lose words it contains.
+     */
+    internal fun tokens(normalized: String, arabicStems: Boolean, englishStems: Boolean): List<String> {
+        val words = normalized
             .split(WHITESPACE)
             .asSequence()
             .map { it.trim() }
             .filter { it.length >= 2 && it !in STOP_WORDS }
-            .flatMap { expand(it, arabicStems) }
             .take(MAX_QUERY_TOKENS)
             .toList()
+        if (!arabicStems && !englishStems) return words
+        val out = ArrayList<String>(words.size * 2)
+        out += words
+        for (word in words) {
+            if (out.size >= MAX_QUERY_TOKENS) break
+            for (stem in stemsOf(word, arabicStems, englishStems)) {
+                if (out.size >= MAX_QUERY_TOKENS) break
+                if (stem !in out) out += stem
+            }
+        }
+        return out
+    }
 
-    /** The word itself first, then the bare stem with its attached clitics removed. */
-    private fun expand(token: String, arabicStems: Boolean): Sequence<String> {
-        if (!arabicStems) return sequenceOf(token)
-        val stems = arabicStems(token)
-        return if (stems.isEmpty()) sequenceOf(token) else sequenceOf(token) + stems.asSequence()
+    /** The bare stems of one word, in the order they should be indexed. */
+    private fun stemsOf(token: String, arabicStems: Boolean, englishStems: Boolean): List<String> {
+        val stems = ArrayList<String>(2)
+        if (arabicStems) stems += arabicStems(token)
+        if (englishStems) stems += englishStems(token)
+        return stems
     }
 
     /**
@@ -369,6 +384,29 @@ object HybridMemorySearchEngine {
         if (suffix != null) stems += rest.dropLast(suffix.length)
         stems.remove(token)
         return stems.filter { it.length >= 3 }
+    }
+
+    /**
+     * English inflections that prefix credit cannot bridge: retry/retries, rotate/rotating/rotated.
+     * Only letters are folded, so codes and package names keep their exact token, and the original
+     * word is always kept, so this can only add matches, never remove one.
+     */
+    private fun englishStems(token: String): List<String> {
+        if (token.length < 5 || token.any { it !in 'a'..'z' }) return emptyList()
+        val stems = LinkedHashSet<String>()
+        if (token.endsWith("ies")) stems += token.dropLast(3) + "y"
+        if (token.endsWith("ing")) {
+            val base = token.dropLast(3)
+            stems += base
+            stems += base + "e"
+        }
+        if (token.endsWith("ed")) {
+            val base = token.dropLast(2)
+            stems += base
+            stems += base + "e"
+        }
+        stems.remove(token)
+        return stems.filter { it.length >= 4 }
     }
 
     private fun termFreq(tokens: List<String>): Map<String, Int> {
