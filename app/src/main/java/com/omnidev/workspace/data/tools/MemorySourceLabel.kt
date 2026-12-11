@@ -21,3 +21,22 @@ internal fun memorySourceLabel(sourceType: String, sourceRef: String): String? {
 /** The same label as a suffix for one recall line, or blank when the source is unknown. */
 internal fun memorySourceSuffix(sourceType: String, sourceRef: String): String =
     memorySourceLabel(sourceType, sourceRef)?.let { " ($it)" }.orEmpty()
+
+/**
+ * One recall line, shared by every surface that shows a saved memory, so the id, score, category,
+ * tags and provenance cannot drift apart between tools.
+ */
+internal fun memoryRecallLine(
+    id: Long,
+    scorePercent: String,
+    reason: String,
+    category: String,
+    content: String,
+    tags: String,
+    sourceType: String,
+    sourceRef: String
+): String = buildString {
+    append("[ID: $id] ($scorePercent% • $reason) [$category] $content")
+    append(memorySourceSuffix(sourceType, sourceRef))
+    if (tags.isNotBlank()) append("\n  Tags: $tags")
+}
