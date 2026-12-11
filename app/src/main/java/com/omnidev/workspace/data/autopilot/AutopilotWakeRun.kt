@@ -137,16 +137,7 @@ internal object AutopilotWakeRun {
                     null
                 }
             },
-            writeSnapshot = { payload ->
-                file.startWrite()
-                try {
-                    file.write(payload.toByteArray(Charsets.UTF_8))
-                    file.finishWrite()
-                } catch (e: IOException) {
-                    file.failWrite(e)
-                    throw e
-                }
-            }
+            writeSnapshot = { payload -> persist(file, payload) }
         )
     }
 
