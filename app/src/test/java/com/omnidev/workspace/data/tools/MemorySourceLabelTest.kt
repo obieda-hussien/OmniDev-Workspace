@@ -29,4 +29,36 @@ class MemorySourceLabelTest {
     @Test fun longReferenceIsShortened() {
         assertEquals("from a chat message · 01234567", memorySourceLabel("chat_message", "0123456789abcdef"))
     }
+
+    @Test fun recallLineCarriesIdScoreCategoryAndSource() {
+        assertEquals(
+            "[ID: 7] (91.2% • bm25) [user_preference] Dinner at eight (from a chat message · msg-1234)",
+            memoryRecallLine(
+                id = 7,
+                scorePercent = "91.2",
+                reason = "bm25",
+                category = "user_preference",
+                content = "Dinner at eight",
+                tags = "",
+                sourceType = "chat_message",
+                sourceRef = "msg-1234"
+            )
+        )
+    }
+
+    @Test fun recallLineKeepsTagsOnTheirOwnLine() {
+        assertEquals(
+            "[ID: 9] (40.0% • rerank) [general] Ledger closes Friday\n  Tags: finance, ledger",
+            memoryRecallLine(
+                id = 9,
+                scorePercent = "40.0",
+                reason = "rerank",
+                category = "general",
+                content = "Ledger closes Friday",
+                tags = "finance, ledger",
+                sourceType = "",
+                sourceRef = ""
+            )
+        )
+    }
 }

@@ -96,9 +96,16 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
 
         val formatted = matches.joinToString("\n\n") { match ->
             val snippet = match.snippet
-            val pct = "%.1f".format(match.score * 100.0)
-            "[${snippet.id}] ($pct% • ${match.reason}) [${snippet.category}] ${snippet.content}" +
-                if (snippet.tags.isNotBlank()) " [tags: ${snippet.tags}]" else ""
+            memoryRecallLine(
+                id = snippet.id,
+                scorePercent = "%.1f".format(match.score * 100.0),
+                reason = match.reason,
+                category = snippet.category,
+                content = snippet.content,
+                tags = snippet.tags,
+                sourceType = snippet.sourceType,
+                sourceRef = snippet.sourceRef
+            )
         }
         return ToolExecutionResult("Omni Memory hybrid results (${matches.size}):\n\n$formatted")
     }
@@ -124,8 +131,16 @@ class VectorMemoryManager(private val knowledgeDao: KnowledgeDao) {
 
         val formatted = matches.joinToString("\n\n") { match ->
             val snippet = match.snippet
-            val pct = "%.1f".format(match.score * 100.0)
-            "[${snippet.id}] ($pct% similar • ${match.reason}) [${snippet.category}] ${snippet.content}"
+            memoryRecallLine(
+                id = snippet.id,
+                scorePercent = "%.1f".format(match.score * 100.0),
+                reason = "similar match (${match.reason})",
+                category = snippet.category,
+                content = snippet.content,
+                tags = snippet.tags,
+                sourceType = snippet.sourceType,
+                sourceRef = snippet.sourceRef
+            )
         }
         return ToolExecutionResult("Top ${matches.size} Omni Memory entries similar to id=$id:\n\n$formatted")
     }

@@ -210,12 +210,16 @@ class MemoryManager(private val knowledgeDao: KnowledgeDao) {
 
         val formatted = matches.joinToString("\n\n") { match ->
             val snippet = match.snippet
-            val pct = "%.1f".format(match.score * 100.0)
-            buildString {
-                append("[ID: ${snippet.id}] ($pct% • ${match.reason}) [${snippet.category}] ${snippet.content}")
-                append(memorySourceSuffix(snippet.sourceType, snippet.sourceRef))
-                if (snippet.tags.isNotBlank()) append("\n  Tags: ${snippet.tags}")
-            }
+            memoryRecallLine(
+                id = snippet.id,
+                scorePercent = "%.1f".format(match.score * 100.0),
+                reason = match.reason,
+                category = snippet.category,
+                content = snippet.content,
+                tags = snippet.tags,
+                sourceType = snippet.sourceType,
+                sourceRef = snippet.sourceRef
+            )
         }
         val sharedFormatted = shared.joinToString("\n\n") { record ->
             "[Shared Omni record: " + record.recordId.take(90) + "] [" +
