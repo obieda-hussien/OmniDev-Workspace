@@ -17,7 +17,12 @@ internal class RunCapabilityStore(
         private val TOKEN = Regex("[A-Za-z0-9:_-]{1,128}")
     }
 
-    data class Record(val rung: String, val startedAtMs: Long, val endedAtMs: Long)
+    data class Record(
+        val rung: String,
+        val startedAtMs: Long,
+        val endedAtMs: Long,
+        val screen: String = "",
+    )
 
     fun recordStart(token: String, lease: CapabilityLease): Record? {
         if (!token.matches(TOKEN)) return null
@@ -34,6 +39,15 @@ internal class RunCapabilityStore(
         return updated
     }
 
+    /** What happened to the display for this run: held, or the reason it could not be. */
+    fun recordScreen(token: String, screen: String): Record? {
+        if (!token.matches(TOKEN)) return null
+        val existing = readMap()[token] ?: return null
+        val updated = existing.copy(screen = screen.take(48))
+        write(readMap() + (token to updated))
+        return updated
+    }
+
     fun read(token: String): Record? = readMap()[token]
 
     private fun readMap(): Map<String, Record> {
@@ -45,7 +59,8 @@ internal class RunCapabilityStore(
                 key to Record(
                     rung = value.optString("rung", ""),
                     startedAtMs = value.optLong("startedAtMs", 0L),
-                    endedAtMs = value.optLong("endedAtMs", 0L)
+                    endedAtMs = value.optLong("endedAtMs", 0L),
+                    screen = value.optString("screen", "")
                 )
             }.toMap()
         }.getOrDefault(emptyMap())
@@ -61,6 +76,7 @@ internal class RunCapabilityStore(
                     put("rung", record.rung)
                     put("startedAtMs", record.startedAtMs)
                     put("endedAtMs", record.endedAtMs)
+                    put("screen", record.screen)
                 })
             }
         runCatching { writeSnapshot(root.toString()) }

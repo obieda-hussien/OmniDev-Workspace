@@ -40,4 +40,11 @@ class RunCapabilityStoreTest {
         assertNull(store().read("run-1"))
         assertEquals("app_only", store().read("run-${RunCapabilityStore.MAX_RUNS + 3}")?.rung)
     }
+
+    @Test fun theScreenOutcomeIsRecordedWithTheRun() {
+        store().recordStart("run-3", CapabilityLease(CapabilityRung.DEVICE_ADMIN))
+        store().recordScreen("run-3", "not_device_owner")
+        assertEquals("not_device_owner", store().read("run-3")?.screen)
+        assertEquals("device_admin", store().read("run-3")?.rung)
+    }
 }
