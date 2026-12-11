@@ -367,6 +367,11 @@ object BackgroundChatRuntime {
                 lastError = error?.take(500), resultMessageId = resultMessageId,
             )
         } ?: return null
+        if (transitioned) {
+            // Give the display back the moment this run is over, whatever state it ended in.
+            // The hold belongs to the run token, so a chat finishing cannot release another run's.
+            runCatching { com.omnidev.workspace.data.admin.unattendedScreenControl(context).end(run.token) }
+        }
         if (!transitioned) return terminal
         if (expireAtMs != null) jobs[run.token]?.cancel()
         if (terminal.isTerminal && run.eventTriggered) {
