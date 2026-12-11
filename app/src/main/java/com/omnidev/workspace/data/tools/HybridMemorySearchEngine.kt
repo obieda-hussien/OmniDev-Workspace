@@ -325,31 +325,42 @@ object HybridMemorySearchEngine {
     }
 
     private fun tokenize(normalized: String, arabicStems: Boolean, englishStems: Boolean): Set<String> =
-        normalized
-            .split(WHITESPACE)
-            .asSequence()
-            .map { it.trim() }
-            .filter { it.length >= 2 && it !in STOP_WORDS }
-            .flatMap { expand(it, arabicStems, englishStems) }
-            .take(MAX_QUERY_TOKENS)
-            .toSet()
+        tokens(normalized, arabicStems, englishStems).toSet()
 
     private fun tokenizeList(normalized: String, arabicStems: Boolean, englishStems: Boolean): List<String> =
-        normalized
+        tokens(normalized, arabicStems, englishStems)
+
+    /**
+     * Every word first, then the stems that prefix credit cannot reach while the budget allows.
+     * A stem must never push a word out of the window: a long note would lose words it contains.
+     */
+    internal fun tokens(normalized: String, arabicStems: Boolean, englishStems: Boolean): List<String> {
+        val words = normalized
             .split(WHITESPACE)
             .asSequence()
             .map { it.trim() }
             .filter { it.length >= 2 && it !in STOP_WORDS }
-            .flatMap { expand(it, arabicStems, englishStems) }
             .take(MAX_QUERY_TOKENS)
             .toList()
+        if (!arabicStems && !englishStems) return words
+        val out = ArrayList<String>(words.size * 2)
+        out += words
+        for (word in words) {
+            if (out.size >= MAX_QUERY_TOKENS) break
+            for (stem in stemsOf(word, arabicStems, englishStems)) {
+                if (out.size >= MAX_QUERY_TOKENS) break
+                if (stem !in out) out += stem
+            }
+        }
+        return out
+    }
 
-    /** The word itself first, then the bare stems that prefix credit cannot reach. */
-    private fun expand(token: String, arabicStems: Boolean, englishStems: Boolean): Sequence<String> {
+    /** The bare stems of one word, in the order they should be indexed. */
+    private fun stemsOf(token: String, arabicStems: Boolean, englishStems: Boolean): List<String> {
         val stems = ArrayList<String>(2)
         if (arabicStems) stems += arabicStems(token)
         if (englishStems) stems += englishStems(token)
-        return if (stems.isEmpty()) sequenceOf(token) else sequenceOf(token) + stems.asSequence()
+        return stems
     }
 
     /**

@@ -347,6 +347,14 @@ class HybridMemorySearchEngineTest {
     }
 
     @Test
+    fun stemsNeverCrowdOutLaterWords() {
+        val query = (1..40).joinToString(" ") { "scheduled" } + " zebra"
+        val tokens = HybridMemorySearchEngine.tokens(query, arabicStems = true, englishStems = true)
+        assertTrue("the last word must survive the token budget", "zebra" in tokens)
+        assertTrue("the words must stay inside the budget (${tokens.size})", tokens.size <= 64)
+    }
+
+    @Test
     fun englishMorphologyBenchmark() {
         val corpus = fixedMorphologyCorpus()
         data class MorphQuery(val text: String, val expectedId: Long)
