@@ -38,6 +38,17 @@ class MemoryContextBlockTest {
         assertTrue("the newest preference must be kept", block.contains("[1] preference 1"))
         assertFalse("the oldest preference must be dropped", block.contains("[10] preference 10"))
         assertTrue(block.contains("more saved memories are not shown here"))
-        assertTrue("the block must respect the budget (${block.length})", block.length <= 4_600)
+        assertTrue("the block must respect the budget (${block.length})", block.length <= 4_000)
+    }
+
+    @Test fun oneHugeMemoryCannotBreakTheBudget() {
+        val block = memoryContextBlock(
+            projectRules = emptyList(),
+            userPreferences = listOf(snippet(1, "y".repeat(3_900))),
+            architectureNotes = emptyList(),
+            maxChars = 4_000
+        )!!
+        assertTrue("the block must respect the budget (${block.length})", block.length <= 4_000)
+        assertTrue("the block must stay closed", block.trimEnd().endsWith("--- END OMNI MEMORY ---"))
     }
 }

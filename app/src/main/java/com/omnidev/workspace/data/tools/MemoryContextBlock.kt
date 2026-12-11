@@ -10,6 +10,7 @@ internal const val MAX_MEMORY_CONTEXT_CHARS = 4_000
  * conversation. Items arrive newest first, so the budget drops the oldest ones and says how many
  * were left out; the model can still reach them with search_knowledge.
  *
+ * The budget covers the whole block, footer included: the result is never longer than [maxChars].
  * Returns null when there is nothing to inject.
  */
 internal fun memoryContextBlock(
@@ -24,27 +25,34 @@ internal fun memoryContextBlock(
         "User Preferences:" to userPreferences,
         "Architecture Notes:" to architectureNotes
     )
-    val lines = ArrayList<String>(projectRules.size + userPreferences.size + architectureNotes.size + 8)
-    lines += "\n--- 🧠 OMNI MEMORY (Auto-Injected) ---"
-    var dropped = 0
+    val body = ArrayList<String>(projectRules.size + userPreferences.size + architectureNotes.size + 8)
     for ((title, snippets) in sections) {
         if (snippets.isEmpty()) continue
-        lines += "\n$title"
+        body += "\n$title"
         for (snippet in snippets) {
-            val line = memorySourceSuffix(snippet.sourceType, snippet.sourceRef)
-                .let { suffix -> "• [${snippet.id}] ${snippet.content}$suffix" }
-            if (lines.sumOf { it.length + 1 } + line.length + 1 > maxChars) {
-                dropped += 1
-                continue
-            }
-            lines += line
+            body += memorySourceSuffix(snippet.sourceType, snippet.sourceRef)
+                .let { suffix -> "\u2022 [${snippet.id}] ${snippet.content}$suffix" }
         }
     }
-    lines += "\n(Use search_knowledge for hybrid retrieval of older or task-specific memories. " +
-        "When a memory shows where it came from, say so.)"
-    if (dropped > 0) {
-        lines += "($dropped more saved memories are not shown here; use search_knowledge to look them up.)"
+
+    var omitted = 0
+    var block = renderBlock(body, omitted)
+    while (block.length > maxChars && body.isNotEmpty()) {
+        val removed = body.removeAt(body.lastIndex)
+        if (!removed.startsWith("\n")) omitted += 1
+        while (body.isNotEmpty() && body.last().startsWith("\n")) body.removeAt(body.lastIndex)
+        block = renderBlock(body, omitted)
     }
-    lines += "--- END OMNI MEMORY ---"
-    return lines.joinToString("\n")
+    return block
+}
+
+private fun renderBlock(body: List<String>, omitted: Int): String = buildString {
+    append("\n--- \uD83E\uDDE0 OMNI MEMORY (Auto-Injected) ---\n")
+    body.forEach { appendLine(it) }
+    appendLine("\n(Use search_knowledge for hybrid retrieval of older or task-specific memories. " +
+        "When a memory shows where it came from, say so.)")
+    if (omitted > 0) {
+        appendLine("($omitted more saved memories are not shown here; use search_knowledge to look them up.)")
+    }
+    append("--- END OMNI MEMORY ---")
 }
