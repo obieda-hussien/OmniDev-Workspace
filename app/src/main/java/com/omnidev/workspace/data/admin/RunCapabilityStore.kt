@@ -21,7 +21,7 @@ internal class RunCapabilityStore(
         val rung: String,
         val startedAtMs: Long,
         val endedAtMs: Long,
-        val screen: String = "",
+        val awakeHold: String = "",
     )
 
     fun recordStart(token: String, lease: CapabilityLease): Record? {
@@ -39,11 +39,11 @@ internal class RunCapabilityStore(
         return updated
     }
 
-    /** What happened to the display for this run: held, or the reason it could not be. */
-    fun recordScreen(token: String, screen: String): Record? {
+    /** What happened to the awake hold for this run: held, or the reason it could not be. */
+    fun recordAwake(token: String, hold: String): Record? {
         if (!token.matches(TOKEN)) return null
         val existing = readMap()[token] ?: return null
-        val updated = existing.copy(screen = screen.take(48))
+        val updated = existing.copy(awakeHold = hold.take(48))
         write(readMap() + (token to updated))
         return updated
     }
@@ -60,7 +60,7 @@ internal class RunCapabilityStore(
                     rung = value.optString("rung", ""),
                     startedAtMs = value.optLong("startedAtMs", 0L),
                     endedAtMs = value.optLong("endedAtMs", 0L),
-                    screen = value.optString("screen", "")
+                    awakeHold = value.optString("awakeHold", "")
                 )
             }.toMap()
         }.getOrDefault(emptyMap())
@@ -76,7 +76,7 @@ internal class RunCapabilityStore(
                     put("rung", record.rung)
                     put("startedAtMs", record.startedAtMs)
                     put("endedAtMs", record.endedAtMs)
-                    put("screen", record.screen)
+                    put("awakeHold", record.awakeHold)
                 })
             }
         runCatching { writeSnapshot(root.toString()) }

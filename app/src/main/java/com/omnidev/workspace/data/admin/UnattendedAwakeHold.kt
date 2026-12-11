@@ -13,17 +13,17 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 
-/** What happened to the display for one unattended run. Recorded with the run either way. */
-internal sealed interface ScreenHold {
+/** What happened to the awake hold for one unattended run. Recorded with the run either way. */
+internal sealed interface AwakeHold {
     /** The stay-awake-while-charging policy is held for this run, with the value it replaced. */
-    data class Holding(val previousValue: Int, val untilMs: Long) : ScreenHold
+    data class Holding(val previousValue: Int, val untilMs: Long) : AwakeHold
 
-    /** The display could not be held, and the reason is the whole truth about the run's screen. */
-    data class NotAvailable(val reason: String) : ScreenHold
+    /** The device could not be kept awake, and the reason is the whole truth about the run's hold. */
+    data class NotAvailable(val reason: String) : AwakeHold
 }
 
-/** A hold that outlives the process that took it, so a run that dies can still give the display back. */
-internal data class ScreenHoldRecord(
+/** A hold that outlives the process that took it, so a run that dies can still release it. */
+internal data class AwakeHoldRecord(
     val token: String,
     val previousValue: Int,
     val untilMs: Long,
@@ -31,24 +31,28 @@ internal data class ScreenHoldRecord(
 )
 
 /**
- * Holds the display for one unattended run and gives it back when the run ends.
+ * Keeps the device from sleeping while charging for one unattended run, and lets go when it ends.
  *
- * Only the device-owner rung can do this: the policy is written with setGlobalSetting, which throws
- * for a plain admin on API 29+. On the lower rungs the run has no screen at all, and says so
- * instead of pretending. The hold is taken only while the device is charging, lasts at most
- * [UnattendedScreenBudget.MAX_SCREEN_ON_MS], belongs to the run token that took it, and is restored
+ * This is the stay-awake-while-charging setting, nothing more: it does not wake a dark display, it
+ * does not dismiss the keyguard, and it does not turn the screen off afterwards. A run needs no
+ * visible window, so whether the hold is taken changes nothing about whether the run completes.
+ *
+ * Only the device-owner rung can take it: the policy is written with setGlobalSetting, which throws
+ * for a plain admin on API 29+. On the lower rungs the run takes no hold at all and says so instead
+ * of pretending. The hold is taken only while the device is charging, lasts at most
+ * [UnattendedAwakeBudget.MAX_AWAKE_MS], belongs to the run token that took it, and is restored
  * by whichever comes first: the run finishing, the deadline, or the next process finding a hold
  * whose owner is gone.
  */
-internal class UnattendedScreenControl(
+internal class UnattendedAwakeHold(
     private val lease: CapabilityLease,
     private val isCharging: () -> Boolean,
     private val readStayAwake: () -> Int,
     private val writeStayAwake: (Int) -> Boolean,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val processStartedAtMs: () -> Long = { 0L },
-    private val loadHeld: () -> ScreenHoldRecord? = { null },
-    private val saveHeld: (ScreenHoldRecord?) -> Unit = {},
+    private val loadHeld: () -> AwakeHoldRecord? = { null },
+    private val saveHeld: (AwakeHoldRecord?) -> Unit = {},
     private val scheduleRestore: (delayMs: Long, restore: () -> Unit) -> Unit = { _, _ -> },
 ) {
     companion object {
@@ -60,21 +64,21 @@ internal class UnattendedScreenControl(
         const val REASON_HELD_BY_ANOTHER_RUN = "held_by_another_run"
     }
 
-    private var held: ScreenHoldRecord? = null
-    private var budget: UnattendedScreenBudget? = null
+    private var held: AwakeHoldRecord? = null
+    private var budget: UnattendedAwakeBudget? = null
 
-    fun begin(token: String): ScreenHold {
-        if (!lease.allowsOwnerPolicy) return ScreenHold.NotAvailable(REASON_NOT_OWNER)
-        if (!isCharging()) return ScreenHold.NotAvailable(REASON_NOT_CHARGING)
+    fun begin(token: String): AwakeHold {
+        if (!lease.allowsOwnerPolicy) return AwakeHold.NotAvailable(REASON_NOT_OWNER)
+        if (!isCharging()) return AwakeHold.NotAvailable(REASON_NOT_CHARGING)
         val now = nowMs()
         val existing = live(now)
         if (existing != null && existing.token != token) {
-            return ScreenHold.NotAvailable(REASON_HELD_BY_ANOTHER_RUN)
+            return AwakeHold.NotAvailable(REASON_HELD_BY_ANOTHER_RUN)
         }
         val previous = existing?.previousValue ?: runCatching { readStayAwake() }.getOrDefault(0)
-        if (!writeStayAwake(STAY_AWAKE_CHARGING)) return ScreenHold.NotAvailable(REASON_REJECTED)
-        val runBudget = UnattendedScreenBudget().also { it.start(now) }
-        val record = ScreenHoldRecord(
+        if (!writeStayAwake(STAY_AWAKE_CHARGING)) return AwakeHold.NotAvailable(REASON_REJECTED)
+        val runBudget = UnattendedAwakeBudget().also { it.start(now) }
+        val record = AwakeHoldRecord(
             token = token,
             previousValue = previous,
             untilMs = now + runBudget.remainingMs(now),
@@ -84,10 +88,10 @@ internal class UnattendedScreenControl(
         held = record
         runCatching { saveHeld(record) }
         scheduleRestore(record.untilMs - now) { expire(token) }
-        return ScreenHold.Holding(previous, record.untilMs)
+        return AwakeHold.Holding(previous, record.untilMs)
     }
 
-    /** Gives the display back for [token] only. Another run's hold is left untouched. */
+    /** Releases the hold for [token] only. Another run's hold is left untouched. */
     fun end(token: String): Boolean {
         val record = live(nowMs()) ?: return false
         if (record.token != token) return false
@@ -116,7 +120,7 @@ internal class UnattendedScreenControl(
     }
 
     /** The hold in force right now, restoring it first if its deadline has already passed. */
-    private fun live(now: Long): ScreenHoldRecord? {
+    private fun live(now: Long): AwakeHoldRecord? {
         val record = held ?: loadHeld() ?: return null
         held = record
         if (now < record.untilMs) return record
@@ -124,7 +128,7 @@ internal class UnattendedScreenControl(
         return null
     }
 
-    private fun restore(record: ScreenHoldRecord): Boolean {
+    private fun restore(record: AwakeHoldRecord): Boolean {
         if (!writeStayAwake(record.previousValue)) return false
         held = null
         budget?.release()
@@ -134,28 +138,29 @@ internal class UnattendedScreenControl(
     }
 }
 
-private const val SCREEN_HOLD_FILE_NAME = "omni-screen-hold-v1.json"
+private const val AWAKE_HOLD_FILE_NAME = "omni-awake-hold-v1.json"
 
 private object SharedHold {
-    var instance: UnattendedScreenControl? = null
+    var instance: UnattendedAwakeHold? = null
 }
 
 /**
  * One hold per process, so the run that starts it and the run that finishes it act on the same
  * lease, and so the deadline timer has a single owner. The value being held is also written to
- * disk: if the process dies mid-run the next start restores it instead of leaving the screen on.
+ * disk: if the process dies mid-run the next start restores it instead of leaving the device
+ * kept awake.
  */
 @Synchronized
-internal fun unattendedScreenControl(
+internal fun unattendedAwakeHold(
     context: Context,
     lease: CapabilityLease = DeviceCapabilityLadder.probe(context),
-): UnattendedScreenControl {
+): UnattendedAwakeHold {
     SharedHold.instance?.let { return it }
     val app = context.applicationContext
     val dpm = app.getSystemService(android.app.admin.DevicePolicyManager::class.java)
     val admin = OmniDeviceAdminReceiver.getComponentName(app)
-    val file = AtomicFile(File(app.noBackupFilesDir, SCREEN_HOLD_FILE_NAME))
-    return UnattendedScreenControl(
+    val file = AtomicFile(File(app.noBackupFilesDir, AWAKE_HOLD_FILE_NAME))
+    return UnattendedAwakeHold(
         lease = lease,
         isCharging = {
             runCatching {
@@ -176,8 +181,8 @@ internal fun unattendedScreenControl(
             }.getOrDefault(false)
         },
         processStartedAtMs = { AutopilotWakeRun.processStartedAtMs() },
-        loadHeld = { readScreenHold(file) },
-        saveHeld = { record -> writeScreenHold(file, record) },
+        loadHeld = { readAwakeHold(file) },
+        saveHeld = { record -> writeAwakeHold(file, record) },
         scheduleRestore = { delayMs, restore ->
             Handler(Looper.getMainLooper()).postDelayed(restore, delayMs.coerceAtLeast(0L))
         },
@@ -187,9 +192,9 @@ internal fun unattendedScreenControl(
     }
 }
 
-private fun readScreenHold(file: AtomicFile): ScreenHoldRecord? = try {
+private fun readAwakeHold(file: AtomicFile): AwakeHoldRecord? = try {
     val json = JSONObject(file.readFully().toString(Charsets.UTF_8))
-    ScreenHoldRecord(
+    AwakeHoldRecord(
         token = json.getString("token"),
         previousValue = json.getInt("previousValue"),
         untilMs = json.getLong("untilMs"),
@@ -201,7 +206,7 @@ private fun readScreenHold(file: AtomicFile): ScreenHoldRecord? = try {
     null
 }
 
-private fun writeScreenHold(file: AtomicFile, record: ScreenHoldRecord?) {
+private fun writeAwakeHold(file: AtomicFile, record: AwakeHoldRecord?) {
     if (record == null) {
         file.delete()
         return

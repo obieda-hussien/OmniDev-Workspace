@@ -105,16 +105,17 @@ internal object AutopilotWakeRun {
             AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
         }
         runCatching {
-            // The rung this device actually grants, recorded with the run so a dead run leaves it behind.
+            // The rung this device grants and the awake hold it could take, recorded with the run so a
+            // dead run leaves both behind.
             val lease = com.omnidev.workspace.data.admin.DeviceCapabilityLadder.probe(context)
             val store = capabilityStore(context)
             store.recordStart(token, lease)
-            val hold = com.omnidev.workspace.data.admin.unattendedScreenControl(context, lease).begin(token)
-            store.recordScreen(
+            val hold = com.omnidev.workspace.data.admin.unattendedAwakeHold(context, lease).begin(token)
+            store.recordAwake(
                 token,
                 when (hold) {
-                    is com.omnidev.workspace.data.admin.ScreenHold.Holding -> "holding:${hold.previousValue}"
-                    is com.omnidev.workspace.data.admin.ScreenHold.NotAvailable -> hold.reason
+                    is com.omnidev.workspace.data.admin.AwakeHold.Holding -> "holding_awake:${hold.previousValue}"
+                    is com.omnidev.workspace.data.admin.AwakeHold.NotAvailable -> hold.reason
                 }
             )
         }
