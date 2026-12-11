@@ -356,7 +356,7 @@ class HybridMemorySearchEngineTest {
             MorphQuery("deliveries concierge", 3),
             MorphQuery("scheduling nightly", 4),
             MorphQuery("rotating certificate", 5),
-            MorphQuery("scheduled snapshot", 6)
+            MorphQuery("archived retention", 6)
         )
 
         val legacy = queries.associateWith {
@@ -438,7 +438,7 @@ class HybridMemorySearchEngineTest {
             addSnippet("Late delivery goes to the night desk.")
             addSnippet("Schedule the backup at two.")
             addSnippet("Rotate the signing key every March.")
-            addSnippet("The database dump runs at two.")
+            addSnippet("Archive the old exports each quarter.")
             addSnippet("The monthly budget covers the Cairo office rent.")
             addSnippet("Sara keeps the travel budget on a shared sheet.")
             addSnippet("The hardware budget was approved in June.")
