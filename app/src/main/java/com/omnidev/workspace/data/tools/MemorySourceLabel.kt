@@ -24,7 +24,9 @@ internal fun memorySourceSuffix(sourceType: String, sourceRef: String): String =
 
 /**
  * One recall line, shared by every surface that shows a saved memory, so the id, score, category,
- * tags and provenance cannot drift apart between tools.
+ * tags, provenance and age cannot drift apart between tools.
+ *
+ * [recordedAt] is shown so a reply can tell an old fact from a fresh one; pass 0 when unknown.
  */
 internal fun memoryRecallLine(
     id: Long,
@@ -34,9 +36,21 @@ internal fun memoryRecallLine(
     content: String,
     tags: String,
     sourceType: String,
-    sourceRef: String
+    sourceRef: String,
+    recordedAt: Long = 0L
 ): String = buildString {
     append("[ID: $id] ($scorePercent% • $reason) [$category] $content")
-    append(memorySourceSuffix(sourceType, sourceRef))
+    val notes = listOfNotNull(
+        memorySourceLabel(sourceType, sourceRef),
+        recordedAt.takeIf { it > 0L }?.let { "recorded " + memoryRecordedDate(it) }
+    )
+    if (notes.isNotEmpty()) append(" (" + notes.joinToString(" · ") + ")")
     if (tags.isNotBlank()) append("\n  Tags: $tags")
 }
+
+/** The day a memory was recorded, in UTC so every surface prints the same date. */
+internal fun memoryRecordedDate(epochMillis: Long): String =
+    java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneOffset.UTC)
+        .toLocalDate()
+        .toString()

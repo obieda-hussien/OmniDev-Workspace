@@ -61,4 +61,36 @@ class MemorySourceLabelTest {
             )
         )
     }
+
+    @Test fun recallLineShowsWhenTheMemoryWasRecorded() {
+        val recorded = java.time.Instant.parse("2024-05-02T10:15:30Z").toEpochMilli()
+        assertEquals(
+            "[ID: 4] (55.5% • bm25) [general] Ledger closes Friday (recorded 2024-05-02)",
+            memoryRecallLine(
+                id = 4,
+                scorePercent = "55.5",
+                reason = "bm25",
+                category = "general",
+                content = "Ledger closes Friday",
+                tags = "",
+                sourceType = "",
+                sourceRef = "",
+                recordedAt = recorded
+            )
+        )
+        assertEquals(
+            "[ID: 5] (20.0% • rerank) [general] Ship it (from a chat message · msg-1234 · recorded 2024-05-02)",
+            memoryRecallLine(
+                id = 5,
+                scorePercent = "20.0",
+                reason = "rerank",
+                category = "general",
+                content = "Ship it",
+                tags = "",
+                sourceType = "chat_message",
+                sourceRef = "msg-1234",
+                recordedAt = recorded
+            )
+        )
+    }
 }
