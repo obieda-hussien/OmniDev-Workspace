@@ -39,8 +39,20 @@ class AutoHealBuildUseCase(
     companion object {
         /** Maximum characters of build error output to include in the LLM repair prompt. */
         private const val MAX_ERROR_CONTEXT_LENGTH = 4000
-        private const val DEFAULT_MAX_RETRIES = 5
+        const val DEFAULT_MAX_RETRIES = 5
         private const val DEFAULT_BUILD_COMMAND = "./gradlew assembleDebug"
+
+        /** The prompt that asks for a fix after a failed build. One wording, used by every caller. */
+        internal fun repairPrompt(errors: String): String = buildString {
+            appendLine("The build failed with the following errors:")
+            appendLine("```")
+            appendLine(errors.takeLast(MAX_ERROR_CONTEXT_LENGTH))
+            appendLine("```")
+            appendLine()
+            appendLine("Please analyze the compilation errors above and use the `patch_file_content` tool " +
+                "to fix the bugs in the respective files. Focus on the most critical errors first. " +
+                "After applying fixes, reply with a brief summary of what you changed.")
+        }
     }
 
     /**
@@ -68,7 +80,9 @@ class AutoHealBuildUseCase(
     fun execute(
         scopePath: String,
         buildCommand: String = DEFAULT_BUILD_COMMAND,
-        maxRetries: Int = DEFAULT_MAX_RETRIES
+        maxRetries: Int = DEFAULT_MAX_RETRIES,
+        token: String = "",
+        evidence: BuildLoopEvidence? = null
     ): Flow<BuildEvent> = channelFlow {
         val modelId = settingsRepository
             .observeModelIdForRole(ModelRole.AGENT)
@@ -124,6 +138,8 @@ class AutoHealBuildUseCase(
                 else send(BuildEvent.FixFailed(attempt, summary))
                 fixed
             },
+            token = token,
+            evidence = evidence,
             onAttempt = { attempt -> send(BuildEvent.BuildAttempt(attempt, maxRetries)) },
             onBuildFailed = { attempt, errors -> send(BuildEvent.BuildFailed(attempt, errors)) }
         )
@@ -138,14 +154,4 @@ class AutoHealBuildUseCase(
         }
     }
 
-    private fun repairPrompt(errors: String): String = buildString {
-        appendLine("The build failed with the following errors:")
-        appendLine("```")
-        appendLine(errors.takeLast(MAX_ERROR_CONTEXT_LENGTH))
-        appendLine("```")
-        appendLine()
-        appendLine("Please analyze the compilation errors above and use the `patch_file_content` tool " +
-            "to fix the bugs in the respective files. Focus on the most critical errors first. " +
-            "After applying fixes, reply with a brief summary of what you changed.")
-    }
 }

@@ -1,0 +1,140 @@
+package com.omnidev.workspace.data.autopilot
+
+import android.content.Context
+import android.util.AtomicFile
+import com.omnidev.workspace.domain.engine.AgentRuntime
+import com.omnidev.workspace.domain.engine.AutoHealBuildUseCase
+import com.omnidev.workspace.domain.engine.BuildLoopEvidence
+import com.omnidev.workspace.domain.engine.BuildRepairLoop
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+
+/** How an unattended build repair ended, and what the run record should say about it. */
+internal sealed interface BuildRepairOutcome {
+    /** The state the run is recorded in when the repair is the whole run. */
+    val state: String
+
+    data class Succeeded(val attempt: Int, val output: String) : BuildRepairOutcome {
+        override val state: String get() = BuildRepairOutcome.STATE_COMPLETED
+    }
+
+    data class Exhausted(val attempts: Int, val errors: String) : BuildRepairOutcome {
+        override val state: String get() = BuildRepairOutcome.STATE_FAILED
+    }
+
+    data class Stopped(val attempt: Int, val reason: String) : BuildRepairOutcome {
+        override val state: String get() = BuildRepairOutcome.STATE_FAILED
+    }
+
+    companion object {
+        const val STATE_COMPLETED = "completed"
+        const val STATE_FAILED = "failed"
+    }
+}
+
+/** The one line the run reports: what happened, never a build log. */
+internal fun BuildRepairOutcome.summary(): String = when (this) {
+    is BuildRepairOutcome.Succeeded -> "Build passed after $attempt attempt(s)."
+    is BuildRepairOutcome.Exhausted -> "Build still failing after $attempts attempt(s); the run reports it instead of retrying."
+    is BuildRepairOutcome.Stopped -> "Build repair stopped at attempt $attempt: $reason."
+}
+
+/**
+ * Runs the build repair loop as an unattended run's work.
+ *
+ * The loop is the same one the chat screen runs, with the same five-attempt cap and the same stop
+ * on the first result that is not a build error. What it adds is a run token, so the attempts are
+ * recorded against the run and a resumed run does not start over, and a final outcome the run can
+ * be recorded and reported with.
+ */
+internal class HeadlessBuildRepair(
+    private val events: (scope: String, command: String, token: String) -> Flow<AutoHealBuildUseCase.BuildEvent>,
+    private val evidence: BuildLoopEvidence? = null,
+) {
+    suspend fun run(
+        token: String,
+        scope: String,
+        command: String,
+        onProgress: suspend (String) -> Unit = {},
+    ): BuildRepairOutcome {
+        var succeeded: BuildRepairOutcome.Succeeded? = null
+        var attempts = 0
+        var lastErrors = ""
+        events(scope, command, token).collect { event ->
+            when (event) {
+                is AutoHealBuildUseCase.BuildEvent.BuildAttempt -> {
+                    attempts = event.attempt
+                    onProgress("Build attempt ${event.attempt}/${event.maxRetries}")
+                }
+                is AutoHealBuildUseCase.BuildEvent.BuildSuccess ->
+                    succeeded = BuildRepairOutcome.Succeeded(event.attempt, event.output)
+                is AutoHealBuildUseCase.BuildEvent.BuildFailed -> lastErrors = event.errors
+                is AutoHealBuildUseCase.BuildEvent.FixAttempt -> onProgress("Fixing after attempt ${event.attempt}")
+                is AutoHealBuildUseCase.BuildEvent.FixApplied -> onProgress("Fix applied after attempt ${event.attempt}")
+                is AutoHealBuildUseCase.BuildEvent.FixFailed -> onProgress("Fix failed after attempt ${event.attempt}")
+                is AutoHealBuildUseCase.BuildEvent.LoopExhausted -> attempts = event.totalAttempts
+                is AutoHealBuildUseCase.BuildEvent.AgentProgress -> Unit
+            }
+        }
+        succeeded?.let { return it }
+        // The loop writes why it ended, so a stop is reported as a stop and not as a spent budget.
+        val recorded = evidence?.result(token)
+        val stoppedReason = recorded
+            ?.takeIf { it.startsWith(STOPPED_PREFIX) }
+            ?.removePrefix(STOPPED_PREFIX)
+            ?.trim()
+        return if (stoppedReason != null) {
+            BuildRepairOutcome.Stopped(attempts.coerceAtLeast(1), stoppedReason)
+        } else {
+            BuildRepairOutcome.Exhausted(attempts.coerceAtLeast(1), lastErrors)
+        }
+    }
+
+    private companion object {
+        const val STOPPED_PREFIX = "stopped:"
+    }
+}
+
+private const val EVIDENCE_FILE_NAME = "omni-build-repair-evidence-v1.json"
+
+/**
+ * The loop wired to this app's real build and agent, with its attempts kept on disk under [token]
+ * so an interrupted run resumes at the attempt it reached.
+ */
+internal fun headlessBuildRepair(context: Context): HeadlessBuildRepair {
+    val app = context.applicationContext
+    val runtime = AgentRuntime(app)
+    val file = AtomicFile(File(app.noBackupFilesDir, EVIDENCE_FILE_NAME))
+    val evidence = BuildLoopEvidenceStore(
+        readSnapshot = { runCatching { file.readFully().toString(Charsets.UTF_8) }.getOrNull() },
+        writeSnapshot = { payload ->
+            val stream = file.startWrite()
+            try {
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+                file.finishWrite(stream)
+            } catch (failure: Exception) {
+                file.failWrite(stream)
+                throw failure
+            }
+        },
+    )
+    val useCase = AutoHealBuildUseCase(
+        agentPipeline = runtime.agentPipeline,
+        settingsRepository = runtime.settingsRepository,
+        apiKeyRepository = runtime.apiKeyRepository,
+        toolManager = runtime.toolManager,
+    )
+    return HeadlessBuildRepair(
+        events = { scope, command, token ->
+            useCase.execute(
+                scopePath = scope,
+                buildCommand = command,
+                maxRetries = BuildRepairLoop.MAX_ATTEMPTS,
+                token = token,
+                evidence = evidence,
+            )
+        },
+        evidence = evidence,
+    )
+}
