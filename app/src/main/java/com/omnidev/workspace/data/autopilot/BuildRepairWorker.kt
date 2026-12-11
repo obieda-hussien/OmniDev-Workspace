@@ -73,6 +73,18 @@ class BuildRepairWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         val changed = runCatching { session.changedFiles(directory) }.getOrDefault("")
         store.recordRepairOutcome(token, outcome.summary(), changed)
+        // The autopilot lifecycle speaks the chat-run states, so the outcome is mapped onto them.
+        runCatching {
+            AutopilotControl.recordRunState(
+                app,
+                token,
+                if (outcome is BuildRepairOutcome.Succeeded) {
+                    com.omnidev.workspace.data.background.BackgroundChatRun.STATE_COMPLETED
+                } else {
+                    com.omnidev.workspace.data.background.BackgroundChatRun.STATE_FAILED
+                },
+            )
+        }
         notify(
             app,
             if (outcome is BuildRepairOutcome.Succeeded) "Build repaired" else "Build repair failed",

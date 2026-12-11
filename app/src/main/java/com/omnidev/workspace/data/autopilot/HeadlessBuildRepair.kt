@@ -108,8 +108,31 @@ internal class HeadlessBuildRepairSession(context: Context) {
     private val evidence = evidenceStore(app)
     private val guarded = BuildRepairToolGuard(runtime.toolManager)
 
+    /**
+     * The fix agent runs on its own pipeline, built with the guarded tool manager. Reusing the
+     * runtime's pipeline would hand the fix every tool the app has, guard or no guard.
+     */
+    private val autoCompletion = com.omnidev.workspace.data.network.AutoRoutingCompletion(
+        com.omnidev.workspace.data.network.CompletionService(runtime.settingsRepository),
+        runtime.settingsRepository,
+        runtime.apiKeyRepository,
+        com.omnidev.workspace.data.network.RoomAutoModelPinStore(runtime.database.chatSessionDao()),
+    )
+
+    private val pipeline = com.omnidev.workspace.domain.engine.AgentPipeline(
+        toolManager = guarded,
+        mcpRegistry = com.omnidev.workspace.OmniDevApp.instance.mcpRegistry,
+        completionProvider = autoCompletion::invoke,
+        streamingCompletionProvider = { request, onChunk -> autoCompletion.stream(request, onChunk) },
+        config = com.omnidev.workspace.domain.engine.AgentConfig.THOROUGH,
+        apiKeyRepository = runtime.apiKeyRepository,
+        memoryManager = runtime.memoryManager,
+        smartLearningBridge = com.omnidev.workspace.OmniDevApp.instance.smartLearningBridge,
+        analyticsRepository = runtime.analyticsRepository,
+    )
+
     private val useCase = AutoHealBuildUseCase(
-        agentPipeline = runtime.agentPipeline,
+        agentPipeline = pipeline,
         settingsRepository = runtime.settingsRepository,
         apiKeyRepository = runtime.apiKeyRepository,
         toolManager = guarded,
@@ -139,8 +162,9 @@ internal class HeadlessBuildRepairSession(context: Context) {
             guarded.executeTool(
                 name = "advanced_terminal",
                 arguments = mapOf(
+                    "action" to "exec",
                     "command" to "git -C $quoted status --porcelain; git -C $quoted diff --stat",
-                    "workingDirectory" to directory,
+                    "cwd" to directory,
                 ),
                 scopePath = directory,
             )

@@ -32,6 +32,10 @@ internal object BuildRepairTrigger {
     )
 
     private val WHITESPACE = Regex("\\s+")
+
+    /** Wording just before the phrase that turns it into an instruction not to repair. */
+    private val NEGATIONS = listOf("not ", "n't ", "never ", "without ", "skip ", "no need to ", "avoid ")
+    private const val LOOK_BEHIND = 24
     private val TRIM = charArrayOf('"', '\'', '`', ',', '.', ';', ':', ')', ']', '>', '(', '[')
 
     sealed interface Decision {
@@ -49,6 +53,11 @@ internal object BuildRepairTrigger {
         if (taskPrompt.isBlank()) return Decision.NotRequested
         val normalized = taskPrompt.lowercase().replace(WHITESPACE, " ")
         val phrase = PHRASES.firstOrNull { normalized.contains(it) } ?: return Decision.NotRequested
+        // "Do not fix the build" asks for the opposite of a repair, and an unattended run that edits
+        // files on a negated instruction is worse than one that does nothing.
+        val at = normalized.indexOf(phrase)
+        val before = normalized.substring(maxOf(0, at - LOOK_BEHIND), at)
+        if (NEGATIONS.any { before.contains(it) }) return Decision.NotRequested
         val directory = directoryIn(taskPrompt) ?: return Decision.Skipped(REASON_NO_DIRECTORY)
         return Decision.Repair(phrase, directory)
     }

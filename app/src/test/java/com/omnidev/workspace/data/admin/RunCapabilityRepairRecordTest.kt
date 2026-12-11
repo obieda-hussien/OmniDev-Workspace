@@ -1,7 +1,9 @@
 package com.omnidev.workspace.data.admin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunCapabilityRepairRecordTest {
@@ -37,6 +39,17 @@ class RunCapabilityRepairRecordTest {
         store().recordRepair("run-b", "skipped", "no_target_directory")
 
         assertEquals("skipped @ no_target_directory", store().read("run-b")?.repair)
+    }
+
+    @Test fun aRepairWithoutAnOutcomeCountsAsRunningOnlyWhileItIsYoung() {
+        store().recordStart("repair-b", CapabilityLease(CapabilityRung.APP_ONLY))
+        store().recordRepair("repair-b", "fix the build", "/p")
+
+        assertTrue(store().repairRunning("repair-b", 1_000L + 60_000L, maxAgeMs = 30 * 60_000L))
+        assertFalse(store().repairRunning("repair-b", 1_000L + 31 * 60_000L, maxAgeMs = 30 * 60_000L))
+
+        store().recordRepairOutcome("repair-b", "Build passed after 1 attempt(s).", "")
+        assertFalse(store().repairRunning("repair-b", 1_000L + 60_000L, maxAgeMs = 30 * 60_000L))
     }
 
     @Test fun anUnknownRunIsNotInvented() {

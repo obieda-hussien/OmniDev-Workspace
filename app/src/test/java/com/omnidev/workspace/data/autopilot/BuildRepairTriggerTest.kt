@@ -45,6 +45,18 @@ class BuildRepairTriggerTest {
         )
     }
 
+    @Test fun aNegatedFixNeverTakesTheRepairPath() {
+        for (task in listOf(
+            "do not fix the build in /data/projects/omni; only report the errors",
+            "don't fix the build in /data/projects/omni",
+            "never fix the build in /data/projects/omni",
+            "skip the repair of the build in /data/projects/omni",
+            "without fixing the build in /data/projects/omni, tell me what is wrong",
+        )) {
+            assertEquals(task, BuildRepairTrigger.Decision.NotRequested, BuildRepairTrigger.decide(task))
+        }
+    }
+
     @Test fun aRelativePathIsNotADirectory() {
         assertEquals(
             BuildRepairTrigger.Decision.Skipped(BuildRepairTrigger.REASON_NO_DIRECTORY),

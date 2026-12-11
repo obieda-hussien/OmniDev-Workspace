@@ -282,20 +282,27 @@ internal object NotificationAutopilot {
         val resume = store.resumePending(
             nowMs = nowMs,
             recoverIfLive = { token ->
-                val run = AutopilotWakeRun.resolveActiveRun(
-                    BackgroundChatTaskStore.get(context, token),
-                    nowMs,
-                    AutopilotWakeRun.processStartedAtMs(),
-                    failInterrupted = { dead -> BackgroundChatRuntime.failInterruptedWakeRun(context, dead) },
-                    failInactive = { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) },
-                )
-                if (run?.isTerminal == false) {
-                    // Terminal callbacks drain owed wakes under the same wake lock.
-                    BackgroundChatRuntime.ensureStarted(context)
-                    AutopilotWakeRun.recheckDelayMs(run.updatedAtMs, nowMs)
+                // A repair run is not a chat run, so it is asked first: while it is in progress the
+                // owed wakes wait for it instead of starting a second run or being dropped.
+                val repairDelay = AutopilotWakeRun.repairRecheckDelayMs(context, token, nowMs)
+                if (repairDelay != null) {
+                    repairDelay
                 } else {
-                    if (run != null) runCatching { AutopilotControl.recordRunState(context, token, run.state) }
-                    null
+                    val run = AutopilotWakeRun.resolveActiveRun(
+                        BackgroundChatTaskStore.get(context, token),
+                        nowMs,
+                        AutopilotWakeRun.processStartedAtMs(),
+                        failInterrupted = { dead -> BackgroundChatRuntime.failInterruptedWakeRun(context, dead) },
+                        failInactive = { inactive -> BackgroundChatRuntime.failInactiveWakeRun(context, inactive, nowMs) },
+                    )
+                    if (run?.isTerminal == false) {
+                        // Terminal callbacks drain owed wakes under the same wake lock.
+                        BackgroundChatRuntime.ensureStarted(context)
+                        AutopilotWakeRun.recheckDelayMs(run.updatedAtMs, nowMs)
+                    } else {
+                        if (run != null) runCatching { AutopilotControl.recordRunState(context, token, run.state) }
+                        null
+                    }
                 }
             },
             start = { startBatch(context, it) },

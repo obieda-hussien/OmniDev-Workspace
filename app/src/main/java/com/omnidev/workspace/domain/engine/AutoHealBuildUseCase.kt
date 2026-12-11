@@ -105,8 +105,9 @@ class AutoHealBuildUseCase(
                     val result = toolManager.executeTool(
                         name = "advanced_terminal",
                         arguments = mapOf(
+                            "action" to "exec",
                             "command" to buildCommand,
-                            "workingDirectory" to scopePath
+                            "cwd" to scopePath
                         ),
                         scopePath = scopePath
                     )

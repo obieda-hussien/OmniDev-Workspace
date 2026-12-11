@@ -74,6 +74,12 @@ internal class RunCapabilityStore(
         return updated
     }
 
+    /** True while a repair has no recorded outcome and is younger than [maxAgeMs]. */
+    fun repairRunning(token: String, nowMs: Long, maxAgeMs: Long): Boolean {
+        val record = read(token) ?: return false
+        return record.repairOutcome.isBlank() && nowMs - record.startedAtMs < maxAgeMs
+    }
+
     fun read(token: String): Record? = readMap()[token]
 
     private fun readMap(): Map<String, Record> {
