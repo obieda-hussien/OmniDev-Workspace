@@ -1,0 +1,20 @@
+revert-history	repository	Find the commit that last changed the onboarding screen	اعرف انهي كوميت غير شاشة الترحيب آخر مرة	مين آخر commit عدل شاشة الترحيب
+untracked	repository	Which files have I forgotten to add to Git	ايه الملفات اللي نسيت اضيفها لجيت	ايه ال untracked files عندي
+release-tag	repository	Check whether the latest release tag points to the current branch tip	شوف علامة آخر إصدار بتشاور على آخر تعديل في الفرع ولا لأ	هل آخر release tag هو نفسه branch head
+lint-fail	build	Diagnose why lint stops the release build	عرفني ليه فحص الكود بيوقف بناء الإصدار	ليه lint بيوقف release build
+unit-only	build	Run only the parser unit tests for Lite	شغل اختبارات الوحدة بتاعة المحلل للنسخة الخفيفة بس	شغل parser unit tests بس في Lite
+duplicate-classes	build	Diagnose duplicate classes during dex merging	شوف ليه فيه أصناف مكررة أثناء دمج ملفات دكس	حلل duplicate classes وقت دمج dex
+brightness	device	Dim the phone display to one third	خلي إضاءة الموبايل على التلت	قلل display brightness للتلت
+audio	device	I need the tablet louder by one notch	علي صوت التابلت درجة واحدة	ارفع tablet volume درجة
+storage	device	How much space remains on internal storage	فاضل قد ايه في التخزين الداخلي	فاضل كام في internal storage
+recall	knowledge	Look up my saved explanation of cache eviction	دور في ملاحظاتي على شرح إخلاء الذاكرة المؤقتة	دور في ملاحظاتي عن cache eviction
+citation	knowledge	Quote the paragraph in my notes about train reservations	هات الفقرة اللي كتبتها في ملاحظاتي عن حجز القطارات	هات quote من ملاحظاتي عن train reservations
+api-docs	knowledge	Find documentation explaining the calendar API response type	ابحث في التوثيق عن نوع الرد لواجهة التقويم	دور في التوثيق على calendar API response type
+greeting	chat	Good evening how have you been lately	مساء الخير اخبارك ايه الايام دي	مساء الخير how are you النهارده
+thanks	chat	That explanation helped a ton thanks	تسلمي الشرح ده ساعدني جدا	شكرا كان شرح helpful جدا
+verse	chat	Write a verse about a forgotten suitcase	اكتب بيت شعر عن شنطة منسية	اكتب verse عن شنطة منسية
+grocery	-	Add fresh pears and a loaf of bread to my grocery order	زود كمثرى ورغيف عيش على طلب البقالة	زود pears وعيش في grocery order
+cab	-	Send a cab to the library entrance at noon	ابعت عربية اجرة لباب المكتبة الظهر	ابعت cab لباب المكتبة الظهر
+inbox	-	Forward my latest invoice to the accountant by email	ابعت آخر فاتورة للمحاسب بالبريد الالكتروني	اعمل forward لآخر فاتورة للمحاسب على email
+weather	-	Do I need an umbrella tomorrow morning	هاحتاج شمسية بكرة الصبح	هاحتاج umbrella بكرة الصبح
+reservation	-	Reserve a window table for four on Friday	احجز ترابيزة جنب الشباك لأربعة يوم الجمعة	احجز table جنب الشباك لاربعة الجمعة

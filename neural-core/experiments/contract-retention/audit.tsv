@@ -1,0 +1,16 @@
+repo-branches	repository	List the local Git branches that have no upstream tracking branch	هات فروع جيت المحلية اللي ملهاش فرع تتبعه	اعرض git branches اللي من غير upstream
+repo-changes	repository	Compare the last two commits of the selected repository	قارن آخر تعديلين محفوظين في مستودع المشروع	قارن آخر اتنين commits في الريبو
+build-clean	build	Run a clean Gradle build of the standard debug variant	نفذ بناء نظيف لنسخة التصحيح العادية بجرادل	اعمل clean build لنسخة normDebug
+build-failure	build	Explain the first Kotlin compilation error in this build log	فسر أول خطأ تجميع كوتلن في سجل البناء ده	اشرح أول Kotlin compiler error في السجل
+device-volume	device	Turn down the phone sound by two steps	وطي صوت الموبايل درجتين	قلل phone volume درجتين
+device-brightness	device	Show the current display brightness percentage	اعرض نسبة سطوع الشاشة دلوقتي	هات نسبة screen brightness الحالية
+knowledge-notes	knowledge	Find my saved notes about signing a debug build	دور في ملاحظاتي المحفوظة عن توقيع نسخة التصحيح	هات saved notes عن توقيع debug build
+knowledge-mail	knowledge	Search my saved knowledge for the email parser design	دور في الذاكرة عن تصميم محلل البريد	ابحث في saved notes عن email parser
+chat-joke	chat	Tell me a joke involving a weather forecast	احكي نكتة عن نشرة الطقس	احكي joke عن نشرة الطقس
+chat-story	chat	Write a tiny story about a lost key	اكتبلي حكاية صغيرة عن مفتاح ضاع	اكتب short story عن مفتاح ضايع
+taxi	-	Call a taxi to take me to the harbor	اطلب تاكسي يوصلني للمينا	اطلب taxi عشان اروح المينا
+hotel	-	Book a hotel room for three nights downtown	احجز اوضة في فندق وسط البلد لتلات ليالي	احجز hotel لثلاث ليالي وسط البلد
+forecast	-	Will it rain on the coast before sunrise	هتمطر على الساحل قبل الشروق	في rain على الساحل قبل الشروق
+takeout	-	Order two cheese sandwiches to my doorstep	اطلبلي سندوتشين جبنة لحد البيت	اطلب اتنين cheese sandwiches للبيت
+payment	-	Transfer forty dollars to my neighbor	حول اربعين دولار لجاري	حول forty dollars لجاري
+music	-	Play a quiet piano playlist for dinner	شغل اغاني بيانو هادية وقت العشا	شغل piano playlist هادية للعشا

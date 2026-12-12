@@ -32,6 +32,8 @@ if [[ -d neural-core/checkpoints/contract-intents-v1 ]]; then
   compile_java "${compat[@]}" -encoding UTF-8 -cp "$out" -d "$out" neural-core/checkpoints/contract-intents-v1/*.java
   java -cp "$out" com.omnidev.workspace.domain.neural.ContractIntentCheckpointSmoke build/contract-intents/expected.tsv
 fi
+compile_java "${compat[@]}" -encoding UTF-8 -cp "$out" -d "$out" neural-core/experiments/contract-retention/ContractRetention.java
+java -cp "$out" com.omnidev.workspace.domain.neural.ContractRetention | tee build/contract-intents/retention-v2.txt
 python3 - <<'PYMETA'
 import hashlib,json,pathlib
 out=pathlib.Path('build/contract-intents');r=json.loads((out/'report.json').read_text());paths=list(out.glob('*.java'))
