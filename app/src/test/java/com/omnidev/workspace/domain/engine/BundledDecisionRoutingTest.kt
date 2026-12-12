@@ -6,6 +6,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BundledDecisionRoutingTest {
+    @Test fun contractAdviceRecoversExplicitInspections() {
+        for (request in listOf(
+            "شوف سجل تجميع الموديول في Gradle",
+            "افحص سبب فشل تجميع التطبيق في Gradle",
+            "راجع git index بعد نقل الملفات للفرع",
+            "افحص تغيرات git قبل تسجيل الكوميت"
+        )) {
+            assertTrue(request, BundledDecisionModels.supportsInspection(request))
+            assertEquals(request, OmniMode.AGENT, IntentClassifier.classify(request))
+        }
+    }
+
+    @Test fun everydayQuestionsAndIllustrationsStayInChat() {
+        for (request in listOf(
+            "شوف سعر السماعة المستعملة قبل ما أشتريها",
+            "check the build quality of this portable chair",
+            "Explain what it means for a workspace to be on a Git ref without checking mine.",
+            "ورّيني detached HEAD بيبان إزاي من ناتج وهمي، وسيب الريبو بتاعي."
+        )) {
+            assertFalse(request, BundledDecisionModels.supportsInspection(request))
+            assertEquals(request, OmniMode.CHAT, IntentClassifier.classify(request))
+        }
+    }
+
+    @Test fun directReadsRemainDistinctFromIllustrations() {
+        for (request in listOf(
+            "Read my phone's kernel version without changing anything.",
+            "هات إصدار الكيرنل من الموبايل من غير ما تغيّر حاجة.",
+            "Inspect the saved CI run log and tell me whether the cache was reused.",
+            "راجع تقرير الاعتماديات عادي، لكن ما تغيّرش ولا نسخة."
+        )) assertEquals(request, OmniMode.AGENT, IntentClassifier.classify(request))
+        for (example in listOf(
+            "Explain what build flavors are using a sample configuration rather than my project's.",
+            "Use an invented build report to explain a debug signature, and do not read mine.",
+            "Read this hypothetical sentence aloud: the build log is empty.",
+            "يعني إيه «افحص لوج البناء» في المثال ده؟ متنفذوش."
+        )) assertEquals(example, OmniMode.CHAT, IntentClassifier.classify(example))
+    }
+
     @Test fun inspectionRequiresAnArtifactAsItsSubject() {
         assertEquals(OmniMode.CHAT, IntentClassifier.classify("Check my understanding of Bluetooth: does it use radio waves?"))
         assertEquals(OmniMode.CHAT, IntentClassifier.classify("Review my explanation of Bluetooth; is the wording clear?"))

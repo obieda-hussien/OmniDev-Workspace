@@ -1,6 +1,7 @@
 package com.omnidev.workspace.domain.engine;
 
 import com.omnidev.workspace.domain.neural.BilingualTextEncoder;
+import com.omnidev.workspace.domain.neural.ContractInspection;
 import com.omnidev.workspace.domain.neural.InspectionTopicHead;
 import com.omnidev.workspace.domain.neural.RichTextDecisionModel;
 import com.omnidev.workspace.domain.neural.RichTextEncoder;
@@ -109,10 +110,50 @@ final class BundledDecisionModels {
         if (REFUSAL.infer(features)[0] >= TrainedPublicRefusal.CUTOFF) return false;
         TinyDecisionModel.Decision decision = DOMAIN.decide(features,
                 TrainedPublicDecision.MINIMUM_PROBABILITY, TrainedPublicDecision.MINIMUM_MARGIN);
+        Set<String> terms = contrastTerms(BilingualTextEncoder.normalize(input));
+        if (shoppingQuestion(terms)) return false;
         if ("repository".equals(decision.choice) || "build".equals(decision.choice) || "device".equals(decision.choice)) {
-            Set<String> terms = contrastTerms(BilingualTextEncoder.normalize(input));
             return !InspectionContrastWeights.hasNegativeAnchor(terms) || InspectionContrastWeights.scores(terms)[0] >= -500;
         }
-        return decision.choice == null && topicMatches(input);
+        if (decision.choice == null && topicMatches(input)) return true;
+        return corroboratedInspection(input, terms);
+    }
+
+    // Price and purchase questions about hardware are not requests to inspect this device.
+    private static boolean shoppingQuestion(Set<String> terms) {
+        if (terms.contains("git") || terms.contains("repository") || terms.contains("الريبو")
+                || terms.contains("gradle") || terms.contains("logcat")) return false;
+        return terms.contains("سعر") || terms.contains("بكام") || terms.contains("اشتريها")
+                || terms.contains("price") || terms.contains("shopping");
+    }
+
+    private static final class ContractHolder {
+        static final ContractInspection MODEL = load();
+
+        private static ContractInspection load() {
+            try {
+                return new ContractInspection(ENCODER, REFUSAL);
+            } catch (IllegalArgumentException | IllegalStateException | LinkageError invalidBundle) {
+                return null;
+            }
+        }
+    }
+
+    private static boolean corroboratedInspection(String input, Set<String> terms) {
+        if (InspectionContrastWeights.hasNegativeAnchor(terms)) return false;
+        if (terms.contains("explain") || terms.contains("fictional") || terms.contains("hypothetical")
+                || terms.contains("وهمي") || terms.contains("مثال") || terms.contains("اشرح")) return false;
+        boolean repo = terms.contains("git") || terms.contains("github") || terms.contains("repository")
+                || terms.contains("الريبو") || terms.contains("جيتهوب") || terms.contains("الكوميت");
+        boolean build = terms.contains("gradle") || terms.contains("جرادل") || terms.contains("بجرادل")
+                || terms.contains("compiler") || terms.contains("logcat") || terms.contains("apk");
+        boolean device = terms.contains("adb") || terms.contains("shizuku") || terms.contains("شيزوكو")
+                || terms.contains("brightness") || terms.contains("سطوع") || terms.contains("البلوتوث");
+        if (!(repo || build || device)) return false;
+        ContractInspection model = ContractHolder.MODEL;
+        if (model == null) return false;
+        String domain = model.classify(input);
+        return (repo && "repository".equals(domain)) || (build && "build".equals(domain))
+                || (device && "device".equals(domain));
     }
 }

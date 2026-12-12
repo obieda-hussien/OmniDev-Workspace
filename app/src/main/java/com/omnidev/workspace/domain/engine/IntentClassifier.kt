@@ -356,12 +356,45 @@ object IntentClassifier {
         """(?:(?:my|our|this|the|actual|current|last|latest|local|second|android|whether|الـ|ال)\s*)*""",
         RegexOption.IGNORE_CASE
     )
+    // Match the object of a direct read before a trailing constraint or explanation.
+    private val artifactRead = Regex(
+        """^(?:please\s+|ممكن\s+)?(?:inspect|check|review|read|get|look at|افحص|راجع|اقرأ|اقرا|افتح|هات|شوف|بص على)\s+""" +
+            """(?:(?:my|the|this|our|current|actual|last|local|saved|latest|android|phone's|device's)\s+){0,4}""" +
+            """(?:build (?:logs?|output)|compiler diagnostics|kernel version|android version|cpu model|""" +
+            """ci (?:run )?logs?|test logs?|dependency report|git (?:ref|index|status)|repo's merge history|""" +
+            """سجل بناء|لوج البناء|سجل الدمج|تقرير الاعتماديات|موديل المعالج|إصدار الكيرنل|نسخة الأندرويد|كثافة الشاشة)(?=\s|[.,،;؟?!]|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val hypotheticalRead = Regex(
+        """\b(?:aloud|example|sample|imaginary|fictional|hypothetical|instead of|do not inspect|don't inspect)\b|بصوت|وهمي|خيالي|كمثال""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val explanationOnly = Regex(
+        """^(?:explain (?:what|how|why)\b|use an? (?:invented|fictional|imaginary)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val explicitExclusion = Regex(
+        """\b(?:rather than (?:my|our)|do not (?:read|inspect|open)|without (?:reading|checking|opening))\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun directArtifactRead(input: String): Boolean {
+        if (input.length > 1024) return false
+        val text = input.trimStart()
+        return artifactRead.containsMatchIn(text) && !hypotheticalRead.containsMatchIn(text)
+    }
+
     private fun concreteInspection(input: String): Boolean {
         if (input.length > 1024 || input.any { it in "\"“”«»`" }) return false
         val text = input.trim()
         val request = readRequest.find(text) ?: return false
         val subject = text.substring(request.range.last + 1).substringBefore(':').substringBefore(';')
         val artifact = technicalArtifact.find(subject) ?: return false
+        if (artifact.value.equals("build", ignoreCase = true) &&
+            subject.substring(artifact.range.last + 1).trimStart().startsWith("quality", ignoreCase = true)
+        ) return false
         // Accept only a determiner or an artifact modifier before the artifact noun.
         val modifiers = subject.substring(0, artifact.range.first).trim()
         return artifactModifiers.matches(modifiers) && concreteReference.containsMatchIn(subject) &&
@@ -379,6 +412,9 @@ object IntentClassifier {
     fun classify(input: String, previousUserInput: String? = null): OmniMode {
         val signals = analyze(input)
         if (requiresSerialVerification(input, signals)) return OmniMode.AGENT
+        if (input.length <= 1024 && explanationOnly.containsMatchIn(input.trimStart()) &&
+            explicitExclusion.containsMatchIn(input)
+        ) return OmniMode.CHAT
         val scores = scoreModes(signals)
 
         // Preserve a focused code-mutation signal deterministically. This prevents generic
@@ -408,6 +444,8 @@ object IntentClassifier {
             signals.conversationalIntent == 0f && signals.mutationIntent == 0f &&
                 inspectionRequest.containsMatchIn(input.trimStart()) &&
                 BundledDecisionModels.supportsInspection(input) -> OmniMode.AGENT
+
+            directArtifactRead(input) -> OmniMode.AGENT
 
             signals.mutationIntent == 0f && concreteInspection(input) -> OmniMode.AGENT
 
