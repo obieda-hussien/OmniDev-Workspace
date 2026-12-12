@@ -102,4 +102,32 @@ class AgentExecutionRepairTest {
         assertFalse(events.filterIsInstance<AgentEvent.FinalAnswer>().single().completion!!.verified)
         assertTrue(events.filterIsInstance<AgentEvent.PhaseChanged>().none { it.detail == "Publishing verified result" })
     }
+
+    @Test fun interruptedHiddenProposalIsDiscardedBeforeOneFreshModelAttempt() = runTest {
+        var attempts = 0
+        var executions = 0
+        val tools = object : ToolManager {
+            override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read source"))
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
+                executions++
+                return ToolExecutionResult("Unexpected execution")
+            }
+        }
+        val pipeline = AgentPipeline(tools, completionProvider = { error("Streaming expected") },
+            streamingCompletionProvider = { _, emit ->
+                attempts++
+                if (attempts == 1) {
+                    emit("""{"omni_operation":{"intent":"read_file","arguments":""")
+                    throw com.omnidev.workspace.data.network.PartialCompletionException(java.io.IOException("stream ended"))
+                }
+                CompletionResponse("", listOf(ToolCall("finish", FinishTool.NAME,
+                    mapOf("status" to "incomplete", "summary" to "No repository was read"))))
+            }, config = config.copy(enableRetry = true, maxRetries = 1, baseRetryDelayMs = 0L))
+        val events = pipeline.execute("Inspect repository", modelId = "gpt-4o-mini", scopePath = "/tmp",
+            runIdentity = identity("discard-interrupted-proposal")).toList()
+        assertEquals(2, attempts)
+        assertEquals(0, executions)
+        assertTrue(events.none { it is AgentEvent.StreamChunk })
+        assertFalse(events.filterIsInstance<AgentEvent.FinalAnswer>().single().completion!!.verified)
+    }
 }

@@ -15,6 +15,9 @@ class AgentDraftStream {
     private var decided = false
     private var hidden = false
 
+    // No draft bytes have reached the visible response or the tool dispatcher.
+    internal val hiddenEnvelope: Boolean get() = decided && hidden
+
     fun accept(chunk: String): String {
         if (decided) return if (hidden) "" else chunk
         val combined = prefix + chunk

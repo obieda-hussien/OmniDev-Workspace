@@ -56,7 +56,7 @@ class FinishRuntime private constructor(
         if (!toolsAvailable || response.toolCalls.isNotEmpty() ||
             (response.content.isNotBlank() && !UnfulfilledPromiseDetector.isUnfulfilled(response.content))) return null
         val strategy = budget.nextStrategy() ?: return null
-        val step = toolSurfaceFocus()?.query ?: DeviceWorkflow.missing(currentGoal, ledger.snapshot()).firstOrNull()
+        val step = toolSurfaceFocus()?.query ?: ledger.missingSteps(currentGoal).firstOrNull()
             ?: currentGoal.take(220)
         val guidance = when (strategy) {
             ModelActionProgressBudget.Strategy.FOCUS -> "Use the loaded schema for the next unfinished operation now."
@@ -142,9 +142,9 @@ class FinishRuntime private constructor(
 
     /** Runtime-owned Goal/Plan/Ledger/Next Action, appended fresh to every request and never stored in history. */
     fun stateMessages(iteration: Int): List<ChatMessage> =
-        if (policy.enforce && (iteration > 1 || ledger.size() > 0 || planner?.active == true))
+        if (policy.enforce && (iteration > 1 || DeviceWorkflow.tracked(state.goal) || ledger.size() > 0 || planner?.active == true))
             listOf(ChatMessage(MessageRole.USER, state.render() + "\n" + planner?.render().orEmpty() +
-                "\n" + com.omnidev.workspace.domain.engine.DeviceWorkflow.missing(state.goal, ledger.snapshot()).joinToString("\n"))) else emptyList()
+                "\n" + ledger.missingSteps(state.goal).joinToString("\n"))) else emptyList()
 
     /** Stabilizes tool-call ids and decides an explicit finish_task call. */
     suspend fun afterModel(response: CompletionResponse): Step {
