@@ -75,8 +75,9 @@ object FinalAnswerSanitizer {
             // Leave a separator so surrounding sentences do not run together.
             if (out.isNotEmpty() && !out.last().isWhitespace()) out.append(' ')
         }
+        // A line that holds only a brace is left alone: it may be the end of a code example the
+        // user asked for. The balanced scan above already removed the call object itself.
         return out.toString()
-            .replace(Regex("""(?m)^[\s,]*[\[\]{}][\s,]*$"""), "")
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
     }

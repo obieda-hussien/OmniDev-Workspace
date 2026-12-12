@@ -344,6 +344,7 @@ class ChatToolLoopTest {
 
     private class RecoveryTools(
         private val failures: Int,
+        private val failTool: String = "brain_reflexion_search",
         private val failure: String = "HTTP 502 Bad Gateway",
     ) : ToolManager {
         val executed = mutableListOf<String>()
@@ -353,7 +354,7 @@ class ChatToolLoopTest {
         }
         override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
             executed += name
-            if (name == "brain_reflexion_search" && attempts < failures) {
+            if (name == failTool && attempts < failures) {
                 attempts++
                 return ToolExecutionResult(failure, true)
             }
@@ -377,18 +378,30 @@ class ChatToolLoopTest {
     }
 
     @Test fun `a search that keeps failing falls back to web search`() = runTest {
-        val tools = RecoveryTools(failures = 99)
+        val tools = RecoveryTools(failures = 99, failTool = "web_search_deep")
         var round = 0
         val result = ChatToolLoop(tools).run(ask("Research Instinct AI"), emptySet(), "user", complete = {
-            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "brain_reflexion_search", mapOf("query" to "Instinct AI"))))
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "web_search_deep", mapOf("query" to "Instinct AI"))))
             else {
                 assertTrue(it.messages.last().toolResults.single().output.contains("web_search"))
                 CompletionResponse("Found it: a video about Instinct AI")
             }
         }, event = {})
 
-        assertEquals(listOf("brain_reflexion_search", "brain_reflexion_search", "brain_reflexion_search", "web_search"), tools.executed)
+        assertEquals(listOf("web_search_deep", "web_search_deep", "web_search_deep", "web_search"), tools.executed)
         assertEquals("Found it: a video about Instinct AI", result.content)
+    }
+
+    @Test fun `a failing private search never reaches the public web`() = runTest {
+        val tools = RecoveryTools(failures = 99, failTool = "search_messages")
+        var round = 0
+        ChatToolLoop(tools).run(ask("What did we say about the lease"), emptySet(), "user", complete = {
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "search_messages", mapOf("query" to "the lease"))))
+            else CompletionResponse("I could not read the saved messages.")
+        }, event = {})
+
+        assertFalse(tools.executed.contains("web_search"))
+        assertEquals(listOf("search_messages"), tools.executed.distinct())
     }
 
     @Test fun `an answer that promises an action with no tool call is replaced`() = runTest {

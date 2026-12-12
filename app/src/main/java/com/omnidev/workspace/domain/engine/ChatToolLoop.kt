@@ -98,6 +98,8 @@ class ChatToolLoop(
         var calls = 0
         var tokens = 0
         var hadToolError = false
+        /** Tool outputs of this run, so the answer sanitizer keeps text that came from evidence. */
+        val evidence = mutableListOf<String>()
         /** The plain sentence to use if the run ends with a failed tool and no prose. */
         var lastToolFailure: String? = null
 
@@ -123,7 +125,7 @@ class ChatToolLoop(
             // Tool envelopes and calls the model wrote as JSON are diagnostics, not an answer.
             val stripped = FinalAnswerSanitizer.stripToolCallObjects(content)
             val visible = if (stripped.trim() == content.trim()) content
-                else FinalAnswerSanitizer.clean(content)
+                else FinalAnswerSanitizer.clean(content, (evidence + userRequest).asSequence())
             // A run that never performed a successful call cannot report one. Saying so, and
             // offering the mode that can actually act, is the honest answer.
             val acted = calls > 0 && !hadToolError
@@ -400,7 +402,7 @@ class ChatToolLoop(
                 // Still failing: try the second path (a web search for a search that is down) so the
                 // request continues with real results instead of ending on one broken service.
                 if (normalized.isError && fallbackTried.add(call.name)) {
-                    val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed)
+                    val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed, remoteNames)
                     if (plan != null) {
                         event(AgentEvent.ToolExecution(plan.name, plan.arguments, round))
                         calls++
@@ -446,6 +448,7 @@ class ChatToolLoop(
                         seen.remove(fingerprint)
                     }
                 } else madeProgress = true
+                evidence += modelSafe.output.take(12_000)
                 val output = modelSafe.output.take(12_000)
                 event(AgentEvent.ToolResult(call.name, output, modelSafe.isError, round))
                 results += ToolCallResult(

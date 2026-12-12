@@ -1542,9 +1542,11 @@ class ChatViewModel(
             )
             // Nothing the runtime printed for its own use reaches the chat as the answer: tool
             // envelopes, run-log lines and tool calls written as JSON are stripped here.
-            val answer = com.omnidev.workspace.domain.engine.FinalAnswerSanitizer.clean(result.content)
-                .ifBlank { result.content.trim().takeIf { it.isNotEmpty() } ?: "I could not produce an answer for that. Try again, or rephrase it." }
-            savedMessage = savedMessage.copy(content = answer, executionRequest = result.request, titleReplyComplete = result.request == null)
+            val raw = result.content
+            val answer = if (com.omnidev.workspace.domain.engine.FinalAnswerSanitizer.stripToolCallObjects(raw).trim() == raw.trim()) raw
+                else com.omnidev.workspace.domain.engine.FinalAnswerSanitizer.clean(raw)
+            val delivered = answer.ifBlank { "I could not produce an answer for that. Try again, or rephrase it." }
+            savedMessage = savedMessage.copy(content = delivered, executionRequest = result.request, titleReplyComplete = result.request == null)
             runEntries = runEntries + AgentConsoleEntry.ReplyEntry()
             chatRepository?.updateRun(rowId, savedMessage, runEntries, titleSessionId = sessionId)
             chatRepository?.updateSessionRunStatus(sessionId, STATUS_COMPLETED)

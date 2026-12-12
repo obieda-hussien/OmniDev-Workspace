@@ -23,6 +23,13 @@ class ChatActionClaimGuardTest {
     }
 
     @Test
+    fun `a past tense about the world is not a claim about the assistant`() {
+        assertFalse(ChatActionClaimGuard.claimsAction("Python was created by Guido van Rossum."))
+        assertFalse(ChatActionClaimGuard.claimsAction("The bridge was completed in 1937."))
+        assertFalse(ChatActionClaimGuard.claimsAction("Kotlin was released by JetBrains."))
+    }
+
+    @Test
     fun `plain knowledge and honest refusals are not claims`() {
         assertFalse(ChatActionClaimGuard.claimsAction("Instinct AI is a project that runs on your phone."))
         assertFalse(ChatActionClaimGuard.claimsAction(""))
@@ -45,6 +52,12 @@ class ChatDeviceIntentTest {
         assertTrue(ChatDeviceIntent.needsDevice("find a YouTube video for Instinct AI, open it on my phone, then summarise it"))
         assertTrue(ChatDeviceIntent.needsDevice("control my phone"))
         assertTrue(ChatDeviceIntent.needsDevice("افتح يوتيوب وشغل أول فيديو"))
+    }
+
+    @Test
+    fun `looking something up on YouTube stays in chat`() {
+        assertFalse(ChatDeviceIntent.needsDevice("Find YouTube videos about Kotlin coroutines"))
+        assertFalse(ChatDeviceIntent.needsDevice("search youtube for a video about Compose animations"))
     }
 
     @Test

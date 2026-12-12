@@ -28,7 +28,9 @@ internal object ChatDeviceIntent {
     fun needsDevice(text: String): Boolean {
         if (text.isBlank() || informational.containsMatchIn(text)) return false
         if (phoneControl.containsMatchIn(text) || appAction.containsMatchIn(text)) return true
-        return DeviceWorkflow.youtubeSearch(text) || DeviceWorkflow.youtubeLaunch(text) ||
+        // Looking something up on YouTube is research and stays in chat; opening or playing it is
+        // the phone. Only a real device action is routed away from chat.
+        return DeviceWorkflow.youtubeLaunch(text) ||
             DeviceWorkflow.captureRequested(text) || DeviceWorkflow.notificationsFirst(text) ||
             DeviceWorkflow.needsAlarm(text) || SpotifyPlayback.requested(text) != null
     }
