@@ -121,7 +121,8 @@ class ChatToolLoop(
                 // Learning is advisory and must never affect the primary response path.
             }
             // Tool envelopes and calls the model wrote as JSON are diagnostics, not an answer.
-            val visible = FinalAnswerSanitizer.clean(content)
+            val visible = if (FinalAnswerSanitizer.stripToolCallObjects(content) == content) content
+                else FinalAnswerSanitizer.clean(content)
             // A run that never performed a successful call cannot report one. Saying so, and
             // offering the mode that can actually act, is the honest answer.
             val acted = calls > 0 && !hadToolError
@@ -141,7 +142,11 @@ class ChatToolLoop(
                     )
                 }
             }
-            val delivered = guarded.ifBlank { lastToolFailure ?: guarded }
+            // An empty answer is never delivered as if it were one.
+            val delivered = guarded.ifBlank {
+                lastToolFailure
+                    ?: "I don't have an answer I can show you from that run. Nothing was opened or changed. Ask me again and I will retry."
+            }
             return Result(delivered, modeRequest)
         }
 
@@ -336,39 +341,28 @@ class ChatToolLoop(
                 val fingerprint = fingerprint(call.name, call.arguments)
                 val readOnly = call.name !in remoteNames && ToolBatchPolicy.isReadOnly(call)
 
-                /** One execution of [call], before any retry or fallback decision. */
-                suspend fun dispatch(): ToolExecutionResult = when {
-                    validationError != null -> validationError
-                    call.name !in allowed -> ToolExecutionResult(
-                        "Tool unavailable in Chat. Use request_execution_mode only if execution is required.",
-                        true
-                    )
-                    fingerprint in seen -> ToolExecutionResult(
-                        "Identical request already executed or retry limit reached. Use verified prior evidence or choose a different permitted approach. Never replay an uncertain mutation.",
-                        true, classification = "DUPLICATE_CALL_BLOCKED", retryable = false
-                    )
-                    else -> {
-                        calls++
-                        try {
-                            withTimeoutOrNull(60_000) {
-                                if (call.name in remoteNames) {
-                                    val approved = confirmConnected?.invoke("Connected service action: ${call.name}",
-                                        com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
-                                    if (!approved) ToolExecutionResult("Connected action denied. Do not retry.", true)
-                                    else {
-                                        val output = connected!!.executeMcpTool(call.name, call.arguments)
-                                        ToolExecutionResult(output, output.startsWith("Error", true))
-                                    }
-                                } else tools!!.executeTool(call.name, call.arguments, null,
-                                    ToolOrigin("chat_message", originMessageId))
-                            } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
-                                classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            ToolExecutionResult(error.message ?: "Tool failed.", true,
-                                classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
-                        }
+                /** One execution of [call]. Duplicate and preflight decisions belong to the caller. */
+                suspend fun dispatch(): ToolExecutionResult {
+                    calls++
+                    return try {
+                        withTimeoutOrNull(60_000) {
+                            if (call.name in remoteNames) {
+                                val approved = confirmConnected?.invoke("Connected service action: ${call.name}",
+                                    com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
+                                if (!approved) ToolExecutionResult("Connected action denied. Do not retry.", true)
+                                else {
+                                    val output = connected!!.executeMcpTool(call.name, call.arguments)
+                                    ToolExecutionResult(output, output.startsWith("Error", true))
+                                }
+                            } else tools!!.executeTool(call.name, call.arguments, null,
+                                ToolOrigin("chat_message", originMessageId))
+                        } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
+                            classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ToolExecutionResult(error.message ?: "Tool failed.", true,
+                            classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
                     }
                 }
 

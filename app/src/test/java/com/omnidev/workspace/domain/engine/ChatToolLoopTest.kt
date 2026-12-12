@@ -424,16 +424,21 @@ class ChatToolLoopTest {
     }
 
     @Test fun `tool call json the model wrote is never delivered as the answer`() = runTest {
-        val tools = RecoveryTools(failures = 99)
+        val tools = object : ToolManager {
+            override fun getToolDefinitions() = listOf(
+                ToolDefinition("read_file", "Read", listOf(ToolParameter("path", "string", "Path", true)))
+            )
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult =
+                ToolExecutionResult("Error: permission denied", true)
+        }
         var round = 0
-        val result = ChatToolLoop(tools).run(ask("Research Instinct AI"), emptySet(), "user", complete = {
-            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "brain_reflexion_search", mapOf("query" to "Instinct AI"))))
+        val result = ChatToolLoop(tools).run(ask("Read the report"), emptySet(), "user", complete = {
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "read_file", mapOf("path" to "/sdcard/report.txt"))))
             else CompletionResponse("{\"name\": \"finish_task\", \"arguments\": {\"status\": \"incomplete\"}}")
         }, event = {})
 
         assertFalse(result.content.contains("finish_task"))
         assertFalse(result.content.contains("{"))
-        assertTrue(result.content.startsWith("I couldn't reach search youtube") ||
-            result.content.startsWith("I couldn't finish that"))
+        assertTrue(result.content.startsWith("I couldn't finish that"))
     }
 }

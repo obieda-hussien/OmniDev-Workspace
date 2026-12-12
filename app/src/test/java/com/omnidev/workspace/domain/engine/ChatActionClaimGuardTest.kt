@@ -31,9 +31,10 @@ class ChatActionClaimGuardTest {
     }
 
     @Test
-    fun `the honest answer never offers a mode this build does not have`() {
-        assertTrue(ChatActionClaimGuard.honest(canEscalate = true).contains("Agent mode"))
-        assertFalse(ChatActionClaimGuard.honest(canEscalate = false).contains("Agent mode"))
+    fun `the honest answer only offers a hand-off the build can make`() {
+        assertTrue(ChatActionClaimGuard.honest(canEscalate = true).contains("hand this to Agent mode"))
+        assertFalse(ChatActionClaimGuard.honest(canEscalate = false).contains("hand this to Agent mode"))
+        assertTrue(ChatActionClaimGuard.honest(canEscalate = false).contains("does not include"))
     }
 }
 
