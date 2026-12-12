@@ -70,4 +70,16 @@ class ProfilePersonalizationTest {
         assertTrue(prompt.contains("B".repeat(900)))
         assertTrue(prompt.length < 5000)
     }
+
+    @Test fun savedNameIsAddressedExactlyAndNeverReshaped() {
+        val prompt = ProfilePersonalization().prompt("Abdulrahman Hussein", null)
+        assertTrue(prompt.contains("Preferred name: Abdulrahman Hussein"))
+        assertTrue(prompt.contains("Never shorten it, spell it differently, or invent a nickname."))
+    }
+
+    @Test fun profileWithoutANameSaysNothingAboutAName() {
+        val prompt = ProfilePersonalization(style = ReplyStyle.DIRECT).prompt(null, "Kotlin developer")
+        assertFalse(prompt.contains("Preferred name"))
+        assertFalse(prompt.contains("nickname"))
+    }
 }
