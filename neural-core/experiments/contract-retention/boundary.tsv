@@ -1,0 +1,12 @@
+conflict	repository	Which files have unresolved merge conflicts in this checkout	انهي ملفات لسه فيها تعارضات دمج في النسخة دي	فين ملفات merge conflicts في الريبو
+patch	repository	Show the git diff for the weather widget only	وريني فرق التعديلات في جيت لأداة الطقس بس	هات git diff لملف weather widget بس
+gradle	build	Why did the release APK fail to compile	ليه فشل تجميع حزمة الإصدار النهائي	ليه فشل compile بتاع release APK
+testcase	build	Run the unit tests for the payment adapter	نفذ اختبارات الوحدة الخاصة بمحول الدفع	شغل unit tests بتاعة payment adapter
+screen	device	Set screen brightness to sixty percent	خلي سطوع الشاشة ستين في المية	خلي brightness عند ستين في المية
+mute	device	Mute sound on this device for now	اكتم صوت الجهاز دلوقتي	اعمل mute لصوت الجهاز
+lookup	knowledge	Retrieve the quote I saved on software licenses	استرجع الاقتباس اللي حفظته عن تراخيص البرامج	هات saved quote عن تراخيص البرامج
+humor	chat	Can you make up a silly joke about a taxi driver	ممكن تألف نكتة سخيفة عن سواق تاكسي	ممكن تحكي joke عن سواق تاكسي
+train	-	Buy a rail pass for next month	اشتري اشتراك قطر للشهر الجاي	اشتري rail pass للشهر الجاي
+alarm	-	Remind me every other Friday to water the plants	فكرني اسقي الزرع كل جمعة والتانية	اعمل reminder كل جمعة والتانية لسقاية الزرع
+reservation	-	Find a cheap flight to Lisbon in April	دور على طيران رخيص للشبونة في ابريل	دور على cheap flight للشبونة في ابريل
+soundtrack	-	Play an album of instrumental jazz	شغل البوم موسيقى جاز من غير غنا	شغل jazz album من غير غنا
