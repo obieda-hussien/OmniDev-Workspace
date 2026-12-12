@@ -47,7 +47,11 @@ data class ProfilePersonalization(
         }
         if (!enabled) return behavior.joinToString("\n")
         val lines = buildList {
-            name?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Preferred name: ${it.take(120)}") }
+            name?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                add("Preferred name: ${it.take(120)}")
+                // A name is data, not a style hint: the model may not reshape it.
+                add("Address the user exactly by that name, or not at all. Never shorten it, spell it differently, or invent a nickname.")
+            }
             if (style.instruction.isNotEmpty()) add(style.instruction)
             for ((title, level) in listOf("Warmth" to warmth, "Enthusiasm" to enthusiasm, "Headings and lists" to structure, "Emoji" to emoji)) {
                 if (level != ReplyLevel.DEFAULT) add("$title: ${level.label.lowercase()}.")
