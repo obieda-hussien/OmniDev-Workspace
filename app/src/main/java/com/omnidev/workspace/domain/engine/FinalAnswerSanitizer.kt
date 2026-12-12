@@ -15,6 +15,11 @@ object FinalAnswerSanitizer {
     private val manyBlankLines = Regex("\\n{3,}")
     private val fenceOpenGlued = Regex("(?m)([^\\n])\\n(```[a-zA-Z]*\\n)")
 
+    /** The opening of an object shaped like a tool call: a name/tool key with an argument payload. */
+    private val TOOL_CALL_OBJECT = Regex(
+        """\{\s*"(?:name|tool|tool_name|function)"\s*:\s*"[A-Za-z0-9_.:-]{1,80}"\s*,\s*"(?:arguments|parameters|args|input)"\s*:"""
+    )
+
     private val protectedText = Regex(
         """(?ms)```.*?(?:```|\z)|^[ \t]*>[^\r\n]*|(`+)[^\r\n]*?\1|\x22[^\x22\r\n]*\x22|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb|(?<![\p{L}\p{N}])'[^'\r\n]*'(?![\p{L}\p{N}])"""
     )
@@ -23,6 +28,7 @@ object FinalAnswerSanitizer {
         if (text.isBlank()) return text
         var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
         out = stripBareEnvelopes(out)
+        out = stripToolCallObjects(out)
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
         var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
@@ -43,6 +49,58 @@ object FinalAnswerSanitizer {
         out = out.replace(fenceOpenGlued) { "${it.groupValues[1]}\n\n${it.groupValues[2]}" }
         if (Regex("```").findAll(out).count() % 2 == 1) out = out.trimEnd() + "\n```"
         return out.replace(manyBlankLines, "\n\n").trim()
+    }
+
+    /**
+     * Drops a tool call the model wrote out as JSON instead of using the function-calling channel.
+     * Such a call is an instruction to the runtime, never an answer, and printing it tells the user
+     * nothing about what happened.
+     */
+    internal fun stripToolCallObjects(text: String): String {
+        val out = StringBuilder()
+        var index = 0
+        while (index < text.length) {
+            val start = TOOL_CALL_OBJECT.find(text, index)?.range?.first
+            if (start == null) {
+                out.append(text, index, text.length)
+                break
+            }
+            out.append(text, index, start)
+            val end = balancedObjectEnd(text, start)
+            if (end == null) {
+                // An unterminated object is a truncated call: nothing after it can be trusted as prose.
+                break
+            }
+            index = end + 1
+            // Leave a separator so surrounding sentences do not run together.
+            if (out.isNotEmpty() && !out.last().isWhitespace()) out.append(' ')
+        }
+        return out.toString()
+            .replace(Regex("""(?m)^[\s,]*[\[\]{}][\s,]*$"""), "")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+    }
+
+    /** End index of the JSON object starting at [start], or null when it never closes. */
+    private fun balancedObjectEnd(text: String, start: Int): Int? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in start until text.length) {
+            val char = text[index]
+            when {
+                escaped -> escaped = false
+                char == '\\' && inString -> escaped = true
+                char == '"' -> inString = !inString
+                inString -> Unit
+                char == '{' -> depth++
+                char == '}' -> {
+                    depth--
+                    if (depth == 0) return index
+                }
+            }
+        }
+        return null
     }
 
     private fun stripTaggedEnvelopes(text: String): String {

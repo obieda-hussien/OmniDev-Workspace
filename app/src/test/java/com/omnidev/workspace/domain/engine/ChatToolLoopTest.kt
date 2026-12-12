@@ -342,4 +342,98 @@ class ChatToolLoopTest {
         assertFalse(invoked)
     }
 
+    private class RecoveryTools(
+        private val failures: Int,
+        private val failure: String = "HTTP 502 Bad Gateway",
+    ) : ToolManager {
+        val executed = mutableListOf<String>()
+        private var attempts = 0
+        override fun getToolDefinitions() = ChatToolLoop.CHAT_TOOLS.map {
+            ToolDefinition(it, it, listOf(ToolParameter("query", "string", "Query", false)))
+        }
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
+            executed += name
+            if (name == "brain_reflexion_search" && attempts < failures) {
+                attempts++
+                return ToolExecutionResult(failure, true)
+            }
+            return ToolExecutionResult("Result for $name")
+        }
+    }
+
+    private fun ask(text: String) = request.copy(messages = listOf(ChatMessage(MessageRole.USER, text)))
+
+    @Test fun `a transient search failure is retried instead of ending the run`() = runTest {
+        val tools = RecoveryTools(failures = 1)
+        var round = 0
+        val result = ChatToolLoop(tools).run(ask("Research Instinct AI"), emptySet(), "user", complete = {
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "brain_reflexion_search", mapOf("query" to "Instinct AI"))))
+            else CompletionResponse("Here is what I found about Instinct AI")
+        }, event = {})
+
+        assertEquals(listOf("brain_reflexion_search", "brain_reflexion_search"), tools.executed)
+        assertEquals("Here is what I found about Instinct AI", result.content)
+        assertNull(result.request)
+    }
+
+    @Test fun `a search that keeps failing falls back to web search`() = runTest {
+        val tools = RecoveryTools(failures = 99)
+        var round = 0
+        val result = ChatToolLoop(tools).run(ask("Research Instinct AI"), emptySet(), "user", complete = {
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "brain_reflexion_search", mapOf("query" to "Instinct AI"))))
+            else {
+                assertTrue(it.messages.last().toolResults.single().output.contains("web_search"))
+                CompletionResponse("Found it: a video about Instinct AI")
+            }
+        }, event = {})
+
+        assertEquals(listOf("brain_reflexion_search", "brain_reflexion_search", "brain_reflexion_search", "web_search"), tools.executed)
+        assertEquals("Found it: a video about Instinct AI", result.content)
+    }
+
+    @Test fun `an answer that promises an action with no tool call is replaced`() = runTest {
+        val tools = RecoveryTools(failures = 0)
+        val result = ChatToolLoop(tools).run(ask("Tell me about Instinct AI"), emptySet(), "user", complete = {
+            CompletionResponse("I'll open YouTube on your phone and find the video. It will be ready in a few seconds.")
+        }, event = {})
+
+        assertTrue(tools.executed.isEmpty())
+        assertEquals(ChatActionClaimGuard.honest(OmniMode.permitted(OmniMode.AGENT)), result.content)
+        assertFalse(result.content.contains("ready"))
+    }
+
+    @Test fun `a phone request never becomes a promise in prose`() = runTest {
+        var called = false
+        val result = ChatToolLoop(RecoveryTools(failures = 0)).run(
+            ask("find a YouTube video for Instinct AI, open it on my phone, then summarise it"),
+            emptySet(), "user", complete = {
+                called = true
+                CompletionResponse("I'll open YouTube for you")
+            }, event = {}
+        )
+
+        assertFalse(called)
+        assertFalse(result.content.contains("I'll"))
+        if (OmniMode.permitted(OmniMode.AGENT)) {
+            assertEquals(OmniMode.AGENT.name, result.request?.mode)
+            assertEquals(ChatDeviceIntent.reason(), result.content)
+        } else {
+            assertNull(result.request)
+            assertEquals(ChatDeviceIntent.unavailable(), result.content)
+        }
+    }
+
+    @Test fun `tool call json the model wrote is never delivered as the answer`() = runTest {
+        val tools = RecoveryTools(failures = 99)
+        var round = 0
+        val result = ChatToolLoop(tools).run(ask("Research Instinct AI"), emptySet(), "user", complete = {
+            if (round++ == 0) CompletionResponse("", listOf(ToolCall("c1", "brain_reflexion_search", mapOf("query" to "Instinct AI"))))
+            else CompletionResponse("{\"name\": \"finish_task\", \"arguments\": {\"status\": \"incomplete\"}}")
+        }, event = {})
+
+        assertFalse(result.content.contains("finish_task"))
+        assertFalse(result.content.contains("{"))
+        assertTrue(result.content.startsWith("I couldn't reach search youtube") ||
+            result.content.startsWith("I couldn't finish that"))
+    }
 }

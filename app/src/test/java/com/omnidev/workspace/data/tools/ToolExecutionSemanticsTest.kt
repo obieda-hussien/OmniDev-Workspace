@@ -306,4 +306,46 @@ class ToolExecutionSemanticsTest {
         assertTrue(result.persistentFailure)
     }
 
+    @Test
+    fun `bad gateway is a transient failure that can be retried`() {
+        val raw = ToolExecutionResult(
+            output = "socialmediavideo.searchyoutube failed: HTTP 502 Bad Gateway",
+            isError = true
+        )
+
+        val result = ToolExecutionSemantics.normalize("socialmediavideo.searchyoutube", raw, retrySafe = false)
+
+        assertTrue(result.isError)
+        assertEquals(ToolExecutionSemantics.TRANSIENT_CLASSIFICATION, result.classification)
+        assertTrue(result.retryable)
+        assertFalse(result.persistentFailure)
+    }
+
+    @Test
+    fun `rate limit and gateway timeout are transient`() {
+        listOf(
+            "Request failed with status code 429",
+            "Error: 503 Service Unavailable",
+            "upstream timed out while reading the HTTP response",
+        ).forEach { text ->
+            val result = ToolExecutionSemantics.normalize("web_search", ToolExecutionResult(text, true))
+            assertEquals(text, ToolExecutionSemantics.TRANSIENT_CLASSIFICATION, result.classification)
+            assertTrue(text, result.retryable)
+            assertFalse(text, result.persistentFailure)
+        }
+    }
+
+    @Test
+    fun `a transient status never makes a mutation retryable`() {
+        val raw = ToolExecutionResult(
+            output = "HTTP 502 from the server",
+            isError = true,
+            classification = "MUTATION_OUTCOME_UNKNOWN"
+        )
+
+        val result = ToolExecutionSemantics.normalize("create_file", raw, retrySafe = false)
+
+        assertEquals("MUTATION_OUTCOME_UNKNOWN", result.classification)
+        assertFalse(result.retryable)
+    }
 }
