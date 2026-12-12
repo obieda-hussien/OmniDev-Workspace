@@ -233,11 +233,3 @@ Question-en: Does loading the local inference library prove a model works?
 Answer-en: No. Native-enabled inference needs its actual compatible build, model file, memory and device support. Loading a library alone is not an inference result. Tiny neural specialists and lightweight history labels have different purposes and budgets from a downloaded conversational language model. Measure the chosen model on the real phone before promising speed or memory use.
 Question-ar: تحميل مكتبة التشغيل المحلي دليل إن الموديل اشتغل؟
 Answer-ar: لأ. الاستدلال المحلي الأصلي محتاج بناء متوافق وملف نموذج فعلي وذاكرة ودعم الجهاز. تحميل المكتبة لوحده مش نتيجة استدلال. المتخصصات العصبية الصغيرة وتصنيف السجل الخفيف غير نموذج محادثة كبير محمّل. لازم تقيس النموذج المختار على الموبايل الحقيقي قبل وعود السرعة أو الرام.
-
-## chat-device-boundary
-Status: implemented
-Editions: all
-Question-en: Can Chat open apps or control my phone?
-Answer-en: Chat is for talking and for fast read-only tools such as search, the web and the browser. It does not open apps or play media on the device. A request that needs the phone is handed to Agent mode, which has the device tools, and the hand-off is a normal next step rather than an error. A build without Agent mode says plainly that it cannot do this from chat. A run that performed no successful tool call cannot publish a success claim; it states what actually happened.
-Question-ar: المحادثة العادية بتفتح تطبيقات أو بتتحكم في تليفوني؟
-Answer-ar: المحادثة العادية للكلام وللأدوات السريعة اللي بتقرأ بس، زي البحث والويب والمتصفح. مش بتفتح تطبيقات ولا بتشغل فيديو على الجهاز. الطلب اللي محتاج التليفون بيتحوّل لوضع Agent اللي فيه أدوات الجهاز، والتحويل ده خطوة عادية مش خطأ. لو النسخة مفيهاش وضع Agent، الرد بيقول بصراحة إنه مش قادر يعمل ده من المحادثة. وأي رد بيدّعي إنه عمل حاجة من غير نتيجة أداة بيترفض، والرد بيقول اللي حصل فعلًا.
