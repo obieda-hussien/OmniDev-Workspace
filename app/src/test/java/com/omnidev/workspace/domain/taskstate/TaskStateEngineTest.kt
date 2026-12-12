@@ -103,6 +103,48 @@ class TaskStateEngineTest {
         assertNotNull(store.appendPlanRevision("t1", listOf(NewStep("S1", "b")), "replan", 20, "p2"))   // the event was not consumed
     }
 
+    @Test fun `completion cannot bypass finalization or omit an open step`() = runBlocking {
+        store.createTask(newTask())
+        store.transitionTask("t1", TaskStatus.RUNNING, "go", 5, "s")
+        store.appendPlanRevision("t1", listOf(NewStep("S1", "do")), "initial", 10, "p1")
+        val before = store.snapshot("t1")!!
+        val finish = FinishRecord("completed", "done", "digest")
+        val id = before.currentSteps.single().stepId
+        val done = StepOutcome(id, StepStatus.COMPLETED, "ok", StepCompletion(nonToolJustification = "answered directly"))
+        assertTrue(store.transitionTask("t1", TaskStatus.COMPLETED, "go", 11, "fin") is TransitionResult.Rejected)
+        assertTrue(store.finalizeTask("t1", TaskStatus.COMPLETED, finish, emptyList(), 12, "fin") is TransitionResult.Rejected)
+        assertEquals(before, store.snapshot("t1"))
+        assertEquals(TransitionResult.Applied, store.finalizeTask("t1", TaskStatus.COMPLETED, finish, listOf(done), 13, "fin"))
+    }
+
+    @Test fun `conflicting outcomes for one step leave task and event key untouched`() = runBlocking {
+        store.createTask(newTask())
+        store.transitionTask("t1", TaskStatus.RUNNING, "go", 5, "s")
+        store.appendPlanRevision("t1", listOf(NewStep("S1", "do")), "initial", 10, "p1")
+        val id = store.snapshot("t1")!!.currentSteps.single().stepId
+        store.transitionStep(id, StepStatus.RUNNING, "go", 11, "a")
+        val before = store.snapshot("t1")
+        val finish = FinishRecord("failed", "failed", "digest")
+        val failed = StepOutcome(id, StepStatus.FAILED, "error")
+        val outcomes = listOf(StepOutcome(id, StepStatus.SKIPPED, "skip"), failed)
+        assertTrue(store.finalizeTask("t1", TaskStatus.FAILED, finish, outcomes, 12, "fin") is TransitionResult.Rejected)
+        assertEquals(before, store.snapshot("t1"))
+        assertEquals(TransitionResult.Applied, store.finalizeTask("t1", TaskStatus.FAILED, finish, listOf(failed), 13, "fin"))
+    }
+
+    @Test fun `unresolved writes prevent completion even without a structured plan`() = runBlocking {
+        store.createTask(newTask())
+        store.transitionTask("t1", TaskStatus.RUNNING, "go", 5, "s")
+        val write = inv("write")
+        store.recordInvocationIntent(write)
+        store.transitionInvocation(write.invocationId, InvocationStatus.RUNNING, InvocationPatch(), 11, "run")
+        val finish = FinishRecord("completed", "done", "digest")
+        assertTrue(store.finalizeTask("t1", TaskStatus.COMPLETED, finish, emptyList(), 12, "fin") is TransitionResult.Rejected)
+        assertEquals(TaskStatus.RUNNING, store.task("t1")!!.status)
+        store.transitionInvocation(write.invocationId, InvocationStatus.SUCCEEDED, InvocationPatch(), 13, "result")
+        assertEquals(TransitionResult.Applied, store.finalizeTask("t1", TaskStatus.COMPLETED, finish, emptyList(), 14, "fin"))
+    }
+
     @Test fun `finalization is atomic and a rejected proof leaves it unapplied`() = runBlocking {
         store.createTask(newTask()); store.transitionTask("t1", TaskStatus.RUNNING, "go", 5, "s")
         store.appendPlanRevision("t1", listOf(NewStep("S1", "do")), "initial", 10, "p1")

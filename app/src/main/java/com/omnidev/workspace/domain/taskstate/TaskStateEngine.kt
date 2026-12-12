@@ -18,6 +18,8 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         val t = task(taskId) ?: return@atomic TransitionResult.Rejected("unknown task")
         if (hasEvent(taskId, eventKey)) return@atomic TransitionResult.Duplicate
         val r = TaskStateRules.taskTransition(t.status, to)
+        if (r == TransitionResult.Applied && to == TaskStatus.COMPLETED)
+            return@atomic TransitionResult.Rejected("FINALIZATION_REQUIRED")
         if (r == TransitionResult.Applied) {
             updateTask(t.copy(status = to, updatedAt = at))
             appendEvent(taskId, "task", taskId, t.status.name, to.name, reason, at, eventKey)
@@ -209,9 +211,17 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         val r = TaskStateRules.taskTransition(t.status, status)
         if (r != TransitionResult.Applied) return@atomic r
         val latest = plans(taskId).maxByOrNull { it.revision }
-        if (status == TaskStatus.COMPLETED && latest?.metadataJson?.isNotBlank() == true &&
-            (steps(taskId).any { it.planId == latest.planId && it.status != StepStatus.COMPLETED } || unresolvedSideEffects(taskId).isNotEmpty()))
-            return@atomic TransitionResult.Rejected("PLAN_NOT_VERIFIED")
+        val byStep = stepOutcomes.associateBy { it.stepId }
+        if (byStep.size != stepOutcomes.size) return@atomic TransitionResult.Rejected("DUPLICATE_STEP_OUTCOME")
+        if (status == TaskStatus.COMPLETED) {
+            if (unresolvedSideEffects(taskId).isNotEmpty()) return@atomic TransitionResult.Rejected("PLAN_NOT_VERIFIED")
+            // Structured steps must already have passed their own evidence gate.
+            // Legacy steps can supply their proof in this transaction, validated below.
+            if (latest != null && steps(taskId).any { step ->
+                    step.planId == latest.planId && step.status != StepStatus.COMPLETED &&
+                        (latest.metadataJson.isNotBlank() || byStep[step.stepId]?.status != StepStatus.COMPLETED)
+                }) return@atomic TransitionResult.Rejected("PLAN_NOT_VERIFIED")
+        }
         // Validate every step first: a rejected proof leaves the whole finalization unapplied.
         val statuses = invocationStatuses(taskId)
         val planned = ArrayList<Pair<StepRecord, StepOutcome>>()
