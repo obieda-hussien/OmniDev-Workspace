@@ -16,9 +16,9 @@ internal object ChatActionClaimGuard {
     )
     private val success = Regex(
         """(?i)\b(?:is|are|will be|should be)\s+(?:now\s+)?ready\b|""" +
-            """\bin\s+(?:just\s+)?(?:a\s+few|a couple of|\d+)\s+(?:seconds|moments|minutes)\b|""" +
-            """\b(?:i(?:'ve| have)\s+)?(?:opened|launched|played|created|sent|downloaded|installed|completed|finished)\b|""" +
-            """\bhas been (?:opened|launched|created|sent|downloaded|installed)\b|""" +
+            """\bin\s+(?:just\s+)?(?:a\s+few|a\s+couple\s+of|\d+)\s+(?:seconds|moments|minutes)\b|""" +
+            """\b(?:i(?:'ve| have)|we(?:'ve| have))\s+(?:opened|launched|played|created|sent|downloaded|installed|completed|finished|saved)\b|""" +
+            """\b(?:has|have)\s+been\s+(?:opened|launched|created|sent|downloaded|installed|saved|completed)\b|""" +
             """\bit(?:'s| is) done\b|\ball done\b|\btask complete\b|""" +
             """(?:تم|خلصت|خلص)\s*(?:ال)?(?:فتح|تشغيل|إنشاء|انشاء|ارسال|إرسال|تحميل|كل\s+حاجة)"""
     )

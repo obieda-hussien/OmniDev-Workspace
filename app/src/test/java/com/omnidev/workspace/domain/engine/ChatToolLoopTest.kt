@@ -413,7 +413,7 @@ class ChatToolLoopTest {
         )
 
         assertFalse(called)
-        assertFalse(result.content.contains("I'll"))
+        assertTrue(result.content == ChatDeviceIntent.reason() || result.content == ChatDeviceIntent.unavailable())
         if (OmniMode.permitted(OmniMode.AGENT)) {
             assertEquals(OmniMode.AGENT.name, result.request?.mode)
             assertEquals(ChatDeviceIntent.reason(), result.content)
