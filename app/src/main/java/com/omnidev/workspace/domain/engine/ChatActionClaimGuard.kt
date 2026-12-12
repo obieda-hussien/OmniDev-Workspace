@@ -33,9 +33,10 @@ internal object ChatActionClaimGuard {
     fun honest(canEscalate: Boolean): String =
         if (canEscalate) {
             "I haven't done that. Nothing ran on your phone: chat here can read and search, " +
-                "but it can't open apps or play a video. Switch to Agent mode and I'll do it there."
+                "but it can't open apps or play a video. I can hand this to Agent mode, which does " +
+                "open apps on your device."
         } else {
-            "I haven't done that, and I shouldn't have said I would. Nothing ran on your phone, " +
-                "and this build cannot open apps or play a video from chat."
+            "I haven't done that, and I shouldn't have said I would. Nothing ran on your phone. " +
+                "Opening apps needs Agent mode, which this build does not include."
         }
 }

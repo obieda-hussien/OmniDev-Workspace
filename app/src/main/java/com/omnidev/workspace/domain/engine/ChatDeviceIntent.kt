@@ -36,13 +36,16 @@ internal object ChatDeviceIntent {
     /** Chat can only read, search and write files; anything on the device needs execution mode. */
     fun chatCanAct(): Boolean = false
 
-    /** What the user is told when this build can hand the request to Agent mode. */
+    /**
+     * The hand-off, worded as the next normal step: this needs the phone, and Agent mode is where
+     * the phone is available. It is not an error and must not read like one.
+     */
     fun reason(): String =
-        "This one needs the phone itself, and Chat cannot open apps or play anything. " +
-            "Agent mode has the device tools and will do it instead of describing it."
+        "This one needs the phone itself, so I'll hand it to Agent mode, which opens apps and plays " +
+            "things on your device."
 
-    /** What the user is told when this build has no execution mode at all. */
+    /** What the user is told when this build has no Agent mode to hand the request to. */
     fun unavailable(): String =
-        "This one needs the phone itself, and this build cannot open apps or play anything from chat. " +
-            "I am not going to claim otherwise."
+        "Opening apps and playing things needs Agent mode, and this build does not include it. " +
+            "From chat I can read, search and answer, and that is all I will claim."
 }
