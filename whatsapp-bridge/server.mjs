@@ -119,7 +119,7 @@ const server = http.createServer(async (req, res) => {
         newestId: inbox.nextId - 1 });
     } else if (req.method === 'GET' && url.pathname === '/messages') {
       const after = Number(url.searchParams.get('after') ?? '0');
-      json(res, 200, { messages: inbox.list(after), cursor: inbox.nextId - 1 });
+      json(res, 200, inbox.page(after));
     } else if (req.method === 'POST' && url.pathname === '/pair') {
       const payload = await bodyJson(req);
       if (normalizePhone(payload.phone) !== ownerPhone) return json(res, 403, { error: 'Phone does not match bridge owner' });

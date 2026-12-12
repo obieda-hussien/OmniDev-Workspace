@@ -10,7 +10,9 @@ export class Inbox {
     this.items = [];
     let damagedTail = false;
     try {
-      for (const line of readFileSync(path, 'utf8').split('\n')) {
+      const contents = readFileSync(path, 'utf8');
+      damagedTail = contents.length > 0 && !contents.endsWith('\n');
+      for (const line of contents.split('\n')) {
         if (!line) continue;
         try {
           const item = JSON.parse(line);
@@ -23,7 +25,7 @@ export class Inbox {
     this.items.sort((a, b) => a.id - b.id);
     this.nextId = (this.items.at(-1)?.id ?? 0) + 1;
     this.keys = new Set(this.items.map(item => item.waKey));
-    if (damagedTail) this.compact();
+    if (damagedTail) this.rewrite(this.items);
   }
 
   add(message) {
@@ -38,9 +40,9 @@ export class Inbox {
   }
 
   list(after, limit = 50) {
-    if (!Number.isSafeInteger(after) || after < 0) throw new Error('Invalid cursor');
+    if (!Number.isSafeInteger(after) || after < 0) throw Object.assign(new Error('Invalid cursor'), { status: 400 });
     const oldest = this.items[0]?.id ?? this.nextId;
-    if (after !== 0 && after < oldest - 1) {
+    if (after >= this.nextId || (after !== 0 && after < oldest - 1)) {
       const error = new Error('Cursor expired; restart at the oldest available message');
       error.code = 'CURSOR_EXPIRED';
       error.oldest = oldest;
@@ -49,11 +51,21 @@ export class Inbox {
     return this.items.filter(item => item.id > after).slice(0, Math.min(50, limit));
   }
 
+  page(after) {
+    const messages = this.list(after);
+    return { messages, cursor: messages.at(-1)?.id ?? after };
+  }
+
   compact() {
-    this.items = this.items.slice(-this.maxEntries);
+    const retained = this.items.slice(-this.maxEntries);
+    this.rewrite(retained);
+    this.items = retained;
     this.keys = new Set(this.items.map(item => item.waKey));
+  }
+
+  rewrite(items) {
     const temporary = `${this.path}.tmp`;
-    writeFileSync(temporary, this.items.map(item => JSON.stringify(item)).join('\n') + '\n', { mode: 0o600 });
+    writeFileSync(temporary, items.map(item => JSON.stringify(item)).join('\n') + '\n', { mode: 0o600 });
     renameSync(temporary, this.path);
   }
 }

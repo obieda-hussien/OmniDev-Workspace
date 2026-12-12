@@ -229,9 +229,9 @@ class WhatsAppBridgeService : Service() {
                     throw e
                 } catch (e: WhatsAppBridgeClient.BridgeException) {
                     if (e.status == 410) {
-                        val oldest = bridgeClient.messages(0).optJSONArray("messages")?.optJSONObject(0)?.optLong("id") ?: 1L
-                        lastMessageId = oldest - 1
-                        cursorPrefs.edit().putString("identity", identity).putLong("cursor", lastMessageId).commit()
+                        // Retry from the oldest retained page inside the polling loop.
+                        // A second network failure here would otherwise disable the listener.
+                        lastMessageId = 0L
                     }
                     android.util.Log.w("WhatsAppBridge", "Bridge HTTP ${e.status}: ${e.message}")
                     delay(5_000)
@@ -265,6 +265,7 @@ class WhatsAppBridgeService : Service() {
     private suspend fun pollMessages(identity: String) {
         val response = bridgeClient.messages(lastMessageId)
         val msgs = response.optJSONArray("messages") ?: return
+        if (msgs.length() == 0) return
         val ownerJid = bridgeClient.status().optString("ownerJid")
         for (index in 0 until msgs.length()) {
             val msg = msgs.getJSONObject(index)
