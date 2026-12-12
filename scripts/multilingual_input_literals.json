@@ -64,10 +64,6 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/data/tools/HybridMemorySearchEngine.kt": {
-    "sha256": "9ed814d8c74504fbe95f18e895e351d2735ed462a402953fe5e425eafeec4a68",
-    "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
-  },
-  "app/src/main/java/com/omnidev/workspace/data/tools/HybridMemorySearchEngine.kt": {
     "sha256": "dede021ce41f0fc86a8e5c04f2ce4dcf7465cd173c3deffc61073630cd253905",
     "purpose": "Arabic clitic prefixes and suffixes used to index the bare stem for memory search; never displayed."
   },
@@ -190,5 +186,13 @@
   "app/src/main/java/com/omnidev/workspace/ui/settings/SettingsCatalog.kt": {
     "sha256": "326546fae5f661806d1ce238f531f205dd3f7ff5027ff3bab1bf93e75bf1d59b",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatDeviceIntent.kt": {
+    "sha256": "7171ee8cc140a0e648dce7db91d86bf553fbb19802f8e65762d5a53662199f68",
+    "purpose": "Match Arabic requests that need the phone itself so they are routed to execution instead of answered in prose."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatActionClaimGuard.kt": {
+    "sha256": "488eae038af6f1b72d2c8ee1a78b1d8158e414ea37fba0fe657c682e6b54388c",
+    "purpose": "Match Arabic action promises and success claims so a run with no tool result cannot publish one."
   }
 }

@@ -12,7 +12,9 @@ import com.omnidev.workspace.data.tools.ToolExecutionSemantics
 import com.omnidev.workspace.data.tools.ToolManager
 import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.tools.ToolParameter
+import com.omnidev.workspace.data.tools.ToolFallbackPlan
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,6 +38,28 @@ class ChatToolLoop(
         )
         val CHAT_TOOLS = WEB_TOOLS + setOf("compress_context", "eval_expression", "brain_reflexion_search", "brain_episode_search", "brain_recent_episodes", "brain_stats", "get_trust_profile", "list_earned_capabilities", "media_generation", "headless_browser", "read_file", "read_file_lines", "create_file", "patch_file_content", "append_to_file", "delete_file", "remember_fact", "search_knowledge", "update_memory", "delete_memory", "vector_store", "vector_search", "vector_similar", "omni_link", "planner_tool", "list_chat_sessions", "search_messages", "read_chat_session", "read_chat_message")
         const val REQUEST_MODE = "request_execution_mode"
+
+        /** A temporary remote failure is retried this many times before it is reported. */
+        private const val TRANSIENT_RETRIES = 2
+        private const val TRANSIENT_BACKOFF_MS = 400L
+
+        /** A short human detail for the failure sentence: a status or a class, never the payload. */
+        private fun failureDetail(output: String): String? {
+            Regex("""\b(?:HTTP|status|code)[ /:=]*([45]\d{2})\b""", RegexOption.IGNORE_CASE)
+                .find(output)?.groupValues?.getOrNull(1)?.let { return "HTTP $it" }
+            val cls = Regex("""class=([A-Z_]{3,40})""").find(output)?.groupValues?.getOrNull(1)
+                ?: return null
+            if (cls == ToolExecutionSemantics.TRANSIENT_CLASSIFICATION) return null
+            val words = cls.replace('_', ' ').lowercase()
+            return words.replaceFirstChar { it.uppercase() }
+        }
+
+        /** Failures that prove the call did not take effect, so repeating it is safe. */
+        internal fun isTransient(classification: String?): Boolean {
+            if (classification == null) return false
+            return classification == ToolExecutionSemantics.TRANSIENT_CLASSIFICATION ||
+                classification.uppercase() in setOf("TOOL_TRANSPORT_FAILURE", "NETWORK_ERROR", "TIMEOUT")
+        }
 
         val MODE_TOOL = ToolDefinition(
             REQUEST_MODE,
@@ -74,6 +98,10 @@ class ChatToolLoop(
         var calls = 0
         var tokens = 0
         var hadToolError = false
+        /** Tool outputs of this run, so the answer sanitizer keeps text that came from evidence. */
+        val evidence = mutableListOf<String>()
+        /** The plain sentence to use if the run ends with a failed tool and no prose. */
+        var lastToolFailure: String? = null
 
         fun learnedResult(
             content: String,
@@ -94,7 +122,55 @@ class ChatToolLoop(
             } catch (_: Throwable) {
                 // Learning is advisory and must never affect the primary response path.
             }
-            return Result(content, request)
+            // Tool envelopes and calls the model wrote as JSON are diagnostics, not an answer.
+            val stripped = FinalAnswerSanitizer.stripToolCallObjects(content)
+            val visible = if (stripped.trim() == content.trim()) content
+                else FinalAnswerSanitizer.clean(content, (evidence + userRequest).asSequence())
+            // A run that never performed a successful call cannot report one. Saying so, and
+            // offering the mode that can actually act, is the honest answer.
+            val acted = calls > 0 && !hadToolError
+            var modeRequest = request
+            var guarded = visible
+            val canEscalate = OmniMode.permitted(OmniMode.AGENT)
+            if (!acted && ChatActionClaimGuard.claimsAction(visible)) {
+                guarded = ChatActionClaimGuard.honest(canEscalate)
+                if (modeRequest == null && canEscalate) {
+                    modeRequest = ExecutionModeRequest(
+                        mode = OmniMode.AGENT.name,
+                        reason = ChatActionClaimGuard.honest(canEscalate = true),
+                        originMessageId = originMessageId,
+                        sourceMode = OmniMode.CHAT.name,
+                        confidence = 0.7f,
+                        trigger = AdaptiveModeRouter.Trigger.CHAT_CAPABILITY_GAP.name
+                    )
+                }
+            }
+            // An empty answer is never delivered as if it were one.
+            val delivered = guarded.ifBlank {
+                lastToolFailure
+                    ?: "I don't have an answer I can show you from that run. Nothing was opened or changed. Ask me again and I will retry."
+            }
+            return Result(delivered, modeRequest)
+        }
+
+        // Chat has no device tool. A request that needs the phone is a capability gap, so it is
+        // handed to Agent mode before a model call instead of becoming a promise in prose.
+        if (!mentionFocus.active && ChatDeviceIntent.needsDevice(userRequest)) {
+            if (OmniMode.permitted(OmniMode.AGENT)) {
+                return Result(
+                    ChatDeviceIntent.reason(),
+                    ExecutionModeRequest(
+                        mode = OmniMode.AGENT.name,
+                        reason = ChatDeviceIntent.reason(),
+                        originMessageId = originMessageId,
+                        sourceMode = OmniMode.CHAT.name,
+                        confidence = 0.78f,
+                        trigger = AdaptiveModeRouter.Trigger.CHAT_CAPABILITY_GAP.name
+                    )
+                )
+            }
+            // No execution mode in this build: say so instead of promising the action in prose.
+            return Result(ChatDeviceIntent.unavailable())
         }
 
         val mediaRequest = isMediaRequest(userRequest)
@@ -136,6 +212,8 @@ class ChatToolLoop(
         val history = base.messages.toMutableList()
         val seen = mutableSetOf<String>()
         val readAttempts = mutableMapOf<String, Int>()
+        /** Tools already given one fallback attempt, so a failing search cannot loop. */
+        val fallbackTried = mutableSetOf<String>()
         var stalledBatches = 0
         val answer = StringBuilder()
         var lastTruncatedChunk: String? = null
@@ -265,7 +343,33 @@ class ChatToolLoop(
                 val validationError = batchErrors[callIndex]
                 val fingerprint = fingerprint(call.name, call.arguments)
                 val readOnly = call.name !in remoteNames && ToolBatchPolicy.isReadOnly(call)
-                val rawResult = when {
+
+                /** One execution of [call]. Duplicate and preflight decisions belong to the caller. */
+                suspend fun dispatch(): ToolExecutionResult {
+                    calls++
+                    return try {
+                        withTimeoutOrNull(60_000) {
+                            if (call.name in remoteNames) {
+                                val approved = confirmConnected?.invoke("Connected service action: ${call.name}",
+                                    com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
+                                if (!approved) ToolExecutionResult("Connected action denied. Do not retry.", true)
+                                else {
+                                    val output = connected!!.executeMcpTool(call.name, call.arguments)
+                                    ToolExecutionResult(output, output.startsWith("Error", true))
+                                }
+                            } else tools!!.executeTool(call.name, call.arguments, null,
+                                ToolOrigin("chat_message", originMessageId))
+                        } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
+                            classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ToolExecutionResult(error.message ?: "Tool failed.", true,
+                            classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
+                    }
+                }
+
+                var rawResult = when {
                     validationError != null -> validationError
                     call.name !in allowed -> ToolExecutionResult(
                         "Tool unavailable in Chat. Use request_execution_mode only if execution is required.",
@@ -278,31 +382,56 @@ class ChatToolLoop(
                     else -> {
                         seen.add(fingerprint)
                         if (readOnly) readAttempts[fingerprint] = (readAttempts[fingerprint] ?: 0) + 1
-                        calls++
-                        try {
-                            withTimeoutOrNull(60_000) {
-                                if (call.name in remoteNames) {
-                                    val approved = confirmConnected?.invoke("Connected service action: ${call.name}",
-                                        com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
-                                    if (!approved) ToolExecutionResult("Connected action denied. Do not retry.", true)
-                                    else {
-                                        val output = connected!!.executeMcpTool(call.name, call.arguments)
-                                        ToolExecutionResult(output, output.startsWith("Error", true))
-                                    }
-                                } else tools!!.executeTool(call.name, call.arguments, null,
-                                    ToolOrigin("chat_message", originMessageId))
-                            } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
-                                classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            ToolExecutionResult(error.message ?: "Tool failed.", true,
-                                classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
-                        }
+                        dispatch()
                     }
                 }
 
-                val normalized = ToolExecutionSemantics.normalize(call.name, rawResult, retrySafe = readOnly)
+                var normalized = ToolExecutionSemantics.normalize(call.name, rawResult, retrySafe = readOnly)
+
+                // A temporary remote failure has not done anything, so it is retried here with
+                // backoff instead of being handed to the user as a final answer.
+                var transientAttempt = 0
+                while (normalized.isError && isTransient(normalized.classification) &&
+                    transientAttempt < TRANSIENT_RETRIES) {
+                    transientAttempt++
+                    delay(TRANSIENT_BACKOFF_MS * transientAttempt)
+                    rawResult = dispatch()
+                    normalized = ToolExecutionSemantics.normalize(call.name, rawResult, retrySafe = readOnly)
+                }
+
+                // Still failing: try the second path (a web search for a search that is down) so the
+                // request continues with real results instead of ending on one broken service.
+                if (normalized.isError && fallbackTried.add(call.name)) {
+                    val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed, remoteNames)
+                    if (plan != null) {
+                        event(AgentEvent.ToolExecution(plan.name, plan.arguments, round))
+                        calls++
+                        val fallbackRaw = try {
+                            withTimeoutOrNull(60_000) {
+                                tools!!.executeTool(plan.name, plan.arguments, null, ToolOrigin("chat_message", originMessageId))
+                            } ?: ToolExecutionResult("Fallback timed out.", true, classification = "TIMEOUT", retryable = true)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            ToolExecutionResult(error.message ?: "Fallback failed.", true,
+                                classification = "TOOL_TRANSPORT_FAILURE", retryable = true)
+                        }
+                        val fallback = ToolExecutionSemantics.normalize(plan.name, fallbackRaw, retrySafe = true)
+                        event(AgentEvent.ToolResult(plan.name, fallback.output.take(12_000), fallback.isError, round))
+                        if (!fallback.isError) {
+                            normalized = fallback.copy(
+                                output = "Result from ${plan.name}, used because ${call.name} failed:\n" + fallback.output
+                            )
+                        }
+                    }
+                }
+                if (normalized.isError) {
+                    lastToolFailure = ToolFailureNotice.sentence(
+                        toolName = call.name,
+                        classification = normalized.classification,
+                        detail = failureDetail(normalized.output)
+                    )
+                }
                 val modelSafe = normalized.copy(
                     output = SensitiveObservationRedactor.redact(normalized.output)
                 )
@@ -310,12 +439,16 @@ class ChatToolLoop(
                     hadToolError = true
                     // Only actual read failures can reopen the exact fingerprint; successful
                     // reads and all mutation attempts remain protected against duplicate dispatch.
-                    if (validationError == null && readOnly && readAttempts[fingerprint] == 1 &&
-                        modelSafe.classification != "DUPLICATE_CALL_BLOCKED" && call.name in allowed &&
+                    // A transient failure proves nothing ran, so the same call may be repeated even
+                    // when the tool is a connected service rather than a local read.
+                    if (validationError == null && call.name in allowed &&
+                        modelSafe.classification != "DUPLICATE_CALL_BLOCKED" &&
+                        ((readOnly && readAttempts[fingerprint] == 1) || isTransient(modelSafe.classification)) &&
                         (modelSafe.retryable || modelSafe.classification in setOf("TOOL_TRANSPORT_FAILURE", "TIMEOUT", "NETWORK_ERROR"))) {
                         seen.remove(fingerprint)
                     }
                 } else madeProgress = true
+                evidence += modelSafe.output.take(12_000)
                 val output = modelSafe.output.take(12_000)
                 event(AgentEvent.ToolResult(call.name, output, modelSafe.isError, round))
                 results += ToolCallResult(

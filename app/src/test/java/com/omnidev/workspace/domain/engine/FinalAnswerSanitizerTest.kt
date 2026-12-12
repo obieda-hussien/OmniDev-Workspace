@@ -48,4 +48,19 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.trimEnd().endsWith("```"))
         assertTrue(clean.contains("\n\n```kotlin"))
     }
+
+    @Test fun `a code answer keeps its own braces`() {
+        val answer = "Here is the shape:\n\n```kotlin\nfun main() {\n    println(1)\n}\n```\n"
+        val cleaned = FinalAnswerSanitizer.clean(answer)
+        assertTrue(cleaned.contains("fun main() {"))
+        assertTrue(cleaned.contains("\n}\n"))
+    }
+
+    @Test fun `a tool call object is removed without eating the prose around it`() {
+        val answer = "Checking that now. {\"name\": \"search\", \"arguments\": {\"query\": \"x\"}} The rest is prose."
+        val cleaned = FinalAnswerSanitizer.clean(answer)
+        assertFalse(cleaned.contains("\"arguments\""))
+        assertTrue(cleaned.contains("Checking that now."))
+        assertTrue(cleaned.contains("The rest is prose."))
+    }
 }

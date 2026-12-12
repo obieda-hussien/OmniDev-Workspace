@@ -15,6 +15,12 @@ object ToolExecutionSemantics {
     private const val ERROR_MODEL_OUTPUT_LIMIT = 6_000
     private const val TELEMETRY_PREFIX = "[omni-outcome]"
 
+    /** A temporary remote failure: the request did not take effect and may be repeated. */
+    const val TRANSIENT_CLASSIFICATION = "TOOL_TRANSIENT_FAILURE"
+
+    private val TRANSIENT_HTTP =
+        Regex("""\b(?:http|status|code|error)[^\n]{0,24}?\b(?:408|425|429|500|502|503|504)\b""")
+
     private val successfulDiagnosticClasses = setOf(
         "HEALTHY",
         "DEGRADED_BUT_USABLE",
@@ -318,6 +324,27 @@ object ToolExecutionSemantics {
 
             lower.contains("wrong_execution_domain") ->
                 Match("WRONG_EXECUTION_DOMAIN", persistent = true)
+
+            // A remote service that answers with a temporary status has not done anything yet, so
+            // the call is worth retrying. These must never be recorded as permanent failures.
+            lower.contains("bad gateway") ||
+                lower.contains("service unavailable") ||
+                lower.contains("gateway timeout") ||
+                lower.contains("internal server error") ||
+                lower.contains("too many requests") ||
+                lower.contains("rate limit") ||
+                lower.contains("temporarily unavailable") ||
+                lower.contains("try again later") ||
+                lower.contains("connection reset") ||
+                lower.contains("connection refused") ||
+                lower.contains("socket hang up") ||
+                lower.contains("unexpected end of stream") ||
+                lower.contains("network is unreachable") ||
+                TRANSIENT_HTTP.containsMatchIn(lower) ||
+                ((lower.contains("timeout") || lower.contains("timed out")) &&
+                    (lower.contains("http") || lower.contains("network") ||
+                        lower.contains("socket") || lower.contains("connect") || lower.contains("remote"))) ->
+                Match(TRANSIENT_CLASSIFICATION, retryable = true)
 
             else -> null
         }

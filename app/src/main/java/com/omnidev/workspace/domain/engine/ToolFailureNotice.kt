@@ -1,0 +1,71 @@
+package com.omnidev.workspace.domain.engine
+
+/**
+ * What the user reads when a tool failed and no prose was produced.
+ *
+ * A failed tool is reported as a plain sentence about what failed and what can be done next. The
+ * tool's own output, its arguments and any JSON envelope stay out of the chat: they are diagnostics,
+ * not an answer.
+ */
+object ToolFailureNotice {
+
+    private val TRANSIENT = setOf(
+        "TOOL_TRANSIENT_FAILURE",
+        "TOOL_TRANSPORT_FAILURE",
+        "NETWORK_ERROR",
+        "TIMEOUT",
+        "SHIZUKU_CONNECTION_TIMEOUT",
+        "TERMUX_RESULT_TIMEOUT",
+    )
+
+    /** Actions that a tool id glues to an app name, as in `searchyoutube`. */
+    private val ACTIONS = setOf("search", "find", "lookup", "get", "fetch", "open", "play", "watch", "list", "read")
+
+    private val APPS = listOf(
+        "youtube", "google", "instagram", "whatsapp", "telegram", "tiktok", "twitter", "facebook",
+        "spotify", "gmail", "maps", "drive", "browser",
+    )
+
+    /** A short, human name for a tool id like `socialmediavideo.searchyoutube`. */
+    fun subject(toolName: String): String {
+        val raw = toolName.substringAfterLast('.').substringAfterLast(':').ifBlank { toolName }
+        val spaced = raw
+            .replace('_', ' ')
+            .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+            .trim()
+        val lower = spaced.lowercase()
+        // `searchyoutube` reads as two words only when the prefix is a known action.
+        APPS.forEach { app ->
+            if (lower.endsWith(app)) {
+                val head = spaced.dropLast(app.length)
+                if (head.lowercase() in ACTIONS) return "$head $app"
+            }
+        }
+        return spaced.ifBlank { "the tool" }
+    }
+
+    /**
+     * @param toolName the tool that failed, in its provider form.
+     * @param classification the semantic class recorded for the failure, when there is one.
+     * @param detail a short human detail (an HTTP status, a reason), never a raw payload.
+     */
+    fun sentence(toolName: String, classification: String?, detail: String? = null): String {
+        val subject = subject(toolName)
+        val note = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        return if (classification != null && classification.uppercase() in TRANSIENT) {
+            buildString {
+                append("I couldn't reach $subject")
+                if (note != null) append(" ($note)") else append(" (the service kept returning a temporary error)")
+                append(" after retrying. Nothing was opened or changed. ")
+                append("Try again in a moment, or tell me to search the web instead.")
+            }
+        } else {
+            buildString {
+                append("I couldn't finish that: $subject failed")
+                if (note != null) append(" ($note)") else append(" and returned an error")
+                append(". Nothing was opened or changed. ")
+                append("Tell me how you'd like to continue, or I can try a different way.")
+            }
+        }
+    }
+}
