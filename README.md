@@ -1,15 +1,21 @@
 # OmniDev Workspace
 
-### An Android AI workspace for conversation, tool execution, local knowledge and connected apps
+**An Android workspace for chat, coding, device tasks and connected apps**
 
 [![Android CI](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/android-ci.yml)
 [![Public repository security gate](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/security-gate.yml/badge.svg?branch=main)](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/security-gate.yml)
 
-**OmniDev Workspace brings a configurable AI assistant, an agent runtime and a developer workspace onto an Android device.** It combines ordinary conversation, tool-assisted tasks, coordinated agent teams, source-backed conversation recall, local code retrieval, reusable learned tasks, profile reference photos, a locally learning virtual companion, on-screen assistance and integrations with the Omni ecosystem.
+OmniDev Workspace lets you ask questions, inspect a project and run approved tasks from an Android phone. Choose **Chat** for a conversation, **Agent** for work that needs tools, or **Team** for independent investigations. Start with a read-only task and inspect its evidence in the Agent Console.
 
-Choose your providers and models, choose the task scope, and decide which tools and device capabilities are available. The application can answer a question, inspect a local project, carry out a supported action, coordinate independent investigations, or replay an approved local routine without calling a language model.
+| I want to… | Start here |
+|---|---|
+| Try Omni on a phone | [Choose an edition](#editions-and-capability-policy) · [Set up a provider](#quick-start) |
+| Work on a codebase | [Select a project](#repository-context-and-developer-tools) · [Connect GitHub](#local-git-and-github-access) |
+| Keep work local | [Local inference](#local-inference) · [Voice](#hi-omni-and-local-voice) · [Data boundaries](#data-privacy-and-trust-boundaries) |
+| Connect a service | [Google and browser access](#accounts-browser-and-omnivault) · [Messaging](#messaging-and-service-integrations) · [Autopilot](#autopilot-and-background-work) |
+| Develop or evaluate a build | [Build](#build-from-source) · [Tests](#testing-and-validation) · [Experimental routing](#experimental-intent-routing) |
 
-The repository contains the Android application, native inference integration, JVM and Android tests, build automation, a companion WhatsApp bridge and technical documentation. It is under active development. Source availability, a declared capability and a successful unit test each describe a different thing; actual operation depends on the installed edition, Android version, granted access, connected services and model account.
+**Android 7.0+ (API 24)** · **5 editions** · **165 declared tool names** · **7 bundled skills**. Available tools depend on the edition, chat settings, linked services and permissions. A remote provider can receive the context included in a request.
 
 **Developer and maintainer:** [Abdelrahman Hussein / Obieda](https://github.com/obieda-hussien). Original authors of dependencies, connected applications and inherited components retain their credits and rights. See [Attribution](ATTRIBUTION.md), [Third-party notices](THIRD_PARTY_NOTICES.md) and [Licensing status](LICENSE.md).
 
@@ -17,191 +23,17 @@ The repository contains the Android application, native inference integration, J
 
 **Start here:** [Quick start](#quick-start) · [Choose an edition](#editions-and-capability-policy) · [Build from source](#build-from-source) · [Documentation map](#documentation-map) · [Authorized development](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [Report a vulnerability](SECURITY.md)
 
-> Product documentation refreshed **14 November 2026**, against inspected baseline main [`d08e99e9`](https://github.com/obieda-hussien/OmniDev-Workspace/commit/d08e99e92491c94757299fdf56f7815ae41fe34b) and the chat-history metadata changes in this revision. Historical repository statistics below remain explicitly dated snapshots. Current source and completed CI results take precedence over older planning documents. OmniDev Workspace is **proprietary**, with publicly visible source and controlled development. Rights in original project material are reserved; see [LICENSE.md](LICENSE.md) before any reuse or distribution.
+> Source review, 12 December 2026 · [main at 763d2cdd](https://github.com/obieda-hussien/OmniDev-Workspace/commit/763d2cdde7e81bea597fc614b0c19b63a5bbe8ce). This guide describes the checked-in implementation. Device behavior also depends on the installed build, signer, Android version and account. [Licensing terms](LICENSE.md) reserve the original project rights. Public source visibility does not grant redistribution rights.
 
 ## Contents
 
-- [Chat titles, topics and source filters](#chat-titles-topics-and-source-filters)
-- [Current runtime milestones](#current-runtime-milestones)
-- [Product support knowledge and future training](#product-support-knowledge-and-future-training)
-- [Repository size and source statistics](#repository-size-and-source-statistics)
-- [Recent maintenance](#recent-maintenance)
-- [What OmniDev Workspace does](#what-omnidev-workspace-does)
-- [Quick start](#quick-start)
-- [Editions and capability policy](#editions-and-capability-policy)
-- [Conversation and execution modes](#conversation-and-execution-modes)
-- [Model providers and configuration](#model-providers-and-configuration)
-- [Conversation experience](#conversation-experience)
-- [Tool and skill mentions](#tool-and-skill-mentions)
-- [Profile and reference photos](#profile-and-reference-photos)
-- [Virtual companion](#virtual-companion)
-- [Live agent follow-ups](#live-agent-follow-ups)
-- [Images, video, music and attachments](#images-video-music-and-attachments)
-- [On-screen assistant](#on-screen-assistant)
-- [Hi Omni and local voice](#hi-omni-and-local-voice)
-- [Device access and lock-screen behavior](#device-access-and-lock-screen-behavior)
-- [Learned tasks and reusable skills](#learned-tasks-and-reusable-skills)
-- [Architecture and request lifecycle](#architecture-and-request-lifecycle)
-- [Tool discovery and execution contracts](#tool-discovery-and-execution-contracts)
-- [Team planning and concurrency](#team-planning-and-concurrency)
-- [Repository context and developer tools](#repository-context-and-developer-tools)
-- [Local Git and GitHub access](#local-git-and-github-access)
-- [Memory, history and local learning](#memory-history-and-local-learning)
-- [OmniLink and connected applications](#omnilink-and-connected-applications)
-- [MCP and external tools](#mcp-and-external-tools)
-- [Messaging and service integrations](#messaging-and-service-integrations)
-- [Android tools and scheduling](#android-tools-and-scheduling)
-- [Data, privacy and trust boundaries](#data-privacy-and-trust-boundaries)
-- [Interface motion and device performance](#interface-motion-and-device-performance)
-- [Build from source](#build-from-source)
-- [Testing and validation](#testing-and-validation)
-- [CI, artifacts and signing](#ci-artifacts-and-signing)
-- [Troubleshooting](#troubleshooting)
-- [Project layout and source navigation](#project-layout-and-source-navigation)
-- [Documentation map](#documentation-map)
-- [Current limits and development directions](#current-limits-and-development-directions)
-- [Contributing, support and repository maintenance](#contributing-support-and-repository-maintenance)
-- [Ownership, licensing and acknowledgments](#ownership-licensing-and-acknowledgments)
-
-## Bundled Auto decision models
-
-Auto routes explicit inspections locally using the bundled domain and refusal models plus a 317-coefficient topic classifier and a 376-coefficient contrast head (7,868 learned parameters in total). The topic classifier reads up to 32,768 UTF-16 units per message. For longer inputs it checks the full topic vector and runs the existing short decision heads over whole-word windows. A short follow-up such as “check it” can use the immediately preceding user turn in the same chat. An explicit reply to a different turn disables that inference. The execution pipeline receives the original request and its existing conversation history; tool authorization and Team selection keep their existing checks.
-
-The trainer is `scripts/train_context_inspection.py` (Python, NumPy and scikit-learn). Run `bash scripts/evaluate_context_inspection.sh` to replay the exported Java models. On the 20 previously observed inspection examples, accepted in-scope requests rose from 0/10 to 8/10 with 0/10 out-of-scope accepts. On 12 separate authored probes, the combined heads accepted 5/6 inspections and 1/6 unrelated requests. These small probes measure routing proposals, not completed tool actions.
-
-Train the title and contrast heads with `python3 scripts/train_opening_models.py`. Run `bash scripts/evaluate_opening_titles.sh` and `bash scripts/evaluate_context_inspection.sh` from the repository root to exercise the deployed Java decision paths.
-
-## Chat titles, topics and source filters
-
-New in-app conversations start with a short extractive title. A fitted local classifier (5,368 coefficients) can refine an underspecified first request using its first finalized reply in Chat, Agent or Team. It reads up to 24,000 UTF-16 units of the opening reply and supports ten localized title topics, including Room migrations, Compose state, APK signing, Android battery drain and Wi-Fi connections. An explicit conclusion or diagnosis in the reply takes priority over examples earlier in the reply. It keeps the extractive title for other topics and uncertain predictions. Only newly marked completed replies participate. A separate local topic classifier weighs up to twelve user messages (first three and latest nine, 3,072 UTF-16 units each) and gives recent evidence more weight. Uncertain classifications fall back to the word-based rules. Service tags still use user inputs and verified conversation origin. No user conversations are collected for training. Greetings can keep a generic title until a substantive request arrives. Common token assignments, bearer values, URLs and contact identifiers are removed from automatic titles; this is not a universal secret detector.
-
-Open **conversation history → Topics** to filter Development, Device, Research, Omni help, Messaging, Connected apps, Writing, Personal, General or Uncategorized. Use **Apps mentioned** for WhatsApp, Telegram, Discord, GitHub, Slack, Gmail, Notion, MCP, OmniLink, AndroidIDE and connected-app tags. Search matches saved titles, topics, source labels and mentioned-app aliases, including Arabic normalization.
-
-**Sources** remains an independent filter for the stored entry channel: App, Telegram, Discord, WhatsApp bridge or Connected apps. A conversation about WhatsApp inside App remains App-originated. A label never enables a service, grants a permission or authorizes external sending. Source, topic, mentioned-app and search filters can be combined.
-
-A conversation row's **Category** action sets a persistent manual label or returns to Automatic. **Rename** protects the chosen title from automatic updates. Existing/provided and external contact titles are retained; **Use local suggested title** lets the user explicitly adopt a generated suggestion. Opening history backfills older labels in cancellable batches of 20 sessions, using at most twelve bounded USER inputs per session. Assistant/tool output does not categorize chats. Deletion cascades to the derived metadata, while existing transcripts, pins, source identity and agent evidence remain intact.
-
-Room version 21 adds one `chat_history_metadata` table without replacing session/message rows. Label generation, manual overrides and status-title updates use short local transactions; no provider or tool runs in those transactions. Editing a user message invalidates its labels, and interrupted updates can be reconstructed from saved user rows. Heavier future learned inference must run outside transactions with revision checks. See [implementation and validation](docs/CHAT_HISTORY_METADATA.md).
-
-## Current runtime milestones
-
-| Phase | Source state | User-facing boundary |
-|---|---|---|
-| P0 — Finish protocol | Implemented | Model prose or generic tool success does not prove completion |
-| P1 — Persistent task state | Implemented | Objectives, plans, invocations and evidence are durably attributed |
-| P2 — Task continuation | Implemented | Unknown side effects block blind retry and require exact reconciliation |
-| P3 — Structured planning | Implemented | Verified completed dependencies unlock later steps |
-| P4 — Smart tool surface | Implemented | Bounded permitted schemas; retrieval is separate from authorization |
-| P5 — Team completion | Implemented | Attempt-owned worker receipts and verified dependencies remain authoritative |
-| P6 — Durable teams | Implemented | Persisted coordinator/worker state, user-directed recovery and ownership checks |
-| P7 — Tool correction | Deterministic advisory components implemented | Suggestions do not silently rewrite or execute ambiguous proposals |
-| P8 — Broader autonomous verification | Further roadmap | Existing finish gates remain in force; do not claim universal postcondition verification |
-| P9 — Neural specialists | Experimental checkpoints and evaluation | Failed retention gates stay recorded; weights are not enabled in the normal APK |
-| P10 — Desktop bridge | Roadmap | No mandatory desktop/cloud backend or unrestricted remote execution |
-
-Read [persistent tasks](docs/PERSISTENT_TASK_STATE.md), [recovery](docs/AGENT_EXECUTION_RECOVERY.md), [structured planning](docs/STRUCTURED_PLANNING.md), [smart tool surface](docs/SMART_TOOL_SURFACE.md), [team completion](docs/TEAM_COMPLETION_PROTOCOL.md) and [durable teams](docs/DURABLE_TEAM_RUNTIME.md). Ordinary chat remains separate from persistent Agent/Team tasks. Supported flavor policies, provider abstraction, Android permissions and user approvals still apply.
-
-## Product support knowledge and future training
-
-The [v15 quantity evidence check](docs/QUANTITY_EVIDENCE.md) verifies the requested unit and scope for two documented values. On 36 targeted authored questions it preserved seven correct acceptances and prevented four wrong ones. Two mixed-language scope mismatches passed the check in isolation.
-
-The [v14 lexical follow-up](docs/PAIRED_RESCUE.md#lexical-filtering-follow-up-v14) fits two filters on 450 matched examples across 19 topics. Both filters produce the same result on 36 new questions and still confuse a character limit with a message count.
-
-The [v13 topic-held-out experiment](docs/PAIRED_RESCUE.md) fits two small selectors on paired English, Egyptian Arabic and code-switched examples. The selected arm gains no answers on six held-out topics. An 18-fold retrospective audit recovers six correct answers and adds four errors.
-
-The [v12 refusal recovery experiment](docs/REFUSAL_RESCUE.md) compares retrieval-only, pair-score and six-coefficient learned acceptance on first-stage refusals. The selected rule adds 80 correct and 15 wrong historical answers, and one correct answer on 36 reserved authored questions. Automatic rescue remains experimental.
-
-The [v11 topic reranking experiment](neural-core/fixtures/topic-rerank-v11/protocol.md) tested 20 score mixtures against the frozen v10 checkpoint. Among 507 training queries, every accepted error concerned an unsupported question, so switching references could repair zero training errors. Development selected the original order. On 48 reserved authored questions, v10 answered 6 of 24 supported questions correctly and refused all 24 unsupported questions. Of the 18 supported refusals, 14 already had the right reference in first place. All 18 refusals occurred before the v10 answerability head was called. No new runtime head ships. [Reproducible results](neural-core/checkpoints/topic-rerank-v11/report.json).
-
-The [v10 balanced contrastive experiment](docs/CONTRASTIVE_SUPPORT.md) compares eight linear/nonlinear and BCE/pairwise fits. DEV selects an 8,209-parameter tanh head: on the same 96 new authored query/reference pairs it scores **84/96**, versus 49/96 for v9's selected weighted head and 82/96 for its unit-weight comparison. Final accepted-answer counts stay **30 correct/6 wrong** for both v9 and v10 on those questions; classification gains are not pipeline gains. All correct acceptances are preserved on observed 1,872 queries, all matched arms and failures are exported, and production remains disabled.
-
-
-The [v9 recall-aware experiment](docs/RECALL_AWARE_SUPPORT.md) runs eight positive-weighted fits and a broader783-row fitting/development/calibration guard. On observed1,782 queries it retains all841 correct acceptances and reduces wrong25→24; on90 newly reserved authored queries it retains29 correct and reduces wrong6→5. These are small targeted gains. The selected weighted head worsens balanced explicit-reference classification50/90 versus72/90 for the unit-weight arm. All arms, controls and remaining errors are retained; the guard is not an unbiased risk bound and no experimental model is enabled by this result.
-
-
-The [v8 paired answerability experiment](docs/ANSWERABILITY_SUPPORT.md) adds a 1,025-parameter lexical veto after the tiny support proposer. Eight matched fits improve explicit-reference classification on 72 authored pairs from 49 to 62 correct, while the initial decision policy makes no pipeline change. A separately reserved fixed-head calibration reduces old accepted errors from 12 to 7 but loses 48 correct acceptances, so it fails preservation and remains disabled. Both outcomes, the 48-question follow-up, compiled checkpoints and source/default parity are preserved for reproducible evaluation; the frozen production default is unchanged.
-
-
-The [bilingual product FAQ](docs/OMNI_PRODUCT_KNOWLEDGE.md) explains activation prerequisites, mode selection, edition limits, providers, GitHub access, messaging bridges, connected apps, MCP, recovery and troubleshooting. It distinguishes implemented, experimental and planned features. A larger assistant should identify the installed edition/revision, actual permissions and redacted error before recommending a documented setting or diagnostic; documentation is not proof that a particular action succeeded.
-
-A reproducible [documentation-only support corpus](knowledge/omni-product.jsonl) is prepared for **future** retrieval/training. `scripts/build_product_knowledge.py` accepts only the reviewed FAQ allowlist, groups Arabic/English translations, records document hashes and rejects code fences. It does not read project `.kt`/`.java` sources, private conversations, databases, credentials or logs. No training or model activation is performed by exporting this file. Future evaluation must keep translations grouped and preserve permission/edition boundaries.
-
-```sh
-python3 scripts/build_product_knowledge.py
-python3 scripts/build_product_knowledge.py --verify
-```
-
-The experimental [product support reranker](docs/PRODUCT_SUPPORT_TRAINING.md) now includes four actual offline fits on the documentation corpus and authored multilingual questions. Its selected 113-parameter head ranks existing FAQ quotes for possible larger-model context. Raw first-result/rejection regressions are recorded; a baseline-veto wrapper improves precision at low coverage on already observed probes. It is **not enabled in the normal APK**, does not generate answers or chat titles, and is not production eligible. Exporting the FAQ itself still performs no training.
-
-The follow-up [pairwise support experiment](docs/PAIRWISE_SUPPORT_TRAINING.md) trains a 13-parameter candidate with query-balanced ranking/relevance losses. On 117 new authored wordings it improves accepted-correct retrieval over the earlier raw head while retaining lexical-top1 and mixed-language limitations. Candidate guard errors still exceed the frozen guard, so the default remains the previous guarded behavior. New API 30 test fixtures verify both checkpoints and exact source quotations; readiness and physical-device checks remain separate.
-
-## Launcher discovery and Home control
-
-The [bilingual field-fusion experiment](docs/HYBRID_SUPPORT_RETRIEVAL.md) compares RRF and fixed controls with four trained convex fusion heads. On 108 newly authored single/compound probes, complete primary-requirement coverage within three results rises from 48/72 to 55/72; Arabic top-1 rises from 11/24 to 14/24. Overall top-1 still trails lexical retrieval (52/72 vs 55/72), English regresses and selective coverage stays low. Its eight fitted coefficients plus fixed zero bias occupy 36 raw FP32 bytes; this excludes the indexes, documents and runtime. It stays explicit experimental retrieval, preserves original quotations and retains the old default. No phone performance or production readiness is claimed.
-
-The [expanded support-data experiment](docs/EXPANDED_SUPPORT_DATA.md) adds 642 explicitly authored multilingual scenario questions and grows the training input from 114 to 411 queries. A matched old-only comparison keeps the representation and DEV/CAL data fixed. More data alone did not beat it: on 147 new probes, expanded top-1 is 103/123 supported versus 105/123 for matched old-only and 103/123 for frozen v3. Two incorrect selective acceptances remain, so no production/default switch is made. The source-bound dataset, eight actual fits and all failed gates are retained for reproducibility.
-
-The [TRAIN-query memory experiment](docs/QUERY_MEMORY_SUPPORT.md) changes the lexical representation rather than increasing model size: a bounded index of 351 supported training questions adds word/bigram and character3/4 similarities while returning only original FAQ references. Whole training scenario groups and translations are excluded from exemplar matching during fitting. On 138 newly authored probes, first-topic accuracy is 91/105 supported versus frozen v4's 78/105, and all-primary@3 is 97/105 versus90/105. Selective coverage remains26/105, with zero observed fresh errors but four errors on older combined probes. A uniform control wins over four fitted heads; no learned-head gain or production readiness is claimed. The frozen default and normal APK stay unchanged.
-
-The compact v5 runtime preserves raw numerical outputs across1,239 queries and70,844 rows, including TRAIN-group exclusion. An optional host instrumentation audit measures the reachable query indexes and exemplar metadata at2,960,080 bytes before and1,831,544 after (38.1% smaller), excluding the base retriever, documents and application. Primitive postings share coverage lookups; initialization discards exemplar objects after fingerprinting. Host measurements and reproduction are recorded in the experiment guide; they are not physical-phone RAM, battery or latency results.
-
-The [v6 correctness-selector experiment](docs/SUPPORT_RELIABILITY.md) fits8 linear/tanh candidates on group-excluded TRAIN retrieval and separately calibrates confidence and acceptance. The selected113-parameter head preserves original references and rankings, with1,368 compiled probes and exact retained-default checks. On129 newly reserved authored questions, useful acceptance remains32 correct/zero wrong, unchanged from v5; observed regressions add errors when acceptance expands. A veto removes two old errors but loses two correct acceptances. These failed promotion gates are retained; neither this selector nor its veto is activated in the normal APK.
-
-The [v7 tolerant-token experiment](docs/SUBWORD_SUPPORT.md) adds TRAIN-only gram/Dice coverage and compares16 clean/typo-view fits. On120 targeted authored robustness questions, the DEV-selected113-parameter head increases accepted-correct references24→42, including Arabic4→10, with zero observed stress errors; ranking stays frozen. The augmented arm is reported separately and is not chosen using test scores. Old regression errors increase, so production eligibility remains false. Compiled source/default checks cover1,488 queries and both matched training arms; the normal APK retains its prior behavior.
-
-The companion Launcher integration now supports scoped capability discovery, catalog/version diagnostics,
-Home layout snapshots, existing-app icon moves, grid migration and drawer rule folders. Install the
-matching Launcher PR #16 and Workspace PR #194 builds with the same signing certificate and enable
-local launcher-control consent. Follow discovery pagination; use `dry_run=true` before an approved
-mutation. [Contracts and troubleshooting](docs/LAUNCHER_EXPERIENCES.md).
-
-## Repository size and source statistics
-
-This reproducible snapshot counts committed content at [`928b7ed2`](https://github.com/obieda-hussien/OmniDev-Workspace/commit/928b7ed285cf91036787ab5f94eda663681fb1bf) on **17 October 2026**, including runtime capability recovery, Launcher execution/handoff repairs and the previous accessibility ANR fixes. This subsequent documentation/counter update is excluded from that fixed snapshot. The counter includes AIDL and flavor-specific test roots (`testAdvanced`, `testAgent`, `testTeam`).
-
-| Metric | Count |
-| --- | ---: |
-| Tracked files | 902 |
-| UTF-8 text files | 890 |
-| Physical text lines | 137,266 |
-| Nonblank text lines | 123,701 |
-| Source/script files, including AIDL | 755 |
-| Source/script physical lines | 127,769 |
-| App Kotlin files, including tests | 707 |
-| App Kotlin physical lines, including tests | 123,352 |
-| Test source files, including flavor-specific roots | 177 |
-| Test source physical lines | 14,075 |
-| Tracked blob bytes | 7,238,770 |
-
-Physical lines include comments and blank lines; nonblank lines still include comments. These counts are not comment-free SLOC, a code-quality score or a device performance measurement. Source/script counts exclude XML/resources, data and documentation. Test totals overlap source totals. Untracked/generated files, downloaded models, caches and submodule contents are excluded; tracked binary assets count as files/bytes only.
-
-See the [full format breakdown and counting method](docs/REPOSITORY_STATS.md). To measure any committed revision without counting local caches:
-
-```sh
-python3 scripts/repository_stats.py --ref HEAD --format markdown
-```
-
-The historical catalog snapshot counted **152 unique local tool definitions**, or **150 names after excluding two hidden legacy aliases**, and **7 bundled agent skills**. Counts cover all registered optional providers and God Mode definitions; actual session visibility depends on edition and capability settings. Connected MCP tools and runtime discovery/mode helpers are additional. See the [complete catalog and reproducible count](docs/TOOL_AND_SKILL_CATALOG.md).
-
-For repository access, installed integrations, Actions controls and public-source limitations, see [Repository security](docs/REPOSITORY_SECURITY.md).
-
-## Recent maintenance
-
-This section combines the current runtime milestones above with explicitly documented earlier maintenance. Historical measurements are not new device benchmarks.
-
-| Area | Current implementation | Details |
-|---|---|---|
-| Local history metadata | Persistent topics, multi-service tags, protected chosen names and lazy local backfill | [History metadata](docs/CHAT_HISTORY_METADATA.md) |
-| Durable Agent/Team recovery | P0–P6 finish/persistence/recovery contracts remain authoritative | [Durable teams](docs/DURABLE_TEAM_RUNTIME.md) |
-| Product-support corpus | Bilingual, status-labelled documentation export; no source code or private chats | [Product knowledge](docs/OMNI_PRODUCT_KNOWLEDGE.md) |
-| Runtime backend recovery | Per-run capability circuits stop repeated unavailable Android/Termux routes; an honest final limitation report replaces backend retry checkpoints while independent tools remain usable | [Runtime recovery contract](docs/TOOL_EXECUTION_CONTRACT.md#runtime-backend-recovery) |
-| Accessibility ANR repair | One background observer, one pending refresh, a 500 ms interval after each scan, and one iterative pass bounded to 256 nodes, 255 child requests, 48 levels and 120 ms before starting further requests | [Regression scope and device checks](docs/accessibility-anr-regression.md) |
-| Snapshot and teaching lifecycle | Window transitions invalidate pending observations even inside the same package; teaching uses a bounded session-tagged queue and releases copied events/nodes | [PR #192](https://github.com/obieda-hussien/OmniDev-Workspace/pull/192) |
-| Continuous Chat | No app-imposed Chat token/tool-call/round ceiling; provider truncation continues in the same response and long-history compaction runs off Main | [Runtime stability](docs/RUNTIME_STABILITY.md#long-chat-turns) |
-| Lite isolation and OEM integration | Lite excludes Agent/Team, Accessibility, JGit, Shizuku transports and Linked Accounts; OEM actions use a separate provisioned service and AIDL contract | [Runtime and permissions](docs/RUNTIME_STABILITY.md), [OEM integration](oem/README.md) |
-| Dependency baseline | Core KTX stays at 1.17.0; compatible AndroidX/Compose updates, resolved dependency security floors and build/runtime inventories are enforced in CI | [Version catalog](gradle/libs.versions.toml), [security verifier](scripts/verify_dependency_security.py) |
-
-The accessibility repair addresses the reported `onAccessibilityEvent -> getChild` main-thread wait. A Binder call already in flight can outlast the scan budget, but stays on the observer thread. Added regression tests are distinct from a successful CI run or a sustained Infinix X689 device test; no measured device-wide speedup is claimed.
+- **Getting started** · [Features](#what-omnidev-workspace-does) · [Quick start](#quick-start) · [Editions](#editions-and-capability-policy) · [Modes](#conversation-and-execution-modes) · [Providers](#model-providers-and-configuration)
+- **Daily use** · [Conversations](#conversation-experience) · [History](#chat-titles-topics-and-source-filters) · [Tools and skills](#tool-and-skill-mentions) · [Profile](#profile-and-reference-photos) · [Companion](#virtual-companion) · [Follow-ups](#live-agent-follow-ups) · [Media](#images-video-music-and-attachments)
+- **On the phone** · [Assistant](#on-screen-assistant) · [Voice](#hi-omni-and-local-voice) · [Device access](#device-access-and-lock-screen-behavior) · [Learned tasks](#learned-tasks-and-reusable-skills) · [Scheduling](#android-tools-and-scheduling) · [Performance](#interface-motion-and-device-performance)
+- **Execution** · [Architecture](#architecture-and-request-lifecycle) · [Tool contracts](#tool-discovery-and-execution-contracts) · [Teams](#team-planning-and-concurrency) · [Repository context](#repository-context-and-developer-tools) · [Git](#local-git-and-github-access) · [Memory](#memory-history-and-local-learning)
+- **Connections** · [OmniLink](#omnilink-and-connected-applications) · [Launcher](#launcher-discovery-and-home-control) · [MCP](#mcp-and-external-tools) · [Accounts and vault](#accounts-browser-and-omnivault) · [Messaging](#messaging-and-service-integrations) · [Autopilot](#autopilot-and-background-work) · [Privacy](#data-privacy-and-trust-boundaries)
+- **Engineering** · [Milestones](#current-runtime-milestones) · [Bundled models](#bundled-auto-decision-models) · [Research](#product-support-knowledge-and-future-training) · [Statistics](#repository-size-and-source-statistics) · [Maintenance](#recent-maintenance) · [Build](#build-from-source) · [Validation](#testing-and-validation) · [CI](#ci-artifacts-and-signing)
+- **Reference** · [Troubleshooting](#troubleshooting) · [Source map](#project-layout-and-source-navigation) · [Documentation](#documentation-map) · [Limits](#current-limits-and-development-directions) · [Contributing](#contributing-support-and-repository-maintenance) · [License](#ownership-licensing-and-acknowledgments)
 
 ## What OmniDev Workspace does
 
@@ -224,6 +56,8 @@ OmniDev is organized around a shared conversation and execution environment. The
 | Virtual companion | Little Omni motion, expressions, local neural learning and persistent habits | Enable the companion in Settings; no remote model or extra overlay permission |
 | Capability mentions | Search tools/installed skills from `@` in the editor and prioritize them for the current turn | Enabled capabilities and installed skills; existing authorization still applies |
 | App interoperability | OmniLink capability discovery, receiver-enforced trust and bounded context exchange | Compatible apps, verified identity and the required local consent |
+| Accounts and vault | Google service grants, browser sign-in and local secure records | Supported build, matching OAuth identity and required authentication |
+| Background events | Notification rules, scheduled checks and public channel watches | Owner-approved scope, required access and Android scheduling |
 | External tools | MCP clients and configured service integrations | A reachable server/account and applicable tool permissions |
 | Device operations | Supported Accessibility, intents, notifications, terminal and privileged backends | Edition eligibility plus actual Android/backend authorization |
 
@@ -290,7 +124,7 @@ The exact wording of navigation labels may evolve. The linked feature guides exp
 
 ## Editions and capability policy
 
-The Gradle project contains three modules: `:app` (the five `tier` product flavors), `:oem-system-contract` (the AIDL library), and `:oem-system` (the separate ROM-provisioned service application). Shared packages under `core/`, `domain/`, `data/` and `ui/` are application architecture layers, not separate Gradle modules.
+[Gradle settings](settings.gradle.kts) include five modules by default. The five editions are product flavors within `:app`. The other modules are the JVM experiment `:neural-core`, the notification test app `:whatsapp-stand-in`, the AIDL library `:oem-system-contract` and the separate broker `:oem-system`. The optional `:neural-android` test APK requires `-PincludeNeuralAndroidTests=true`.
 
 | Flavor | Display name | Application ID | Intended use |
 |---|---|---|---|
@@ -317,7 +151,7 @@ This table reflects `app/build.gradle.kts` and the `TierPolicy` contract. A **Ye
 | Device-admin wipe flag | No | No | Yes | No | Yes |
 | Local llama.cpp inference | Yes | No | Yes | Yes | Yes |
 | System-integration flag | No | No | No | Yes | Yes |
-| Automatic application confirmation | No | No | No | No | Yes |
+| Automatic application confirmation by default | No | No | No | No | No |
 | Continuous local wake/enrollment | Yes | Yes | Yes | Yes | Yes |
 | Configured native ABI set | arm64 | arm64 | arm64 + x86_64 | arm64 + x86_64 | arm64 + x86_64 |
 
@@ -325,7 +159,7 @@ Tools are additionally filtered by `TierToolGate`, chat capability preferences, 
 
 Lite uses an explicit tool allowlist. Standard removes the Pro-only tool group. OEM excludes Shizuku-dependent operations and relies on properly provisioned system paths. Calls are checked again at dispatch; hiding a tool in the UI is not the only boundary.
 
-Admin automatic confirmation applies to the application's normal tier gates and is audited. OEM retains explicit approval gates. It does **not** automatically grant separately authenticated lock-screen scopes, another application's local consent or operating-system access. Admin's package identity also does not make an ordinary APK a platform-signed system application.
+All five Gradle flavors set `AUTO_APPROVE_CONFIRMATIONS=false`, including Admin. The system integration flag still requires a provisioned broker and matching authorization. [Scoped automatic approvals](docs/SCOPED_AUTOMATIC_APPROVALS.md) have their own review, resource and expiry checks.
 
 Shared flavor sources include `liteNorm/`, `proOem/` and `proOemAdmin/`; manifests can remove or override components for individual editions. Shizuku dependencies and implementations are restricted to Pro/Admin; JGit and the Agent pipeline are excluded from Lite. Unused CameraX, ML Kit, Retrofit and Window SDKs are removed from all flavors. CI verifies the resolved Lite runtime dependency graph, including transitive dependencies. See [runtime stability and assistant permissions](docs/RUNTIME_STABILITY.md).
 
@@ -354,9 +188,15 @@ See [Decision engine](DECISION_ENGINE.md) for feature signals, safeguards, learn
 
 ## Model providers and configuration
 
+### Automatic model selection
+
+Choose a model independently for Chat, Agent, Team coordinator or Team worker. **Auto · Free only** considers explicitly free catalog entries and eligible loaded local models. Gemini free-tier selection requires an explicit unbilled-project declaration. Unknown pricing alone is insufficient. **Free first, paid fallback** can incur charges and send context to another configured provider.
+
+The router checks role and input capabilities and excludes the legacy GitHub Models entry. It can retain a model for a conversation or worker scope. Recovery is limited after streaming starts or tool history exists. See [routing and fallback rules](docs/AUTO_MODEL_ROUTING.md).
+
 ### Text-completion paths
 
-`CompletionService` implements an Anthropic-specific message path, OpenAI-compatible completion paths, streaming handling and local execution routing. The code contains provider configurations for OpenAI, Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, Cerebras, Cohere, Together, Fireworks, Perplexity, NVIDIA, MiniMax, Vercel AI Gateway, Hugging Face, GitHub Copilot, GitHub Models, OpenRouter, ZenMux, Z.AI and a custom OpenAI-compatible endpoint, plus Local Edge.
+`CompletionService` implements an Anthropic-specific message path, OpenAI-compatible completion paths, streaming handling and local execution routing. The code contains provider configurations for OpenAI, Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, Cerebras, Cohere, Together, Fireworks, Perplexity, NVIDIA, MiniMax, Vercel AI Gateway, Hugging Face, GitHub Copilot, OpenRouter, ZenMux, Z.AI and a custom OpenAI-compatible endpoint, plus Local Edge.
 
 These are implemented adapter/configuration entries, not a promise of identical features or current account availability across every provider. Catalog IDs, account permissions, native tool support, vision support, reasoning controls and billing can differ. The selected provider's actual response and capability metadata govern a request.
 
@@ -417,6 +257,18 @@ All flavors remove application-imposed Chat token, tool-call and round ceilings.
 The chat follows the latest content while the user remains at the bottom. Dragging into history pauses automatic following; the jump-to-latest control resumes it. The composer accounts for keyboard insets, and saved console panels can be reopened with historical messages.
 
 Markdown, code rendering and reply lookup reuse work when their inputs have not changed. Streaming still changes text and therefore still requires rendering updates. Very large messages should be profiled on real devices rather than assumed to be free because caching exists.
+
+## Chat titles, topics and source filters
+
+New in-app conversations start with a short extractive title. A fitted local classifier (5,368 coefficients) can refine an underspecified first request using its first finalized reply in Chat, Agent or Team. It reads up to 24,000 UTF-16 units of the opening reply and supports ten localized title topics, including Room migrations, Compose state, APK signing, Android battery drain and Wi-Fi connections. An explicit conclusion or diagnosis in the reply takes priority over examples earlier in the reply. It keeps the extractive title for other topics and uncertain predictions. Only newly marked completed replies participate. A separate local topic classifier weighs up to twelve user messages (first three and latest nine, 3,072 UTF-16 units each) and gives recent evidence more weight. Uncertain classifications fall back to the word-based rules. Service tags still use user inputs and verified conversation origin. No user conversations are collected for training. Greetings can keep a generic title until a substantive request arrives. Common token assignments, bearer values, URLs and contact identifiers are removed from automatic titles; this is not a universal secret detector.
+
+Open **conversation history → Topics** to filter Development, Device, Research, Omni help, Messaging, Connected apps, Writing, Personal, General or Uncategorized. Use **Apps mentioned** for WhatsApp, Telegram, Discord, GitHub, Slack, Gmail, Notion, MCP, OmniLink, AndroidIDE and connected-app tags. Search matches saved titles, topics, source labels and mentioned-app aliases, including Arabic normalization.
+
+**Sources** remains an independent filter for the stored entry channel: App, Telegram, Discord, WhatsApp bridge or Connected apps. A conversation about WhatsApp inside App remains App-originated. A label never enables a service, grants a permission or authorizes external sending. Source, topic, mentioned-app and search filters can be combined.
+
+A conversation row's **Category** action sets a persistent manual label or returns to Automatic. **Rename** protects the chosen title from automatic updates. Existing/provided and external contact titles are retained; **Use local suggested title** lets the user explicitly adopt a generated suggestion. Opening history backfills older labels in cancellable batches of 20 sessions, using at most twelve bounded USER inputs per session. Assistant/tool output does not categorize chats. Deletion cascades to the derived metadata, while existing transcripts, pins, source identity and agent evidence remain intact.
+
+The migration to schema 21 added one `chat_history_metadata` table without replacing session/message rows. Label generation, manual overrides and status-title updates use short local transactions; no provider or tool runs in those transactions. Editing a user message invalidates its labels, and interrupted updates can be reconstructed from saved user rows. Heavier future learned inference must run outside transactions with revision checks. See [implementation and validation](docs/CHAT_HISTORY_METADATA.md).
 
 ## Tool and skill mentions
 
@@ -679,6 +531,8 @@ Learning compiles a reusable recipe rather than changing model weights. Old proc
 
 ### Teach, review and approve
 
+When `remember_fact` receives an agent skill, it stages a validated draft. Review the exact draft in **Settings → Agent skills** before enabling it. Chat access is a separate choice.
+
 Open **Settings → Agent Skills → Learned tasks**. Drafts can originate from completed agent activity, a live demonstration or sampled video evidence. Agent capture can be disabled. New drafts do not enable themselves; a final assistant answer is not sufficient proof that every captured step succeeded.
 
 Live teaching records semantic UI identities in the target application, with explicit notification/assistant controls to save, discard or insert a decision. Captured editable content becomes a runtime parameter. Credential, OTP and payment-like fields require user handoff rather than copying private values into a recipe.
@@ -806,6 +660,8 @@ Read [Tool execution contract](docs/TOOL_EXECUTION_CONTRACT.md) before adding a 
 
 ## Team planning and concurrency
 
+On devices with at most 4 GiB of reported RAM, Android low-RAM status or current memory pressure, Team schedules one worker at a time. You can also select **Settings → Execution Modes → One Team worker at a time**. Other devices can run up to three eligible workers per batch. [The Android 11 test plan](docs/TEAM_LOW_MEMORY_ACCEPTANCE.md) describes how to compare peak memory and elapsed time on the same phone.
+
 `SwarmOrchestrator`, `TeamExecutionPolicy` and `TeamBudgetAllocator` manage coordinated execution, supported by bounded worker context and handoff compression. A team plan carries tasks and dependencies, not an unlimited instruction to parallelize every action.
 
 Parallel-safe workers receive a runtime **read-only** call guard. A planner label alone cannot authorize a write. Tasks using connected tools whose effects are unknown serialize. A read worker's attempted mutation is blocked before dispatch.
@@ -906,7 +762,7 @@ Lessons and prior tool results can guide future execution, but their timestamps 
 
 ### Room schema
 
-`OmniDevDatabase` currently declares **version 17**. Current entities include:
+[OmniDevDatabase](app/src/main/java/com/omnidev/workspace/data/db/OmniDevDatabase.kt) declares **schema 24**. Version 21 added history metadata, 22 added model affinity, 23 added temporal validity and 24 added source provenance to knowledge snippets. Existing data needs the registered migration chain when upgrading.
 
 | Domain | Representative records |
 |---|---|
@@ -918,6 +774,9 @@ Lessons and prior tool results can guide future execution, but their timestamps 
 | Diagnostics/rollback | `BuildDiagnosticEntry`, `RollbackSnapshotEntry` |
 | Scheduling | `ScheduledTaskEntity` |
 | Connected-app memory | `SharedMemoryRecordEntity` |
+| Task execution | `AgentTaskEntity`, `TaskPlanEntity`, `TaskStepEntity`, `TaskCycleEntity`, `TaskInvocationEntity`, `TaskEventEntity` |
+| Teams and routing | `TeamRunEntity`, `AutoModelPinEntity` |
+| History metadata | `ChatHistoryMetadataEntity` |
 
 The source contains incremental Room migrations. Older documents mentioning “v7 Agent Brain” refer to a historical stage, not the current database version. Schema changes need updated migrations and upgrade verification. Learned-task files and media-job persistence have their own storage contracts; not every durable record is a Room entity.
 
@@ -960,6 +819,14 @@ Workspace's current launcher policy includes health, settings/app reads, selecte
 
 Read [OmniLink v3 integration](OMNILINK_V3_INTEGRATION.md), [Link protocol](LINK_PROTOCOL.md) and [Launcher integration](docs/LAUNCHER_INTEGRATION.md). [OmniLink v2 integration](OMNILINK_V2_INTEGRATION.md) is historical context.
 
+### Paired desktop requests
+
+The [desktop_link tool](app/src/main/java/com/omnidev/workspace/data/tools/DesktopLinkTool.kt) uses OmniLink transport v3.0.0. Check the desktop fingerprint during pairing and choose explicit capabilities. Use `status` to inspect trust and `ping` to check reachability. A `request` needs a granted capability and review of the payload. Only supported private-network destinations are eligible. Treat replies as external data. Use `remove_peer` to revoke the pairing.
+
+## Launcher discovery and Home control
+
+A compatible Launcher can expose Home layout snapshots, icon moves, grid migration and drawer folders. Check the connected peer and granted capabilities, follow discovery pagination and preview changes with `dry_run=true` before approval. Same-signer control and public search handoff have different requirements. See [Launcher experiences](docs/LAUNCHER_EXPERIENCES.md) and the [dated consumer audit](docs/OMNILINK_CONSUMER_RECONCILIATION.md).
+
 ## MCP and external tools
 
 Fresh configurations include **Context7, UsefulAI, Microsoft Learn, GitHub and local MT Manager**, each as HTTP with all tools enabled and an empty environment. Existing saved configurations remain unchanged. **Load default services** prepares an editable draft; **Save** applies it. See the [exact defaults and setup behavior](docs/MCP_DEFAULT_SERVICES.md). Discovery reuses sessions, caches successful schemas for five minutes and failures for one minute, and refreshes stale servers concurrently with a three-second per-server timeout. Cancelling discovery cancels its HTTP calls, including open response streams.
@@ -972,13 +839,35 @@ Before enabling a server, understand what data and credentials it receives and w
 
 An integration problem should be diagnosed in layers: transport reachability, authentication, catalog registration, local capability policy, preflight and backend result. A model claiming a tool exists is weaker evidence than the actual permitted catalog.
 
+## Accounts, browser and OmniVault
+
+### Google connections
+
+In advanced builds, open **Settings → Connections → Google connection setup**. Match the installed package and certificate SHA-1 to the Android OAuth registration. A different build flavor or signer can require another registration. Pasting a web client ID cannot change that pairing. See [setup and troubleshooting](docs/GOOGLE_CONNECTION_SETUP.md).
+
+| Service | Typical operation | Check before use |
+|---|---|---|
+| [Gmail](docs/GMAIL_LINKED_ACCOUNTS.md) | Search, read, reply or send | Check the linked account, recipients and operation grant |
+| [Drive](docs/GOOGLE_DRIVE_LINKED_ACCOUNTS.md) | Find files, share, rename or move to trash | Confirm the exact file and ownership. A [one-use approval](docs/SCOPED_AUTOMATIC_APPROVALS.md) is limited to an eligible file. |
+| [Docs, Sheets and Slides](docs/GOOGLE_EDITORS_LINKED_ACCOUNTS.md) | Read selected content and make supported changes | Verify the document, revision or target range |
+| [Calendar](docs/GOOGLE_CALENDAR_LINKED_ACCOUNTS.md), [Tasks](docs/GOOGLE_TASKS_LINKED_ACCOUNTS.md) and [Contacts](docs/GOOGLE_CONTACTS.md) | Work with selected personal records | Check the permitted operation and verify the resulting record |
+| [Forms](docs/GOOGLE_FORMS_DRAFTS.md), [Photos](docs/GOOGLE_PHOTOS_PICKER.md) and [YouTube](docs/YOUTUBE_PRIVATE_UPLOAD_FOUNDATION.md) | Draft, picker and transport features | Check the current UI and account grant before relying on publishing or library access |
+
+Service, account and operation permissions are separate. Turning off an Omni switch can stop local dispatch while a Google grant remains active. The [capability matrix](docs/GOOGLE_PERMISSIONS_MATRIX.md) describes a development snapshot. Verify each live service independently.
+
+### Browser and credentials
+
+Use **Secure sign-in · Passkey / 2FA** in Browser Viewer for a user-operated browser session. The browser receives a validated HTTPS origin. A successful external login does not transfer cookies into the embedded WebView. Private sign-in needs a provider with ephemeral tab support. [Sign-in guide and device checklist](docs/browser-secure-sign-in.md).
+
+[OmniVault](app/src/main/java/com/omnidev/workspace/data/vault/OmniVault.kt) stores encrypted records in app-private no-backup storage. Agent-visible references identify records. Financial access has a separate Android authentication flow. The [current data model](app/src/main/java/com/omnidev/workspace/data/vault/FinanceVaultRecord.kt) includes bank, card, address and custom entries. Optional card details can include the full number, holder, expiry and verification code. A masked list view alone does not describe the stored fields. Use synthetic values for testing and keep real credentials, payment data and authentication codes out of prompts, screenshots and issue reports.
+
 ## Messaging and service integrations
 
 ### Telegram private-owner listener
 
 The Telegram integration supports outgoing publishing and an optional incoming foreground listener. An outgoing Chat ID/channel is a destination; it is not permission for incoming agent control.
 
-Pair the owner through a short-lived single-use code sent to the bot in a private chat. The listener checks both the linked user and private chat. Other users, groups, edits and bot messages are ignored. Replacing the token removes the old owner link.
+Pair the owner through a short-lived single-use code sent to the bot in a private chat. The listener checks the linked user and private chat. Replacing the token removes the old owner link. A separate [Telegram pilot](docs/TELEGRAM_AUTOPILOT_PILOT.md) lets the owner watch one eligible direct bot conversation or configure an exact fixed reply. Use `/autopilot_status` to inspect the rule and `/autopilot_stop` to stop it. The bot can only observe messages it receives.
 
 Agent/Team commands need a specific non-root Target Context. Media messages currently supply a description/file ID rather than downloaded image/audio bytes; the model cannot claim to have inspected attachment content that was never fetched.
 
@@ -986,7 +875,7 @@ The listener persists a token-bound update cursor, while its in-memory mode/cont
 
 ### Same-phone WhatsApp bridge
 
-The companion [WhatsApp bridge](whatsapp-bridge/README.md) runs under Node.js in Termux on the same phone. It binds to `127.0.0.1:3000` and requires a generated bearer key. The own-account private chat is the accepted request/reply destination; groups, other contacts and media are ignored.
+The [WhatsApp bridge](whatsapp-bridge/README.md) uses Node.js 20+ in Termux on the same phone. It binds to `127.0.0.1:3000` by default and requires a generated bearer key. The bridge accepts only the owner self-chat. Image, sticker and video events can appear in history with a caption or placeholder. Media entries do not invoke the text command handler. The bridge sends text replies.
 
 Pair through WhatsApp Linked Devices, then configure the loopback URL, own number and matching key in Workspace. The local bridge, foreground listener and network connection must remain available. The personal Baileys-based bridge is separate from WhatsApp Business Cloud API tooling.
 
@@ -1024,6 +913,17 @@ Posting/cancelling notifications concerns OmniDev's own notifications, not unres
 
 Persistent task records and WorkManager support background work. Android/OEM timing, battery and foreground-service rules still matter; scheduling a job is not a real-time execution guarantee. See [Notification and alarm tools](NOTIFICATION_ALARM_TOOLS.md).
 
+## Autopilot and background work
+
+| Trigger | Behavior and limit |
+|---|---|
+| Android conversation notification | On Android 11+, enable Notification Access and review the conversation under **Scheduled Tasks**. Event handling depends on the live notification and the selected rule. |
+| Notification reply | [ReplyGate](app/src/main/java/com/omnidev/workspace/data/autopilot/ReplyGate.kt) checks the owner instruction. [The sender](app/src/main/java/com/omnidev/workspace/data/autopilot/AutopilotReplySender.kt) requires one eligible free-form action on the matching notification. Dispatch alone cannot prove delivery or a read receipt. |
+| Public YouTube upload | [YouTube watch](docs/AUTOPILOT_YOUTUBE_WATCH.md) accepts a public channel ID or canonical channel URL. The periodic feed check can be delayed by Android. It reports a new upload without claiming to have watched the video. |
+| Scheduled agent work | [ScheduledRunVerification](app/src/main/java/com/omnidev/workspace/domain/engine/ScheduledRunVerification.kt) checks completion evidence and identifies effects that need review before retry. |
+
+The [event-task design](docs/AUTOPILOT_EVENT_TASKS.md) describes the original notification pilot and future work. Notification actions, bot conversations and the Termux self-chat bridge have different permissions. Check the active route before testing. Use a controlled conversation and revoke the rule after testing.
+
 ## Data, privacy and trust boundaries
 
 ### Where data lives
@@ -1037,6 +937,8 @@ Persistent task records and WorkManager support background work. Android/OEM tim
 | Learned recipes/checkpoints | Atomic app-private versioned files | Interpretation/help can use a model; local replay does not |
 | Wake profile | AndroidKeyStore-encrypted local profile, backup-excluded | No profile export/model submission tool |
 | Offline speech assets | Verified local model installation, backup-excluded | Explicit initial download; recognition remains local |
+| OmniVault | Encrypted login and personal records under `noBackupFilesDir` | Review stored fields, target origin and current authentication before filling |
+| Messaging bridge | Termux configuration, linked session and local inbox | Keep `config.json`, `auth/` and `data/` private. App removal does not clear a separate Termux installation. |
 | Saved unlock PIN | Admin-only AndroidKeyStore/AES-GCM local vault | Dedicated private input path; excluded from model/chat/recipe context |
 | Generated/imported media | Designated app-private media storage and optional device copy | Selected provider creation, explicit save/share or supported model attachment |
 | Messaging credentials/state | Integration-specific local stores; Telegram pairing uses encrypted preferences | Required service/bridge requests under their own account rules |
@@ -1070,6 +972,136 @@ UI flows collect with lifecycle awareness, pausing below the foreground state wi
 
 These are implemented policies and identified hot-path changes. No universal FPS, startup-time, battery or memory improvement has been measured. Profile a release build on the target phone, especially with long messages, large histories, voice listening and local inference together. See [UI performance](UI_PERFORMANCE.md).
 
+## Bundled Auto decision models
+
+Auto evaluates routing for explicit inspections locally using the bundled domain and refusal models plus a 317-coefficient topic classifier and a 376-coefficient contrast head (7,868 learned parameters in total). The topic classifier reads up to 32,768 UTF-16 units per message. For messages above the short encoder limit but within that bound, it checks the topic vector and runs the short heads over whole-word windows. The [inspection classifier](app/src/main/java/com/omnidev/workspace/domain/engine/BundledDecisionModels.java) declines inputs beyond that bound. A short follow-up such as “check it” can use the immediately preceding user turn in the same chat. An explicit reply to a different turn disables that inference. The execution pipeline receives the original request and its existing conversation history; tool authorization and Team selection keep their existing checks.
+
+The trainer is `scripts/train_context_inspection.py` (Python, NumPy and scikit-learn). Run `bash scripts/evaluate_context_inspection.sh` to replay the exported Java models. On the 20 previously observed inspection examples, accepted in-scope requests rose from 0/10 to 8/10 with 0/10 out-of-scope accepts. On 12 separate authored probes, the combined heads accepted 5/6 inspections and 1/6 unrelated requests. These small probes measure routing proposals, not completed tool actions.
+
+Train the title and contrast heads with `python3 scripts/train_opening_models.py`. Run `bash scripts/evaluate_opening_titles.sh` and `bash scripts/evaluate_context_inspection.sh` from the repository root to exercise the deployed Java decision paths.
+
+### Experimental intent routing
+
+The [contract-intent experiment](docs/CONTRACT_INTENT_TRAINING.md) evaluates a separate 6,150-parameter expert for repository, build, device, knowledge and chat requests. It can also abstain. These labels describe the experiment's narrow routing task. An abstention does not mean the app lacks a corresponding service.
+
+The [v1 report](neural-core/checkpoints/contract-intents-v1/report.json) records four lost correct choices. [Candidate #535](https://github.com/obieda-hussien/OmniDev-Workspace/pull/535) adds a domain dictionary and checks bilingual topic cues. It recovered those four choices on previously inspected examples. On a final 36-question probe, both versions classified 19 of 24 supported inputs correctly. The candidate refused 10 of 12 unsupported requests versus 11 for v1. It remains outside the production app. See [the candidate measurements](https://github.com/obieda-hussien/OmniDev-Workspace/blob/026cedd60225a3ad74af315cc99a9044331d23db/neural-core/experiments/contract-retention/README.md).
+
+## Current runtime milestones
+
+| Phase | Source state | User-facing boundary |
+|---|---|---|
+| P0 — Finish protocol | Implemented | Model prose or generic tool success does not prove completion |
+| P1 — Persistent task state | Implemented | Objectives, plans, invocations and evidence are durably attributed |
+| P2 — Task continuation | Implemented | Unknown side effects block blind retry and require exact reconciliation |
+| P3 — Structured planning | Implemented | Verified completed dependencies unlock later steps |
+| P4 — Smart tool surface | Implemented | Bounded permitted schemas; retrieval is separate from authorization |
+| P5 — Team completion | Implemented | Attempt-owned worker receipts and verified dependencies remain authoritative |
+| P6 — Durable teams | Implemented | Persisted coordinator/worker state, user-directed recovery and ownership checks |
+| P7 — Tool correction | Deterministic advisory components implemented | Suggestions do not silently rewrite or execute ambiguous proposals |
+| P8 — Verification and recovery | Partial | Scheduled runs check evidence and flag uncertain effects for review. Individual backends still need their own postcondition checks. |
+| P9 — Neural specialists | Experimental checkpoints and evaluation | Failed retention gates stay recorded; weights are not enabled in the normal APK |
+| P10 — Desktop bridge | Phone-side tool and transport | A paired peer must provide an explicitly granted capability. Each request requires approval. |
+| P11–P15 — Agent OS | Selected features available | Vault, browser, connected services, event triggers and skill review have separate acceptance criteria. See the [implementation ledger](docs/OMNI_AGENT_OS_P11_P15.md). |
+
+Read [persistent tasks](docs/PERSISTENT_TASK_STATE.md), [recovery](docs/AGENT_EXECUTION_RECOVERY.md), [structured planning](docs/STRUCTURED_PLANNING.md), [smart tool surface](docs/SMART_TOOL_SURFACE.md), [team completion](docs/TEAM_COMPLETION_PROTOCOL.md) and [durable teams](docs/DURABLE_TEAM_RUNTIME.md). Ordinary chat remains separate from persistent Agent/Team tasks. Supported flavor policies, provider abstraction, Android permissions and user approvals still apply.
+
+## Product support knowledge and future training
+
+The support experiments rank excerpts from the reviewed product FAQ. They address a different question from the intent router above. Use the [FAQ](docs/OMNI_PRODUCT_KNOWLEDGE.md) for product help and the studies below for training methods, errors and evaluation limits.
+
+<details>
+<summary>Expand the support experiments, corpus commands and evaluation history</summary>
+
+The [v15 quantity evidence check](docs/QUANTITY_EVIDENCE.md) verifies the requested unit and scope for two documented values. On 36 targeted authored questions it preserved seven correct acceptances and prevented four wrong ones. Two mixed-language scope mismatches passed the check in isolation.
+
+The [v14 lexical follow-up](docs/PAIRED_RESCUE.md#lexical-filtering-follow-up-v14) fits two filters on 450 matched examples across 19 topics. Both filters produce the same result on 36 new questions and still confuse a character limit with a message count.
+
+The [v13 topic-held-out experiment](docs/PAIRED_RESCUE.md) fits two small selectors on paired English, Egyptian Arabic and code-switched examples. The selected arm gains no answers on six held-out topics. An 18-fold retrospective audit recovers six correct answers and adds four errors.
+
+The [v12 refusal recovery experiment](docs/REFUSAL_RESCUE.md) compares retrieval-only, pair-score and six-coefficient learned acceptance on first-stage refusals. The selected rule adds 80 correct and 15 wrong historical answers, and one correct answer on 36 reserved authored questions. Automatic rescue remains experimental.
+
+The [v11 topic reranking experiment](neural-core/fixtures/topic-rerank-v11/protocol.md) tested 20 score mixtures against the frozen v10 checkpoint. Among 507 training queries, every accepted error concerned an unsupported question, so switching references could repair zero training errors. Development selected the original order. On 48 reserved authored questions, v10 answered 6 of 24 supported questions correctly and refused all 24 unsupported questions. Of the 18 supported refusals, 14 already had the right reference in first place. All 18 refusals occurred before the v10 answerability head was called. No new runtime head ships. [Reproducible results](neural-core/checkpoints/topic-rerank-v11/report.json).
+
+The [v10 balanced contrastive experiment](docs/CONTRASTIVE_SUPPORT.md) compares eight linear/nonlinear and BCE/pairwise fits. DEV selects an 8,209-parameter tanh head: on the same 96 new authored query/reference pairs it scores **84/96**, versus 49/96 for v9's selected weighted head and 82/96 for its unit-weight comparison. Final accepted-answer counts stay **30 correct/6 wrong** for both v9 and v10 on those questions; classification gains are not pipeline gains. All correct acceptances are preserved on observed 1,872 queries, all matched arms and failures are exported, and production remains disabled.
+
+The [v9 recall-aware experiment](docs/RECALL_AWARE_SUPPORT.md) runs eight positive-weighted fits and a broader 783-row fitting/development/calibration guard. On observed 1,782 queries it retains all 841 correct acceptances and reduces wrong 25→24; on 90 newly reserved authored queries it retains 29 correct and reduces wrong 6→5. These are small targeted gains. The selected weighted head worsens balanced explicit-reference classification 50/90 versus 72/90 for the unit-weight arm. All arms, controls and remaining errors are retained; the guard is not an unbiased risk bound and no experimental model is enabled by this result.
+
+The [v8 paired answerability experiment](docs/ANSWERABILITY_SUPPORT.md) adds a 1,025-parameter lexical veto after the tiny support proposer. Eight matched fits improve explicit-reference classification on 72 authored pairs from 49 to 62 correct, while the initial decision policy makes no pipeline change. A separately reserved fixed-head calibration reduces old accepted errors from 12 to 7 but loses 48 correct acceptances, so it fails preservation and remains disabled. Both outcomes, the 48-question follow-up, compiled checkpoints and source/default parity are preserved for reproducible evaluation; the frozen production default is unchanged.
+
+The [bilingual product FAQ](docs/OMNI_PRODUCT_KNOWLEDGE.md) explains activation prerequisites, mode selection, edition limits, providers, GitHub access, messaging bridges, connected apps, MCP, recovery and troubleshooting. It distinguishes implemented, experimental and planned features. A larger assistant should identify the installed edition/revision, actual permissions and redacted error before recommending a documented setting or diagnostic; documentation is not proof that a particular action succeeded.
+
+A reproducible [documentation-only support corpus](knowledge/omni-product.jsonl) is prepared for **future** retrieval/training. `scripts/build_product_knowledge.py` accepts only the reviewed FAQ allowlist, groups Arabic/English translations, records document hashes and rejects code fences. It does not read project `.kt`/`.java` sources, private conversations, databases, credentials or logs. No training or model activation is performed by exporting this file. Future evaluation must keep translations grouped and preserve permission/edition boundaries.
+
+```sh
+python3 scripts/build_product_knowledge.py
+python3 scripts/build_product_knowledge.py --verify
+```
+
+The experimental [product support reranker](docs/PRODUCT_SUPPORT_TRAINING.md) now includes four actual offline fits on the documentation corpus and authored multilingual questions. Its selected 113-parameter head ranks existing FAQ quotes for possible larger-model context. Raw first-result/rejection regressions are recorded; a baseline-veto wrapper improves precision at low coverage on already observed probes. It is **not enabled in the normal APK**, does not generate answers or chat titles, and is not production eligible. Exporting the FAQ itself still performs no training.
+
+The follow-up [pairwise support experiment](docs/PAIRWISE_SUPPORT_TRAINING.md) trains a 13-parameter candidate with query-balanced ranking/relevance losses. On 117 new authored wordings it improves accepted-correct retrieval over the earlier raw head while retaining lexical-top 1 and mixed-language limitations. Candidate guard errors still exceed the frozen guard, so the default remains the previous guarded behavior. New API 30 test fixtures verify both checkpoints and exact source quotations; readiness and physical-device checks remain separate.
+
+The [bilingual field-fusion experiment](docs/HYBRID_SUPPORT_RETRIEVAL.md) compares RRF and fixed controls with four trained convex fusion heads. On 108 newly authored single/compound probes, complete primary-requirement coverage within three results rises from 48/72 to 55/72; Arabic top-1 rises from 11/24 to 14/24. Overall top-1 still trails lexical retrieval (52/72 vs 55/72), English regresses and selective coverage stays low. Its eight fitted coefficients plus fixed zero bias occupy 36 raw FP 32 bytes; this excludes the indexes, documents and runtime. It stays explicit experimental retrieval, preserves original quotations and retains the old default. No phone performance or production readiness is claimed.
+
+The [expanded support-data experiment](docs/EXPANDED_SUPPORT_DATA.md) adds 642 explicitly authored multilingual scenario questions and grows the training input from 114 to 411 queries. A matched old-only comparison keeps the representation and DEV/CAL data fixed. More data alone did not beat it: on 147 new probes, expanded top-1 is 103/123 supported versus 105/123 for matched old-only and 103/123 for frozen v3. Two incorrect selective acceptances remain, so no production/default switch is made. The source-bound dataset, eight actual fits and all failed gates are retained for reproducibility.
+
+The [TRAIN-query memory experiment](docs/QUERY_MEMORY_SUPPORT.md) changes the lexical representation rather than increasing model size: a bounded index of 351 supported training questions adds word/bigram and character 3/4 similarities while returning only original FAQ references. Whole training scenario groups and translations are excluded from exemplar matching during fitting. On 138 newly authored probes, first-topic accuracy is 91/105 supported versus frozen v4's 78/105, and all-primary@3 is 97/105 versus 90/105. Selective coverage remains 26/105, with zero observed fresh errors but four errors on older combined probes. A uniform control wins over four fitted heads; no learned-head gain or production readiness is claimed. The frozen default and normal APK stay unchanged.
+
+The compact v5 runtime preserves raw numerical outputs across 1,239 queries and 70,844 rows, including TRAIN-group exclusion. An optional host instrumentation audit measures the reachable query indexes and exemplar metadata at 2,960,080 bytes before and 1,831,544 after (38.1% smaller), excluding the base retriever, documents and application. Primitive postings share coverage lookups; initialization discards exemplar objects after fingerprinting. Host measurements and reproduction are recorded in the experiment guide; they are not physical-phone RAM, battery or latency results.
+
+The [v6 correctness-selector experiment](docs/SUPPORT_RELIABILITY.md) fits 8 linear/tanh candidates on group-excluded TRAIN retrieval and separately calibrates confidence and acceptance. The selected 113-parameter head preserves original references and rankings, with 1,368 compiled probes and exact retained-default checks. On 129 newly reserved authored questions, useful acceptance remains 32 correct/zero wrong, unchanged from v5; observed regressions add errors when acceptance expands. A veto removes two old errors but loses two correct acceptances. These failed promotion gates are retained; neither this selector nor its veto is activated in the normal APK.
+
+The [v7 tolerant-token experiment](docs/SUBWORD_SUPPORT.md) adds TRAIN-only gram/Dice coverage and compares 16 clean/typo-view fits. On 120 targeted authored robustness questions, the DEV-selected 113-parameter head increases accepted-correct references 24→42, including Arabic 4→10, with zero observed stress errors; ranking stays frozen. The augmented arm is reported separately and is not chosen using test scores. Old regression errors increase, so production eligibility remains false. Compiled source/default checks cover 1,488 queries and both matched training arms; the normal APK retains its prior behavior.
+
+</details>
+
+## Repository size and source statistics
+
+Snapshot of [763d2cdd](https://github.com/obieda-hussien/OmniDev-Workspace/commit/763d2cdde7e81bea597fc614b0c19b63a5bbe8ce). Physical line counts include comments and blank lines. The [counting method](docs/REPOSITORY_STATS.md) also explains the historical snapshots.
+
+| Metric | Count |
+| --- | ---: |
+| Tracked files | 2,069 |
+| UTF-8 text files | 2,045 |
+| Binary/non-UTF-8 files | 24 |
+| Symbolic links | 0 |
+| Total tracked blob bytes | 28,292,560 |
+| Physical text lines | 391,408 |
+| Nonblank text lines | 369,635 |
+| Source/script files | 1,610 |
+| Source/script physical lines | 325,179 |
+| App Kotlin files (including tests) | 1,153 |
+| App Kotlin physical lines (including tests) | 173,783 |
+| Test source files | 433 |
+| Test source physical lines | 39,092 |
+
+The [source catalog](docs/TOOL_AND_SKILL_CATALOG.md) lists **165** local names, **163** after excluding the hidden aliases `direct_terminal` and `termux_bridge`, and **7** bundled skills. Dynamic MCP tools and runtime helpers are counted separately from this inventory. To reproduce the inventory for your checkout, run these commands from the repository root.
+
+```sh
+python3 scripts/repository_stats.py --ref HEAD --format markdown
+python3 scripts/tool_catalog.py --format markdown
+```
+
+For repository access, installed integrations, Actions controls and public-source limitations, see [Repository security](docs/REPOSITORY_SECURITY.md).
+
+## Recent maintenance
+
+This section combines the current runtime milestones above with explicitly documented earlier maintenance. Historical measurements are not new device benchmarks.
+
+| Area | Current implementation | Details |
+|---|---|---|
+| Local history metadata | Persistent topics, multi-service tags, protected chosen names and lazy local backfill | [History metadata](docs/CHAT_HISTORY_METADATA.md) |
+| Durable Agent/Team recovery | P0–P6 finish/persistence/recovery contracts remain authoritative | [Durable teams](docs/DURABLE_TEAM_RUNTIME.md) |
+| Product-support corpus | Bilingual, status-labelled documentation export; no source code or private chats | [Product knowledge](docs/OMNI_PRODUCT_KNOWLEDGE.md) |
+| Runtime backend recovery | Per-run capability circuits stop repeated unavailable Android/Termux routes; an honest final limitation report replaces backend retry checkpoints while independent tools remain usable | [Runtime recovery contract](docs/TOOL_EXECUTION_CONTRACT.md#runtime-backend-recovery) |
+| Accessibility ANR repair | One background observer, one pending refresh, a 500 ms interval after each scan, and one iterative pass bounded to 256 nodes, 255 child requests, 48 levels and 120 ms before starting further requests | [Regression scope and device checks](docs/accessibility-anr-regression.md) |
+| Snapshot and teaching lifecycle | Window transitions invalidate pending observations even inside the same package; teaching uses a bounded session-tagged queue and releases copied events/nodes | [PR #192](https://github.com/obieda-hussien/OmniDev-Workspace/pull/192) |
+| Continuous Chat | No app-imposed Chat token/tool-call/round ceiling; provider truncation continues in the same response and long-history compaction runs off Main | [Runtime stability](docs/RUNTIME_STABILITY.md#long-chat-turns) |
+| Lite isolation and OEM integration | Lite excludes Agent/Team, Accessibility, JGit, Shizuku transports and Linked Accounts; OEM actions use a separate provisioned service and AIDL contract | [Runtime and permissions](docs/RUNTIME_STABILITY.md), [OEM integration](oem/README.md) |
+| Dependency baseline | Core KTX stays at 1.17.0; compatible AndroidX/Compose updates, resolved dependency security floors and build/runtime inventories are enforced in CI | [Version catalog](gradle/libs.versions.toml), [security verifier](scripts/verify_dependency_security.py) |
+
+The accessibility repair addresses the reported `onAccessibilityEvent -> getChild` main-thread wait. A Binder call already in flight can outlast the scan budget, but stays on the observer thread. Added regression tests are distinct from a successful CI run or a sustained Infinix X689 device test; no measured device-wide speedup is claimed.
+
 ## Build from source
 
 ### Current toolchain
@@ -1079,10 +1111,10 @@ The build files and CI define the versions below. Use the checked-in wrapper/cat
 | Component | Configured version/source |
 |---|---|
 | Java/JVM target | 17 |
-| Gradle wrapper | 8.14.5, with configured distribution SHA-256 |
-| Android Gradle Plugin | 8.10.1 |
-| Kotlin Android/Compose | 2.4.20 |
-| Kotlin serialization plugin | 2.4.20 |
+| Gradle wrapper | 8.14.8, with configured distribution SHA-256 |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin Android/Compose | 2.5.0 |
+| Kotlin serialization plugin | 2.5.0 |
 | R8 compiler override | 9.1.29 |
 | AndroidX Core KTX | 1.17.0 |
 | Compose BOM | 2025.11.01 (patched 1.9 line) |
@@ -1091,7 +1123,10 @@ The build files and CI define the versions below. Use the checked-in wrapper/cat
 | CI NDK | 27.0.12077973 |
 | Native CMake | 3.22.1 |
 | OmniLinkSDK | v3.0.0 |
-| Database schema | Room version 17 |
+| Room library / database schema | 2.8.5 / 24 |
+| KSP / Navigation Compose | 2.3.15 / 2.9.7 |
+| AndroidX WebKit | 1.17.0 |
+| WhatsApp bridge | Node.js 20+ and Baileys 6.7.22 |
 
 `gradle/libs.versions.toml` is the dependency/plugin catalog. CI environment values live in `.github/workflows/android-ci.yml`. Catalog versions and the serialization plugin are recorded exactly as configured; this table is not a claim that every combination has been built locally for this documentation change.
 
@@ -1109,7 +1144,7 @@ For an existing checkout:
 git submodule update --init --recursive --depth 1
 ```
 
-Use the pinned submodule commit. Do not update `llama.cpp` to an arbitrary newer revision as part of setup; that is a separate dependency change requiring native verification.
+This snapshot declares `.gitmodules` without a tracked llama.cpp gitlink. For a native build, supply the expected source tree or allow [CMake](app/src/main/cpp/CMakeLists.txt) to fetch the pinned release `b8233`. A clean offline build therefore needs prepared dependencies. Standard disables native inference.
 
 ### Install Android SDK components
 
@@ -1128,7 +1163,7 @@ Accept SDK licenses through the normal Android tooling and point Gradle at the S
 ./gradlew :app:assembleNormDebug
 ```
 
-For native-enabled editions with the submodule/toolchain ready:
+For Pro and OEM with the native toolchain ready, run the following tasks.
 
 ```sh
 ./gradlew :app:assembleProDebug
@@ -1192,6 +1227,18 @@ Documentation-only work needs link/structure/metadata validation and the reposit
 | Media | Job/provider-contract/revision tests | Actual account, download, codec, gallery and cancellation |
 | OmniLink | Identity/capability/payload policy tests | Both installed peers, signer mismatch/revocation and receiver refusal |
 | Native inference | Native-enabled APK build | Model load/inference on the target ABI and memory tier |
+
+### Local checks by component
+
+```sh
+python3 scripts/check_docs.py
+python3 scripts/check_project_language.py
+python3 scripts/public_repo_guard.py
+python3 -m unittest discover -s scripts -p 'test_*.py'
+(cd whatsapp-bridge && npm test)
+```
+
+The bridge suite uses local fixtures. It does not require a live account. The separate neural replay uses `bash scripts/train_contract_intents.sh` with a JDK. On the reviewed baseline, the original memory source pin has drifted. [#533](https://github.com/obieda-hussien/OmniDev-Workspace/pull/533) reviews that dependency while preserving the historical checkpoint. Check [neural CI](.github/workflows/neural-core-ci.yml) for the revision you run.
 
 ### Local unit and compile commands
 
@@ -1258,18 +1305,19 @@ The main [Android CI workflow](.github/workflows/android-ci.yml) runs for config
 | Run Quality | Signing/delivery/toolchain helper self-checks, OmniLink staging, resolved dependency inventories/security floors, Lite/OEM/broker Kotlin compile and Lite manifest/runtime graph checks |
 | Lint | Debug lint tasks across Lite, Standard, Pro, OEM and Admin |
 | Tests | JVM unit tests across all five flavors |
-| Release APK | Build the four distributable release variants and verify voice native packaging |
+| Release APK | Build four app editions and the OEM broker. Verify voice packaging and separately check Admin R8 entry points. |
 | UI regression tests | API-30 emulator UI regressions and report/capture artifacts |
-| Private Admin Release | Protected main-only internal Admin build and configured Telegram delivery |
+| Notification wake proof | API 30 notification test using Standard and the WhatsApp stand-in |
+| Private Admin Release | Restricted branch pushes or trusted manual branch dispatch, with protected Telegram delivery |
 | Pipeline Summary | Summarize stage outcomes, including skips/failures |
 
 Native voice APK verification checks that Vosk/JNA artifacts survive release shrinking and packaging. It is distinct from actual speech recognition and microphone behavior on a device. Optional ktlint/detekt tasks are inspected if present; lint is configured with `abortOnError=false`, and optional analysis stages should not be mistaken for a strict zero-warning guarantee.
 
 ### Public artifacts versus private Admin delivery
 
-The public release artifact path includes Lite, Standard, Pro and OEM APKs and omits Admin. Reports and dependency staging use separate artifacts with configured retention. An artifact can expire; always inspect a completed relevant run and its stage outcome.
+The release artifact includes Lite, Standard, Pro, OEM and the separate OEM broker APK. Admin stays out of the public download. The workflow requests 30-day retention. Check artifact availability and signing before installation.
 
-The protected Admin job is not run with environment secrets on arbitrary PRs or non-main dispatches. It validates signing credentials when available; otherwise its explicit internal path can deliver an unsigned APK for local signing. APK/signature identity, expected output count, packaging and delivered file size/checksum are checked independently.
+Private Admin delivery runs on eligible pushes to `main` or `feat/auto-free-first-model-routing`, or a trusted manual branch dispatch. Pull requests cannot trigger private delivery. The job requires successful quality, lint and release stages. An internal package can carry a failed-test warning or require local signing. Check the test result and signer independently before use.
 
 The internal delivery helper produces a single suitable document/APK or ZIP rather than publishing an Admin APK as a public GitHub artifact. The configured destination is part of the maintainer's protected CI setup, not an end-user download channel.
 
@@ -1305,6 +1353,9 @@ A separate [runtime repair verification workflow](.github/workflows/repair-verif
 | A remembered PIN is paused | Prior failed/interrupted attempt and authorization state | Resume locally after inspecting the failure; no automatic guessing/retry |
 | A learned task stops | Checkpoint, recipe revision, target identity and expected outcome | Resolve the pending step; do not restart uncertain mutations blindly |
 | A connected app is discovered but denied | Real signer, receiver consent and exact accepted capability | Manifest discovery does not authorize control |
+| Google connection cancels | Installed package and signing SHA-1, Play services, registered OAuth client and selected account | Follow [Google setup](docs/GOOGLE_CONNECTION_SETUP.md) for the installed flavor |
+| Notification rule wakes without a reply | Owner instruction, current notification, reply action and app identity | Inspect the rule and delivery evidence before retrying |
+| Team uses one worker | Low-RAM state, memory pressure and the one-worker setting | Check [worker limits](docs/TEAM_LOW_MEMORY_ACCEPTANCE.md) before diagnosing a scheduler failure |
 | WhatsApp bridge cannot connect | Same-phone loopback server, key and own number | LAN/other-recipient requests are deliberately outside this bridge |
 | CI fails downloading OmniLink/CMake/NDK | Artifact/toolchain download stage and retry diagnostics | Distinguish infrastructure resolution from a source compiler error |
 | Local inference library loads but inference is absent | Native build, model file and device memory | Loading the library is not proof that inference works; there is no stub fallback to blame |
@@ -1319,13 +1370,16 @@ For a bug report, include the edition, app revision/build, Android version, devi
 |---|---|
 | `app/` | Android source, resources, manifests, AIDL, native code and tests |
 | `gradle/`, `gradlew`, `gradlew.bat` | Pinned wrapper and version catalog |
-| `settings.gradle.kts` | Repository resolution and `:app`, `:oem-system-contract`, `:oem-system` module declarations |
+| `settings.gradle.kts` | Module inclusion, plugin resolution and repositories |
+| `neural-core/` | JVM model training, fixtures, checkpoints and experimental evaluations |
+| `neural-android/` | Optional standalone Android parity and measurement app |
+| `whatsapp-stand-in/` | Synthetic notification producer for controlled Android tests |
 | `oem-system-contract/`, `oem-system/`, `oem/` | AIDL library, separate broker application and ROM integration files |
 | `build.gradle.kts`, `app/build.gradle.kts` | Plugins, application variants, native build, signing and dependencies |
 | `.github/workflows/` | Android, repair and public security CI |
 | `.github/scripts/` | Toolchain setup, dependency staging, signing/delivery and verification helpers |
 | `.github/ISSUE_TEMPLATE/` | Android-focused issue intake |
-| `scripts/` | Repository metrics/security and metadata maintenance utilities |
+| `scripts/` | Repository inventory, data preparation, model training, evaluation and CI checks |
 | `docs/` | Operational feature contracts and development/maintenance guides |
 | `whatsapp-bridge/` | Local Termux/Node companion bridge |
 | Root technical Markdown | Architecture, policy, interoperability and historical planning |
@@ -1360,6 +1414,10 @@ The following package paths are relative to `app/src/main/java/com/omnidev/works
 | `data/assistant/`, `ui/assistant/` | Screen sessions, voice, wake, private access and window controls |
 | `data/ipc/` | OmniLink services, identity/capability policy and payload handling |
 | `data/mcp/` | MCP transport/configuration |
+| `data/routing/`, `data/network/AutoModelPinStore.kt` | Model selection and conversation affinity |
+| `domain/taskstate/`, `domain/planning/` | Persistent task state, recovery and dependency checks |
+| `data/autopilot/`, `domain/autopilot/` | Background triggers, watch policies and reply checks |
+| `data/vault/` | Private records, grants and fill policies |
 | `ui/motion/`, `ui/analytics/`, `ui/brain/` | Presentation policy, usage analytics and knowledge inspection |
 
 ### Source sets
@@ -1393,6 +1451,10 @@ Some historical technical documents are in Arabic. This README and the new contr
 | Report a vulnerability | [Security policy](SECURITY.md) |
 | Understand local/external data boundaries | [Privacy](PRIVACY.md) |
 | Understand licensing and third-party provenance | [Licensing status](LICENSE.md), [Attribution](ATTRIBUTION.md), [Third-party notices](THIRD_PARTY_NOTICES.md) |
+| Verify provider fallback and interruptions | [Automatic selection](docs/AUTO_MODEL_ROUTING.md), [offline recovery replay](docs/OFFLINE_RECOVERY_REPLAY.md) |
+| Evaluate bundled and experimental models | [Neural training](docs/NEURAL_DECISION_TRAINING.md), [contract intents](docs/CONTRACT_INTENT_TRAINING.md), [Android verification](docs/NEURAL_ANDROID_VALIDATION.md) |
+| Review service permissions | [Google setup](docs/GOOGLE_CONNECTION_SETUP.md), [scoped approvals](docs/SCOPED_AUTOMATIC_APPROVALS.md), [browser sign-in](docs/browser-secure-sign-in.md) |
+| Configure event triggers | [Notification watches](docs/AUTOPILOT_EVENT_TASKS.md), [bot rules](docs/TELEGRAM_AUTOPILOT_PILOT.md), [YouTube watch](docs/AUTOPILOT_YOUTUBE_WATCH.md) |
 | Navigate the current application | [Project files](docs/PROJECT_FILES.md), [Mental map](MENTAL_MAP.md) |
 | Understand architecture | [Project architecture](PROJECT_ARCHITECTURE.md) |
 | Understand AUTO/routing/outcomes | [Decision engine](DECISION_ENGINE.md) |
@@ -1428,7 +1490,7 @@ Numbered integration prompts (`00_INTEGRATION_ORDER.md`, `01_...` through `08_..
 ### Current boundaries
 
 - The application is actively developed, with feature/device acceptance coverage that varies by subsystem.
-- The three Gradle modules separate the application from the OEM contract/service; application package layers still do not imply complete feature-by-feature module isolation.
+- The app shares code across flavors. The OEM broker, contract, neural experiments and notification stand-in have separate build boundaries.
 - Tool preflight prevents many interface errors, but cannot prove user-intent correctness or backend availability.
 - Model availability, quotas, prices and capabilities belong to the selected provider/account.
 - Native inference needs the real submodule/native implementation, a compatible model and enough memory.
@@ -1456,12 +1518,14 @@ Authorized collaborators use the issue forms for reproducible bugs and feature p
 
 The repository identity and intended metadata are versioned in `.github/repository-metadata.json`. [Repository maintenance](docs/REPOSITORY_MAINTENANCE.md) explains how to inspect/apply the description, topics and issue-label taxonomy. File changes do not automatically update GitHub's About panel or repository labels; those are separate API/UI settings.
 
+Authorized contributors should read [AGENTS.md](AGENTS.md) before editing. Claim one area, check existing pull requests, list the affected files and include reproducible test evidence. The coordinating reviewer handles integration. Keep signing material and account data out of source control.
+
 ## Ownership, licensing and acknowledgments
 
 OmniDev Workspace development and Omni integration maintenance are attributed to **Abdelrahman Hussein / Obieda**. That credit does not transfer ownership of upstream applications, protocols, libraries or models, and does not imply endorsement by their maintainers.
 
 Original Workspace material is **proprietary, with all rights reserved** by its applicable rights holders. [LICENSE.md](LICENSE.md) records the permissions boundary. GitHub viewing/on-platform forking rights and separately licensed third-party components retain their applicable terms; this notice cannot override them. Public source can be copied technically, so no copyright notice or upstream rule is described as an anti-clone guarantee.
 
-OmniLinkSDK has its own license/notices. The llama.cpp submodule, Vosk/JNA, Android/Jetpack components, JGit, networking libraries and the WhatsApp bridge dependencies retain their respective licenses. Downloaded model weights may have terms distinct from the inference library. Connected projects such as the Lawnchair/AOSP-derived Omni Launcher and AndroidIDE keep their own authorship and licensing.
+OmniLinkSDK has its own license/notices. The llama.cpp sources, Vosk/JNA, Android/Jetpack components, JGit, networking libraries and the WhatsApp bridge dependencies retain their respective licenses. Downloaded model weights may have terms distinct from the inference library. Connected projects such as the Lawnchair/AOSP-derived Omni Launcher and AndroidIDE keep their own authorship and licensing.
 
 Keep original notices and review [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) when changing dependencies or redistributing binaries. The dependency guide is a starting inventory, not an assertion that every transitive license obligation has been automatically audited.
