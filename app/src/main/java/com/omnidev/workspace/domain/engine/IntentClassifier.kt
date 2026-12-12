@@ -366,7 +366,8 @@ object IntentClassifier {
         RegexOption.IGNORE_CASE
     )
     private val hypotheticalRead = Regex(
-        """\b(?:aloud|example|sample|imaginary|fictional|hypothetical|instead of|do not inspect|don't inspect)\b|بصوت|وهمي|خيالي|كمثال""",
+        """\b(?:aloud|example|sample|imaginary|fictional|invented|hypothetical|scenario|pretend|as if|""" +
+            """instead of|do not inspect|don't inspect|without reading)\b|بصوت|وهمي|خيالي|كمثال|افتراضي|كأنك""",
         RegexOption.IGNORE_CASE
     )
 
@@ -412,9 +413,12 @@ object IntentClassifier {
     fun classify(input: String, previousUserInput: String? = null): OmniMode {
         val signals = analyze(input)
         if (requiresSerialVerification(input, signals)) return OmniMode.AGENT
-        if (input.length <= 1024 && explanationOnly.containsMatchIn(input.trimStart()) &&
-            explicitExclusion.containsMatchIn(input)
-        ) return OmniMode.CHAT
+        // Only a request with no executable work of its own may be answered as explanation only:
+        // "explain ... then fix the test" must still run the fix.
+        val explanationOnlyRequest = explanationOnly.containsMatchIn(input.trimStart()) &&
+            explicitExclusion.containsMatchIn(input) &&
+            signals.executionIntent == 0f && signals.mutationIntent == 0f && signals.verificationIntent == 0f
+        if (input.length <= 1024 && explanationOnlyRequest) return OmniMode.CHAT
         val scores = scoreModes(signals)
 
         // Preserve a focused code-mutation signal deterministically. This prevents generic

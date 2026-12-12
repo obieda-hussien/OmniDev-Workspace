@@ -128,7 +128,7 @@
     "sha256": "4ff9902ed413df4b57e0522773629e6785fefdd56f05d9665487c2abbcf51044"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/IntentClassifier.kt": {
-    "sha256": "e677c721c42850d5bd1cdbb50dfc1eaee699c7994672460721e8cb9c234dbd21",
+    "sha256": "6da6bf4d7637ace0b43aeb5db090e6f8368d9735e3e93294c0600f1d4fde2ad7",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/LauncherExecutionLedger.kt": {

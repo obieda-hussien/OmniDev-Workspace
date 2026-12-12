@@ -95,4 +95,17 @@ class BundledDecisionRoutingTest {
         assertTrue(BundledDecisionModels.supportsInspection(prompt))
         assertFalse(BundledDecisionModels.supportsInspection(prompt + "z".repeat(BundledDecisionModels.MAX_CONTEXT_CHARS)))
     }
+
+    @Test fun explanationDoesNotSwallowExecutableWork() {
+        assertEquals("Explain why the tests fail without opening the browser, then fix the Kotlin test.",
+            OmniMode.AGENT, IntentClassifier.classify("Explain why the tests fail without opening the browser, then fix the Kotlin test."))
+    }
+
+    @Test fun inventedScenariosNeverBecomeDirectReads() {
+        for (example in listOf(
+            "Read this build output in an invented scenario.",
+            "Read the CI logs as if the cache had been poisoned."
+        )) assertEquals(example, OmniMode.CHAT, IntentClassifier.classify(example))
+        assertEquals("Read my build logs", OmniMode.AGENT, IntentClassifier.classify("Read my build logs"))
+    }
 }
