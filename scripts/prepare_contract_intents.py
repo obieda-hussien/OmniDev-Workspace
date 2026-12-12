@@ -136,17 +136,43 @@ def validate(data):
                 if counts[split,label,language]!=number:raise ValueError('Missing class/language/partition stratum')
 
 
+# Keep the training manifest byte-identical to the checkpoint. A reviewed source
+# revision can move a definition without changing the contract used by the corpus.
+# Key by path, original digest and original line. Check the entire current file.
+# 763d2cdd: search_knowledge and its query parameter are unchanged.
+REVIEWED_SOURCES = {
+    (TOOLS+'MemoryManager.kt', 'b8a9e0235beabb77fed23dfce8ba72b12d82c49f164a19ef235221e1b36bb3ef', 49):
+        ('33fbc7df5d69adb23d441d0387c34062b75ccde83c8677bbe493036cecae1761', 51),
+}
+
+
+def verify_source(path, needle, anchor, expected):
+    if anchor['path'] != path:
+        raise ValueError('Contract anchor path changed')
+    source = (ROOT/path).read_bytes()
+    digest = hashlib.sha256(source).hexdigest()
+    line = anchor['line']
+    if digest != expected:
+        reviewed = REVIEWED_SOURCES.get((path, expected, line))
+        if reviewed is None or digest != reviewed[0]:
+            raise ValueError('Frozen source/corpus hash changed:'+path)
+        line = reviewed[1]
+    lines = source.decode('utf-8').splitlines()
+    if not 1 <= line <= len(lines) or needle not in lines[line-1]:
+        raise ValueError('Contract anchor moved or vanished')
+
+
 def verify():
     p=json.loads((DEST/'provenance.json').read_text())
     if p['author']!='assistant-authored source-anchored engineering examples' or p['independent_human_annotations'] is not False or p['runtime_execution_verified'] is not False or p['rows']!=216 or p['groups']!=72:raise ValueError('Authorship claim changed')
     expected_files={'neural-core/fixtures/contract-intents/corpus.tsv','neural-core/fixtures/contract-intents/protocol.json'}|{path for path,_ in ANCHORS.values()}
     if set(p['files'])!=expected_files:raise ValueError('Missing or unrelated corpus/source pin')
-    for path,expected in p['files'].items():
+    for path in ('neural-core/fixtures/contract-intents/corpus.tsv', 'neural-core/fixtures/contract-intents/protocol.json'):
+        expected = p['files'][path]
         if hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=expected:raise ValueError('Frozen source/corpus hash changed:'+path)
     if set(p['anchors'])!=set(ANCHORS):raise ValueError('Contract anchors changed')
     for name,(path,needle) in ANCHORS.items():
-        lines=(ROOT/path).read_text().splitlines();a=p['anchors'][name]
-        if a['path']!=path or lines[a['line']-1].find(needle)<0:raise ValueError('Contract anchor moved or vanished')
+        verify_source(path, needle, p['anchors'][name], p['files'][path])
     validate(read(DEST/'corpus.tsv'));print('Contract authored corpus verified:216 rows,72 grouped scenarios; source anchors are not execution proof')
 
 
