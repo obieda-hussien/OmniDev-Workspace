@@ -18,6 +18,14 @@ object ToolFailureNotice {
         "TERMUX_RESULT_TIMEOUT",
     )
 
+    /** Actions that a tool id glues to an app name, as in `searchyoutube`. */
+    private val ACTIONS = setOf("search", "find", "lookup", "get", "fetch", "open", "play", "watch", "list", "read")
+
+    private val APPS = listOf(
+        "youtube", "google", "instagram", "whatsapp", "telegram", "tiktok", "twitter", "facebook",
+        "spotify", "gmail", "maps", "drive", "browser",
+    )
+
     /** A short, human name for a tool id like `socialmediavideo.searchyoutube`. */
     fun subject(toolName: String): String {
         val raw = toolName.substringAfterLast('.').substringAfterLast(':').ifBlank { toolName }
@@ -25,6 +33,14 @@ object ToolFailureNotice {
             .replace('_', ' ')
             .replace(Regex("([a-z])([A-Z])"), "$1 $2")
             .trim()
+        val lower = spaced.lowercase()
+        // `searchyoutube` reads as two words only when the prefix is a known action.
+        APPS.forEach { app ->
+            if (lower.endsWith(app)) {
+                val head = spaced.dropLast(app.length)
+                if (head.lowercase() in ACTIONS) return "$head $app"
+            }
+        }
         return spaced.ifBlank { "the tool" }
     }
 

@@ -121,7 +121,8 @@ class ChatToolLoop(
                 // Learning is advisory and must never affect the primary response path.
             }
             // Tool envelopes and calls the model wrote as JSON are diagnostics, not an answer.
-            val visible = if (FinalAnswerSanitizer.stripToolCallObjects(content) == content) content
+            val stripped = FinalAnswerSanitizer.stripToolCallObjects(content)
+            val visible = if (stripped.trim() == content.trim()) content
                 else FinalAnswerSanitizer.clean(content)
             // A run that never performed a successful call cannot report one. Saying so, and
             // offering the mode that can actually act, is the honest answer.
