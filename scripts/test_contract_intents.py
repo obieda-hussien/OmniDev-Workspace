@@ -61,6 +61,19 @@ class ContractIntentDataTest(unittest.TestCase):
         self.bad_manifest(lambda p: p['anchors']['runtime'].update(line=1))
         self.bad_manifest(lambda p: p['files'].update({'docs/TOOL_EXECUTION_CONTRACT.md': '0' * 64}))
 
+    def test_review_requires_exact_historical_and_current_source(self):
+        path, needle = corpus.ANCHORS['memory']
+        self.bad_manifest(lambda p: p['anchors']['memory'].update(line=50))
+        self.bad_manifest(lambda p: p['files'].update({path: '0' * 64}))
+        data = json.loads((corpus.DEST / 'provenance.json').read_text())
+        anchor, expected = data['anchors']['memory'], data['files'][path]
+        source = (corpus.ROOT / path).read_bytes()
+        with mock.patch.object(pathlib.Path, 'read_bytes', return_value=source + b' '):
+            with self.assertRaisesRegex(ValueError, 'hash changed'):
+                corpus.verify_source(path, needle, anchor, expected)
+        with self.assertRaisesRegex(ValueError, 'moved or vanished'):
+            corpus.verify_source(path, 'missing definition', anchor, expected)
+
     def test_manifest_cannot_omit_a_source_pin_or_add_unrelated_files(self):
         self.bad_manifest(lambda p: p['files'].pop('docs/TOOL_EXECUTION_CONTRACT.md'))
         self.bad_manifest(lambda p: p['files'].update({'unrelated-private-file': '0' * 64}))
