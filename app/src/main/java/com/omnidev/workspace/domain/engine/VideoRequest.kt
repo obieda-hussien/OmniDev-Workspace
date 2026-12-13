@@ -172,7 +172,7 @@ internal class VideoProgress(private val goal: String) {
         private val beforePlatform = Regex("""(?i)(?:video about|video for|فيديو عن)\s+(.+?)\s+(?:on youtube|على ال?يوتيوب|على يوتيوب)""")
         private val searchedOnPlatform = Regex("""(?i)(?:\b(?:search|find|look)\s+(?:for\s+)?|(?:ابحث|تبحث|دور|دورلي|ابحثلي)\s*(?:لي)?\s*(?:عن|على|علي|في)?\s*)(.+?)\s+(?:on|in|على|في|علي)\s+(?:the\s+)?(?:youtube|يوتيوب)""")
         // Also accept the common reverse ordering: "Search YouTube <topic> and open it".
-        private val youtubeFirstSearch = Regex("""(?i)\b(?:search|find|look)\s+(?:for\s+)?(?:on\s+)?(?:the\s+)?youtube\s+(?:for\s+)?(.+?)(?=\s+(?:and|then)\s+(?:open|play|watch|summari[sz]e)\b|[،,\n.!؟]|$)""")
+        private val youtubeFirstSearch = Regex("""(?i)\b(?:search|find|look)\s+(?:for\s+)?(?:on\s+)?(?:the\s+)?youtube\s+(?:for\s+)?(?!and\b|then\b|open\b|play\b|watch\b|summari[sz]e\b)(.+?)(?=\s+(?:and|then)\s+(?:open|play|watch|summari[sz]e)\b|[،,\n.!؟]|$)""")
         private val words = Regex("""[\p{L}\p{N}]+""")
         private const val VIDEO = """https://(?:(?:www\.|m\.)?youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})(?:[&?][^\s]*)?"""
         private val videoUrl = Regex(VIDEO)
