@@ -559,7 +559,7 @@ When improving: keep every other sentence, the structure, the language and the l
             val plan = IterationPlan.compute(systemPrompt + "\n" + ExecutionEnvironmentContext.guidance(evidenceLedger.fin.currentGoal, lastToolObservation) +
                 (if (runtimeBackends.reportOnly || permittedDefinitions.isEmpty()) "" else runCatalog.advisoryContext()), runtimeBackends,
                 evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly), nativeTools, model,
-                desiredOutputBudget, config.contextWindowBuffer, evidenceLedger.fin.inputReserveTokens())
+                desiredOutputBudget, config.contextWindowBuffer, evidenceLedger.fin.inputReserveTokens(iteration))
             if (plan.inputBudget <= 0) {
                 brain?.onTaskEnd(EpisodeOutcome.FAILURE, "system/tool schema exceeds context window")
                 send(AgentEvent.Error("System instructions and tool definitions exceed this model's context window."))
