@@ -9,6 +9,7 @@ import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.ModelActionProgressBudget
 import com.omnidev.workspace.domain.engine.UnfulfilledPromiseDetector
+import com.omnidev.workspace.domain.engine.ContextCompressor
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import com.omnidev.workspace.domain.engine.SensitiveObservationRedactor
 import com.omnidev.workspace.domain.engine.ToolBatchPolicy
@@ -137,7 +138,7 @@ class FinishRuntime private constructor(
         // The state message is appended after ContextCompressor trims conversation history.
         // Reserve its complete, current size first so neither the immutable original request
         // nor the growing evidence ledger is pushed beyond the model's input budget.
-        val runtimeStateTokens = stateMessages(iteration).sumOf { (it.content.length + 2) / 3 }
+        val runtimeStateTokens = stateMessages(iteration).sumOf(ContextCompressor::estimatedTokens)
         RunState.RESERVE_TOKENS + runtimeStateTokens +
             (if (planner?.active == true) 1_900 else 0)
     } else 0
