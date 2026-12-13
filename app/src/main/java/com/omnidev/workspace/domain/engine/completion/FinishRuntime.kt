@@ -139,8 +139,7 @@ class FinishRuntime private constructor(
         // Reserve its complete, current size first so neither the immutable original request
         // nor the growing evidence ledger is pushed beyond the model's input budget.
         val runtimeStateTokens = stateMessages(iteration).sumOf(ContextCompressor::estimatedTokens)
-        RunState.RESERVE_TOKENS + runtimeStateTokens +
-            (if (planner?.active == true) 1_900 else 0)
+        RunState.RESERVE_TOKENS + runtimeStateTokens
     } else 0
 
     /** finish_task is a control signal: exposed to the model, intercepted before execution. */
