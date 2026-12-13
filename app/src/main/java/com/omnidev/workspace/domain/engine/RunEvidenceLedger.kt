@@ -118,10 +118,15 @@ class RunEvidenceLedger(
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)
     }
 
+    /** Bounded snippets from ledger entries, kept separate from EvidenceRef's identity/metadata contract. */
+    @Synchronized
+    internal fun snippetsByCiteId(): Map<String, String> = entries.associate { entry ->
+        (entry.callId.ifBlank { "#${entry.seq}" }) to entry.evidence
+    }
     /** Immutable, runtime-produced view of every entry; the only evidence a finish request can cite. */
     @Synchronized
     fun snapshot(): List<EvidenceRef> = entries.map { e ->
-        EvidenceRef(e.callId, e.seq, e.tool, e.target, e.outcome, e.kind, runId, workerId, e.evidence)
+        EvidenceRef(e.callId, e.seq, e.tool, e.target, e.outcome, e.kind, runId, workerId)
     }
 
     /**

@@ -70,9 +70,7 @@ data class EvidenceRef(
     val outcome: RunEvidenceLedger.Outcome,
     val kind: EvidenceKinds.Kind,
     val runId: String,
-    val workerId: String?,
-    /** First non-blank line of successful tool output, captured by the ledger for bounded content checks. */
-    val snippet: String = ""
+    val workerId: String?
 ) {
     /** The id a model is told to cite. Falls back to the sequence number for legacy entries. */
     val citeId: String get() = callId.ifBlank { "#$seq" }
@@ -119,7 +117,7 @@ data class CompletionReport(
             val canonical = evidence.joinToString("\n") { entry ->
                 listOf(
                     entry.seq.toString(), entry.callId, entry.tool, entry.target,
-                    entry.outcome.name, entry.kind.name, entry.runId, entry.workerId.orEmpty(), entry.snippet
+                    entry.outcome.name, entry.kind.name, entry.runId, entry.workerId.orEmpty()
                 ).joinToString("") { field(it) }
             }
             return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())

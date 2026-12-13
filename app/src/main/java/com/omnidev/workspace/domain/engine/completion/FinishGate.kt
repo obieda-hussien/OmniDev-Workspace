@@ -32,7 +32,8 @@ class FinishGate(
     private fun context() = VerificationContext(
         runId = identity.runId, workerId = identity.workerId, evidence = ledger.snapshot(),
         requireExecution = policy.requireExecution, taskCriteria = state.taskCriteria,
-        requireAction = policy.requireAction, planProblems = planProblems()
+        requireAction = policy.requireAction, planProblems = planProblems(),
+        evidenceSnippets = ledger.snippetsByCiteId()
     )
 
     fun explicit(call: ToolCall, streamedText: String): GateResult {
