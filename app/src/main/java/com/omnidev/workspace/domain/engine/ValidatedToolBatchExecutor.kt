@@ -19,12 +19,16 @@ object ValidatedToolBatchExecutor {
         dispatch: suspend (ToolCall) -> ToolExecutionResult
     ): List<ToolExecutionResult> {
         val preflight = ToolCallPreflight(definitions).checkBatch(calls)
-        if (preflight.any { it != null }) return preflight.map { it!! }
+        val partialReadBatch = preflight.any { it != null } && calls.all(ToolBatchPolicy::isReadOnly)
+        if (preflight.any { it != null } && !partialReadBatch) return preflight.map { it!! }
         val denied = calls.map(authorize)
         if (denied.any { it != null }) return denied.map { reason -> ToolExecutionResult(
             reason ?: "Another call was denied. No actions in this batch executed.", true,
             classification = "TOOL_POLICY_DENIED") }
 
+        if (partialReadBatch) {
+            return calls.mapIndexed { index, call -> preflight[index] ?: dispatch(call) }
+        }
         if (allowParallel && calls.none { it.name == RunToolCatalog.DISCOVER.name } &&
             ToolBatchPolicy.canRunBatchInParallel(calls)) {
             val permits = Semaphore(4)

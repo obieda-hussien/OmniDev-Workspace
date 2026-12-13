@@ -176,8 +176,8 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishGate.kt": {
-    "purpose": "Match multilingual inspection requests.",
-    "sha256": "ba8d935480446bcd10d606b674955702ebd1058014a45057f5a41c3cb23cf4da"
+    "sha256": "3f72237c4da32444078da648ab4832338fd04dc045a99e19971d77861f3c4571",
+    "purpose": "Functional multilingual input matching only; no localized display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/teamcompletion/TeamCompletionProtocol.kt": {
     "purpose": "Functional execution-directive input matching; never display prose.",
@@ -198,5 +198,9 @@
   "app/src/main/java/com/omnidev/workspace/domain/engine/ChatActionClaimGuard.kt": {
     "sha256": "488eae038af6f1b72d2c8ee1a78b1d8158e414ea37fba0fe657c682e6b54388c",
     "purpose": "Match Arabic action promises and success claims so a run with no tool result cannot publish one."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishVerifier.kt": {
+    "sha256": "df473a846db84616e17e3dfeaf5f188f2c6d906be1a7cee044f380af160f4a2a",
+    "purpose": "Functional multilingual input matching only; no localized display prose."
   }
 }

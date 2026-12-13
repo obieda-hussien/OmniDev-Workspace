@@ -21,13 +21,13 @@ class StructuredPlanningTest {
     private suspend fun persist(store: TaskStateStore, plan: StructuredPlan = plan(), revision: Int = 0): PlanRevisionRecord? =
         store.appendPlanRevision("task", plan.steps.map { it.newStep() }, "initial", 3, "plan-$revision-${plan.hashCode()}",
             PlanCodec.metadata(plan, "Inspect the source"), revision)
-    private suspend fun read(store: TaskStateStore, step: StepRecord?, call: String, output: String = "class Source", effect: Effect = Effect.READ_ONLY, path: String = "/tmp/source.kt"): String {
+    private suspend fun read(store: TaskStateStore, step: StepRecord?, call: String, output: String = "class Source", effect: Effect = Effect.READ_ONLY, path: String = "/tmp/source.kt", truncated: Boolean = false): String {
         val cycle = store.beginCycle("task", step?.stepId, 4, "cycle-$call")
         val id = "task/${cycle.cycleId}/$call"
         store.recordInvocationIntent(NewInvocation(id, call, "task", cycle.cycleId, step?.stepId,
             if (effect == Effect.READ_ONLY) "read_file" else "patch_file_content", "schema", PlanCodec.json.encodeToString(mapOf("path" to path)), "hash", effect, call, requestedAt = 5))
         store.transitionInvocation(id, InvocationStatus.RUNNING, InvocationPatch(startedAt = 6), 6, "run-$call")
-        store.transitionInvocation(id, InvocationStatus.SUCCEEDED, InvocationPatch(resultSummary = output, completedAt = 7), 7, "done-$call")
+        store.transitionInvocation(id, InvocationStatus.SUCCEEDED, InvocationPatch(resultSummary = output, resultTruncated = truncated, completedAt = 7), 7, "done-$call")
         return id
     }
 
@@ -88,6 +88,22 @@ class StructuredPlanningTest {
         assertEquals(StepReadiness.BLOCKED_BY_DEPENDENCY, schedule.steps.last().state)
         store.transitionStep(first.stepId, StepStatus.SKIPPED, "skipped", 5, "skipped")
         assertNull(TaskExecutionScheduler.schedule(store.snapshot("task")!!.currentSteps).next)
+    }
+
+    @Test fun `step completion forwards typed read content evidence to P0 verifier`() = runBlocking {
+        suspend fun evaluate(output: String, path: String = "/tmp/A.txt", truncated: Boolean = false): String? {
+            val store = started()
+            val required = step("S1").copy(completionCondition = "Read A.txt containing `RELEASE=1.0`")
+            persist(store, plan(listOf(required)))
+            val current = store.snapshot("task")!!.currentSteps.single()
+            val id = read(store, current, "read-${output.hashCode()}", output, path = path, truncated = truncated)
+            return StepEvidenceEvaluator.evaluate(store.snapshot("task")!!, current, StepCompletion(listOf(id)))
+        }
+        assertNull(evaluate("File A.txt:\nHeader\nRELEASE=1.0"))
+        assertNull(evaluate("Header\nRELEASE=1.0", truncated = true))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("No matching line: RELEASE=1.0 was not found."))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("RELEASE=1.01"))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("Header only", truncated = true))
     }
 
     @Test fun `wrapped empty observations cannot complete a step or unlock its dependent`() = runBlocking {

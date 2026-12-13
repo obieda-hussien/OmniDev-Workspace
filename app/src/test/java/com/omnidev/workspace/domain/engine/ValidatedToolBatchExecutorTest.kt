@@ -22,6 +22,25 @@ class ValidatedToolBatchExecutorTest {
         assertEquals(0, executions)
         assertTrue(results.all { it.isError })
     }
+    @Test fun `malformed_read_does_not_block_an_independent_valid_read`() = runTest {
+        val defs = listOf(ToolDefinition("read_file", "Read", listOf(
+            ToolParameter("path", "string", "Path"),
+            ToolParameter("format", "string", "Format", required = true)
+        )), RunToolCatalog.DISCOVER)
+        val calls = listOf(
+            ToolCall("bad", "read_file", mapOf("path" to "broken")),
+            ToolCall("good", "read_file", mapOf("path" to "A.txt", "format" to "text"))
+        )
+        val dispatched = mutableListOf<String>()
+        val results = ValidatedToolBatchExecutor.execute(calls, defs, true) {
+            dispatched += it.id
+            ToolExecutionResult("read " + it.arguments["path"])
+        }
+        assertEquals(listOf("good"), dispatched)
+        assertTrue(results[0].isError)
+        assertEquals("read A.txt", results[1].output)
+    }
+
     @Test fun `policy denial stops whole batch before dispatch`() = runTest {
         var executions = 0
         val results = ValidatedToolBatchExecutor.execute(listOf(call("1"), call("2", "write_file")), definitions, true,

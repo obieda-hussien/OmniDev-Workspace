@@ -82,6 +82,19 @@ class ToolCallPreflightTest {
         assertNull(decoded.error)
         assertNotNull(guard.check(call(decoded.arguments)))
     }
+    @Test fun `malformed_read_does_not_block_an_independent_valid_read`() {
+        val readGuard = ToolCallPreflight(listOf(ToolDefinition("read_file", "Read", listOf(
+            ToolParameter("path", "string", "Path"),
+            ToolParameter("format", "string", "Format", required = true)
+        ))))
+        val results = readGuard.checkBatch(listOf(
+            ToolCall("bad", "read_file", mapOf("path" to "broken")),
+            ToolCall("good", "read_file", mapOf("path" to "A.txt", "format" to "text"))
+        ))
+        assertEquals("INVALID_TOOL_ARGUMENTS", results[0]?.classification)
+        assertNull(results[1])
+    }
+
     @Test fun `oversized batch is rejected`() {
         assertTrue(guard.checkBatch((1..9).map { call(read).copy(id = "$it") }).all { it != null })
     }

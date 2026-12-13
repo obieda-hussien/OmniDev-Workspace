@@ -2,6 +2,11 @@ package com.omnidev.workspace.domain.engine.completion
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.model.AIModel
+import com.omnidev.workspace.data.model.ModelProvider
+import com.omnidev.workspace.domain.engine.IterationPlan
+import com.omnidev.workspace.domain.engine.RuntimeBackendLedger
+import com.omnidev.workspace.domain.engine.ContextCompressor
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import org.junit.Assert.*
@@ -52,6 +57,26 @@ class FinishProtocolTest {
         assertTrue(result.report.verified)
     }
 
+    @Test fun `egyptian_kollo_requires_same_readme_coverage_as_bilkamal_and_whole`() {
+        val r = rig()
+        r.state.goal = "اقرأ README كله من https://github.com/example/project"
+        val args = mapOf("repo" to "example/project", "path" to "README.md", "action" to "read_file")
+        val revision = "File SHA-256: " + "c".repeat(64) + "\n"
+        r.run("first", "github_manager", args, revision + "1: Intro\n[Partial file; next start_line=2]")
+        assertTrue(r.gate.implicit("ملخص README") is GateResult.Reject)
+        r.run("second", "github_manager", args + ("start_line" to "2"), revision + "2: End\n[End of file]")
+        assertTrue(r.gate.implicit("ملخص README") is GateResult.Publish)
+    }
+
+    @Test fun `integration wording does not imply whole README coverage`() {
+        val r = rig()
+        r.state.goal = "اشرح README عن التكامل في https://github.com/example/project"
+        val args = mapOf("repo" to "example/project", "path" to "README.md", "action" to "read_file")
+        val revision = "File SHA-256: " + "d".repeat(64) + "\n"
+        r.run("full", "github_manager", args, revision + "1: Integration overview\n[End of file]")
+        assertTrue(r.gate.implicit("ملخص عن التكامل") is GateResult.Publish)
+    }
+
     @Test fun `detailed README requires contiguous pages through EOF`() {
         val r = rig()
         r.state.goal = "Explain the README of https://github.com/example/project in detail"
@@ -66,6 +91,199 @@ class FinishProtocolTest {
         r.run("second", "github_manager", args + ("start_line" to "3"), revision + "3: End\n[End of file]")
         r.run("reread", "github_manager", args, revision + "1: Intro\n[Partial file; next start_line=2]")
         assertTrue(r.gate.implicit("Full explanation") is GateResult.Publish)
+    }
+
+    @Test fun `finish_rejects_successful_evidence_for_wrong_target`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt"))
+        r.run("wrong", "read_file", mapOf("path" to "/workspace/B.txt"), "contents of B")
+        assertTrue(r.finish("status" to "completed", "summary" to "read the file", "criteria" to "A1 => wrong") is GateResult.Reject)
+        r.run("right", "read_file", mapOf("path" to "/workspace/A.txt"), "contents of A")
+        val accepted = r.finish("status" to "completed", "summary" to "read the file", "criteria" to "A1 => right")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `read and open the file criteria bind to the requested path`() {
+        for (criterion in listOf("Read the file A.txt", "Open the file src/main/Foo.kt")) {
+            val path = if (criterion.contains("A.txt")) "/workspace/A.txt" else "/workspace/src/main/Foo.kt"
+            val r = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+            r.run("wrong", "read_file", mapOf("path" to "/workspace/Other.kt"), "unrelated")
+            assertTrue(r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => wrong") is GateResult.Reject)
+            r.run("right", "read_file", mapOf("path" to path), "file contents")
+            val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => right")
+            assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+        }
+    }
+
+    @Test fun `required file content uses exact typed lines and ignores display snippets`() {
+        val criterion = "Read A.txt containing 'RELEASE=1.0'"
+        fun runCase(id: String, output: String): GateResult {
+            val r = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+            r.run(id, "read_file", mapOf("path" to "/workspace/A.txt"), output)
+            return r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => $id")
+        }
+
+        // The exact value on the first content line is valid.
+        val firstLine = runCase("first", "RELEASE=1.0")
+        assertTrue(firstLine is GateResult.Publish && firstLine.report.verified)
+
+        // A negative search message is not the file's content.
+        assertTrue(runCase("negative", "No matching line: RELEASE=1.0 was not found.") is GateResult.Reject)
+
+        // Numeric suffixes are part of the value, not an ignorable substring.
+        assertTrue(runCase("near", "RELEASE=1.01") is GateResult.Reject)
+
+        // A matching line after a user-facing file header is still parsed as file content.
+        val secondLine = runCase("second", "File A.txt:\nOTHER=0\nRELEASE=1.0")
+        assertTrue(secondLine is GateResult.Publish && secondLine.report.verified)
+        val wrappedPage = runCase(
+            "wrapped",
+            "GitHub GET /repos/example/repo/contents/A.txt → HTTP 200\n" +
+                "Account: @reviewer\nFile SHA-256: " + "a".repeat(64) +
+                "\n1: OTHER=0\n2: RELEASE=1.0\n[End of file]"
+        )
+        assertTrue(wrappedPage is GateResult.Publish && wrappedPage.report.verified)
+        assertTrue(runCase("wrong-header", "File B.txt:\nRELEASE=1.0") is GateResult.Reject)
+
+        // A bounded partial read that does not include the value is inconclusive, never proof of absence.
+        val partial = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+        partial.run("partial", "read_file", mapOf("path" to "/workspace/A.txt"),
+            "OTHER=0\n[Partial file; next start_line=2]")
+        assertTrue(partial.ledger.readContentEvidenceByCiteId().getValue("partial").truncated)
+        assertTrue(partial.finish(
+            "status" to "completed", "summary" to "read", "criteria" to "A1 => partial"
+        ) is GateResult.Reject)
+
+        val workerIdentity = RunIdentity(runId = "run-worker-content", workerId = "worker-content")
+        val workerRig = Rig(workerIdentity, FinalizationPolicy(true, true), listOf(criterion))
+        workerRig.run("worker-read", "read_file", mapOf("path" to "/workspace/A.txt"),
+            "File A.txt:\nOTHER=0\nRELEASE=1.0")
+        val worker = workerRig.finish(
+            "status" to "completed", "summary" to "read", "criteria" to "A1 => worker-read"
+        ) as GateResult.Publish
+        assertTrue(WorkerEvidenceReview.review(
+            worker.report, expectedWorkerId = "worker-content", taskCriteria = listOf(criterion),
+            requireExecution = true, legacyToolEvidencePresent = true
+        ).accepted)
+        val tampered = worker.report.copy(readContentEvidence = worker.report.readContentEvidence.map {
+            it.copy(lines = listOf("RELEASE=1.01"))
+        })
+        assertFalse(WorkerEvidenceReview.review(
+            tampered, expectedWorkerId = "worker-content", taskCriteria = listOf(criterion),
+            requireExecution = true, legacyToolEvidencePresent = true
+        ).accepted)
+    }
+
+    @Test fun `URL read criteria do not become impossible local file path requirements`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read [https://example.com/page.html](https://example.com/page.html)"))
+        r.run("read", "fetch_page", mapOf("url" to "https://example.com/page.html"), "Page title and content")
+        val accepted = r.finish("status" to "completed", "summary" to "read page", "criteria" to "A1 => read")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `ordinary file path remains enforceable when the criterion also contains a URL`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt from https://example.com/page.html"))
+        r.run("file", "read_file", mapOf("path" to "/workspace/A.txt"), "contents of A")
+        val accepted = r.finish("status" to "completed", "summary" to "read file", "criteria" to "A1 => file")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+    @Test fun `steering updates the current goal while preserving the immutable original request`() {
+        val old = "Keep Lite free of privileged capabilities."
+        val state = RunState(old, RunEvidenceLedger("steering-state"), originalUserRequest = old)
+        state.goal = "New corrected objective from the user."
+        val rendered = state.render()
+        assertTrue(rendered.contains("CURRENT GOAL (updated by steering; distinct from the original request): New corrected objective from the user."))
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint after steering):"))
+        assertTrue(rendered.contains(old))
+        assertEquals(1, rendered.windowed(old.length).count { it == old })
+    }
+
+    @Test fun `only the measured state block is reserved and an edge fit context remains usable`() {
+        val original = "Review the requested file and preserve its constraints."
+        val runtime = FinishRuntime.create(null, original, signals(executionIntent = 0.8f), false, true,
+            "test-model", false, originalRequest = original)
+
+        assertTrue(runtime.stateMessages(1).isEmpty())
+        assertEquals(0, runtime.inputReserveTokens(1))
+
+        val stateMessage = runtime.stateMessages(2).single()
+        val measuredStateTokens = ContextCompressor.estimatedTokens(stateMessage)
+        assertTrue(measuredStateTokens > 0)
+        assertEquals(measuredStateTokens, runtime.inputReserveTokens(2))
+
+        val basePrompt = "System instructions"
+        val generousModel = AIModel("test", "test", ModelProvider.OPENAI, contextWindow = 32_000)
+        val sizingPlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, generousModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = runtime.inputReserveTokens(2)
+        )
+        // Leave exactly one token after system instructions, output, and the actual state block.
+        val edgeModel = generousModel.copy(
+            contextWindow = 256 + sizingPlan.systemPrompt.length / 3 + measuredStateTokens + 1
+        )
+        val edgePlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, edgeModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = runtime.inputReserveTokens(2)
+        )
+        assertEquals(1, edgePlan.inputBudget)
+
+        // The former fixed + measured reserve would falsely reject this same barely-fitting request.
+        val doubleReservedPlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, edgeModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = measuredStateTokens + 1_100
+        )
+        assertTrue(doubleReservedPlan.inputBudget < 0)
+    }
+
+    @Test fun `github manager read file is typed as read evidence and can satisfy file criteria`() {
+        assertEquals(EvidenceKinds.Kind.READ,
+            EvidenceKinds.classify("github_manager", mapOf("action" to "read_file", "path" to "A.txt")))
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Open the file A.txt"))
+        r.run("github-read", "github_manager", mapOf("action" to "read_file", "path" to "A.txt"), "file contents")
+        val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => github-read")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `unchanged original request and goal share one rendered line`() {
+        val same = "Implement the requested change and preserve the public API."
+        val state = RunState(same, RunEvidenceLedger("same-goal"), originalUserRequest = same)
+        val rendered = state.render()
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):"))
+        assertFalse(rendered.contains("CURRENT GOAL (updated by steering"))
+        assertEquals(1, rendered.windowed(same.length).count { it == same })
+        assertEquals(same.trim().length, state.originalRequestChars)
+    }
+    @Test fun `identical long original request remains visible when goal is truncated`() {
+        val same = "Keep this invariant. " + "context ".repeat(220) +
+            " NEVER change the public API or remove Lite runtime boundaries."
+        val state = RunState(same, RunEvidenceLedger("same-long-goal"), originalUserRequest = same)
+        val rendered = state.render()
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):"))
+        assertFalse(rendered.contains("CURRENT GOAL (updated by steering"))
+        assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
+        assertEquals(1, rendered.windowed(same.length).count { it == same })
+        assertEquals(same.trim().length, state.originalRequestChars)
+    }
+
+    @Test fun `compaction_preserves_earlier_active_user_constraint_in_model_input`() {
+        val original = "Implement the task. " + "context ".repeat(260) +
+            "NEVER change the public API and keep Lite free of privileged capabilities."
+        val runtime = FinishRuntime.create(
+            runIdentity = null,
+            goal = "Implement the task",
+            signals = signals(executionIntent = 0.8f, mutationIntent = 0.5f),
+            isWorker = false,
+            toolsAvailable = true,
+            modelId = "test-model",
+            enableModelProfiles = false,
+            originalRequest = original
+        )
+        val modelInput = runtime.stateMessages(2).single().content
+        assertTrue(modelInput.contains("ORIGINAL USER REQUEST (immutable"))
+        assertTrue(modelInput.contains("NEVER change the public API and keep Lite free of privileged capabilities."))
+        assertTrue(runtime.inputReserveTokens(2) >= (original.length + 1) / 2)
     }
 
     // 1. Model says it executed without any tool call.
@@ -130,7 +348,8 @@ class FinishProtocolTest {
         }
         messages.clear()
         val text = r.state.render()
-        assertTrue(text.contains("GOAL: fix the bug in Foo.kt"))
+        assertTrue(text.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):\nfix the bug in Foo.kt"))
+        assertFalse(text.contains("CURRENT GOAL (updated by steering"))
         assertTrue(text.contains("A1 [UNVERIFIED] report written"))
         assertTrue(text.contains("c49"))
         assertTrue(text.contains("50 calls"))

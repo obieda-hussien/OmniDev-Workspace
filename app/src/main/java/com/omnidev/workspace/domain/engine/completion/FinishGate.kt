@@ -32,7 +32,8 @@ class FinishGate(
     private fun context() = VerificationContext(
         runId = identity.runId, workerId = identity.workerId, evidence = ledger.snapshot(),
         requireExecution = policy.requireExecution, taskCriteria = state.taskCriteria,
-        requireAction = policy.requireAction, planProblems = planProblems()
+        requireAction = policy.requireAction, planProblems = planProblems(),
+        readContentEvidence = ledger.readContentEvidenceByCiteId()
     )
 
     fun explicit(call: ToolCall, streamedText: String): GateResult {
@@ -86,7 +87,7 @@ class FinishGate(
                 "action=read_file" in fields && "path=README.md" in fields && fields.any { it.equals("repo=$repo", true) }
         }) return reject("Read README.md from $repo with github_manager read_file, or report the blocker.", request.claims)
         if (repo != null && request.status == FinishStatus.COMPLETED &&
-            Regex("""(?i)in detail|detailed|entire|whole|بالتفصيل|بالكامل""").containsMatchIn(state.goal)) {
+            Regex("""(?i)(?<![\p{L}\p{N}_])(?:in detail|detailed|entire|whole|بالتفصيل|بالكامل|كله|كلها|كامل)(?![\p{L}\p{N}_])""").containsMatchIn(state.goal)) {
             val pages = ledger.snapshot().asSequence().filter {
                 val fields = it.target.split(' ')
                 it.outcome == RunEvidenceLedger.Outcome.OK && it.tool == "github_manager" &&
@@ -146,12 +147,16 @@ class FinishGate(
 
     private fun publish(status: FinishStatus, summary: String, eval: Evaluation, verified: Boolean): GateResult.Publish {
         val evidence = ledger.snapshot().takeLast(200)
+        val readContentEvidence = ledger.readContentEvidenceSnapshot().filter { proof ->
+            evidence.any { it.citeId == proof.citeId }
+        }
         val text = if (status == FinishStatus.COMPLETED || summary.startsWith(status.label)) summary
         else "${status.label} $summary"
         return GateResult.Publish(
             status, text,
             CompletionReport(identity.runId, identity.workerId, status, summary, verified, eval.results, evidence,
-                eval.problems, CompletionReport.digest(evidence), FinishStats(rejections, malformed, implicitClaim))
+                eval.problems, CompletionReport.digest(evidence, readContentEvidence),
+                FinishStats(rejections, malformed, implicitClaim), readContentEvidence)
         )
     }
 }
@@ -184,8 +189,14 @@ object WorkerEvidenceReview {
         if (!report.verified) return Review(false, "worker's completion was not verified by its runtime")
         if (report.workerId != expectedWorkerId) return Review(false, "report belongs to another worker (${report.workerId})")
         if (expectedRunId != null && report.runId != expectedRunId) return Review(false, "report belongs to another run (${report.runId})")
-        if (report.ledgerDigest != CompletionReport.digest(report.evidence)) return Review(false, "evidence digest mismatch")
+        if (report.ledgerDigest != CompletionReport.digest(report.evidence, report.readContentEvidence)) return Review(false, "evidence digest mismatch")
         if (report.evidence.any { it.runId != report.runId || it.workerId != report.workerId }) return Review(false, "evidence from another run")
+        if (report.readContentEvidence.map { it.citeId }.distinct().size != report.readContentEvidence.size ||
+            report.readContentEvidence.any { proof ->
+                val ref = report.evidence.firstOrNull { it.citeId == proof.citeId }
+                ref == null || ref.outcome != com.omnidev.workspace.domain.engine.RunEvidenceLedger.Outcome.OK ||
+                    ref.kind != EvidenceKinds.Kind.READ || EvidenceKinds.pathOf(ref.target) != proof.path
+            }) return Review(false, "invalid read-content evidence")
         // A self-consistent digest proves nothing about what really ran: cross-check against what the coordinator observed.
         if (observedOkByTool != null) {
             val claimed = report.evidence.filter { it.outcome == com.omnidev.workspace.domain.engine.RunEvidenceLedger.Outcome.OK }
@@ -196,7 +207,10 @@ object WorkerEvidenceReview {
         val claims = report.criteria.filter { it.criterion.source != AcceptanceCriterion.Source.RUNTIME }
             .map { CriterionClaim(if (it.criterion.source == AcceptanceCriterion.Source.TASK) it.criterion.id else "", it.criterion.text, it.evidenceIds) }
         val eval = FinishVerifier.evaluate(
-            VerificationContext(report.runId, report.workerId, report.evidence, requireExecution, taskCriteria, requireAction),
+            VerificationContext(
+                report.runId, report.workerId, report.evidence, requireExecution, taskCriteria, requireAction,
+                readContentEvidence = report.readContentEvidence.associateBy { it.citeId }
+            ),
             FinishRequest(FinishStatus.COMPLETED, report.summary, claims = claims)
         )
         return if (eval.accepted) Review(true, null) else Review(false, eval.problems.joinToString("; ").take(300))

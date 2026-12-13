@@ -4,6 +4,7 @@ import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
 import com.omnidev.workspace.domain.engine.completion.EvidenceKinds
 import com.omnidev.workspace.domain.engine.completion.EvidenceRef
+import com.omnidev.workspace.domain.engine.completion.ReadContentEvidence
 
 /**
  * Deterministic record of what tools actually did during one run.
@@ -48,6 +49,8 @@ class RunEvidenceLedger(
         DeviceWorkflow.missing(goal, snapshot()) + video?.missing().orEmpty()
 
     private val entries = ArrayList<Entry>()
+    private val readContentByCiteId = LinkedHashMap<String, ReadContentEvidence>()
+    private var readContentChars = 0
     private val corpus = StringBuilder()
     private var seq = 0
 
@@ -99,16 +102,38 @@ class RunEvidenceLedger(
         seq += 1
         if (outcome == Outcome.ERROR) video?.failed(call, seq)
         val receipt = if (outcome == Outcome.OK) video?.recoveredSearch(call, output).orEmpty() else ""
+        val target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }) + receipt
+        val kind = EvidenceKinds.classify(call.name, call.arguments)
         entries += Entry(
             seq = seq,
             tool = call.name,
-            target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }) + receipt,
+            target = target,
             outcome = outcome,
             evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
             callId = call.id,
-            kind = EvidenceKinds.classify(call.name, call.arguments),
+            kind = kind,
             correctionOrigin = call.correctionOrigin
         )
+        if (outcome == Outcome.OK && kind == EvidenceKinds.Kind.READ) {
+            extractReadContentEvidence(call.name, call.arguments, target, output, call.id.ifBlank { "#$seq" })
+                ?.let { proof ->
+                    val proofChars = proof.lines.sumOf { it.length + 1 }
+                    if (proof.citeId !in readContentByCiteId && proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
+                        while (readContentByCiteId.isNotEmpty() &&
+                            (readContentByCiteId.size >= MAX_READ_CONTENT_PROOFS ||
+                                readContentChars + proofChars > MAX_READ_CONTENT_TOTAL_CHARS)) {
+                            val oldest = readContentByCiteId.entries.first()
+                            readContentChars -= oldest.value.lines.sumOf { it.length + 1 }
+                            readContentByCiteId.remove(oldest.key)
+                        }
+                        if (readContentByCiteId.size < MAX_READ_CONTENT_PROOFS &&
+                            readContentChars + proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
+                            readContentByCiteId[proof.citeId] = proof
+                            readContentChars += proofChars
+                        }
+                    }
+                }
+        }
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
         if (outcome == Outcome.OK) {
@@ -117,6 +142,18 @@ class RunEvidenceLedger(
         }
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)
     }
+
+    /** Bounded snippets from ledger entries, kept separate from EvidenceRef's identity/metadata contract. */
+    @Synchronized
+    internal fun snippetsByCiteId(): Map<String, String> = entries.associate { entry ->
+        (entry.callId.ifBlank { "#${entry.seq}" }) to entry.evidence
+    }
+    /** Typed file-content proof, extracted before display snippets are clipped. */
+    @Synchronized
+    internal fun readContentEvidenceByCiteId(): Map<String, ReadContentEvidence> = readContentByCiteId.toMap()
+
+    @Synchronized
+    internal fun readContentEvidenceSnapshot(): List<ReadContentEvidence> = readContentByCiteId.values.toList()
 
     /** Immutable, runtime-produced view of every entry; the only evidence a finish request can cite. */
     @Synchronized
@@ -306,8 +343,89 @@ class RunEvidenceLedger(
             } else target
         }
 
+        internal fun extractReadContentEvidence(
+            tool: String,
+            arguments: Map<String, String>,
+            target: String,
+            output: String,
+            citeId: String,
+            alreadyTruncated: Boolean = false
+        ): ReadContentEvidence? {
+            val supported = tool in setOf("read_file", "read_file_lines", "god_read_file") ||
+                (tool == "github_manager" && arguments["action"]?.trim()?.equals("read_file", ignoreCase = true) == true)
+            if (!supported) return null
+            val path = EvidenceKinds.pathOf(target)?.replace('\\', '/')?.trim()?.takeIf { it.isNotBlank() } ?: return null
+            val rawLines = output.split('\n')
+            val first = rawLines.indexOfFirst { it.isNotBlank() }
+            if (first < 0) return null
+            var contentStart = first
+            var numberedLines = false
+            val firstLine = rawLines[first].trim()
+            if (firstLine.startsWith("GitHub ", ignoreCase = true)) {
+                // github_manager wraps the actual numbered file page in transport/account/hash metadata.
+                numberedLines = true
+                contentStart++
+                while (contentStart < rawLines.size && rawLines[contentStart].trim().let {
+                        it.startsWith("Account:", true) || it.startsWith("File SHA-256:", true)
+                    }) contentStart++
+            }
+            if (contentStart < rawLines.size) {
+                val headerLine = rawLines[contentStart].trim()
+                val fileHeader = Regex("""(?i)^File\s*:?[ \t]+(.+?):$""").matchEntire(headerLine)
+                val dashedHeader = Regex("""(?i)^---\s+(.+?)\s+\(lines\s+\d+.*?\)\s+---$""").matchEntire(headerLine)
+                val headerPath = fileHeader?.groupValues?.get(1)?.trim()?.trim('"')
+                    ?: dashedHeader?.groupValues?.get(1)?.trim()
+                if (headerPath != null) {
+                    val normalizedHeader = headerPath.replace('\\', '/').trimStart('/')
+                    val normalizedPath = path.trimStart('/')
+                    val headerMatches = if ('/' in normalizedHeader) {
+                        normalizedHeader.equals(normalizedPath, true) ||
+                            normalizedPath.endsWith("/$normalizedHeader", true) ||
+                            normalizedHeader.endsWith("/$normalizedPath", true)
+                    } else normalizedHeader.equals(normalizedPath.substringAfterLast('/'), true)
+                    if (!headerMatches) return null
+                    contentStart++
+                    numberedLines = numberedLines || dashedHeader != null
+                }
+            }
+            val endMarkers = listOf("[End of file]", "[Partial file;", "[TRUNCATED:", "[🔓 Read via", "[🔓 God Mode]")
+            val outputTruncated = rawLines.any { line ->
+                val trimmed = line.trim()
+                trimmed.startsWith("[Partial file;", true) || trimmed.startsWith("[TRUNCATED:", true)
+            }
+            val candidateLines = rawLines.drop(contentStart).takeWhile { line ->
+                val trimmed = line.trim()
+                !endMarkers.any { trimmed.startsWith(it, true) } &&
+                    !trimmed.startsWith("File SHA-256:", true)
+            }
+            val numbered = numberedLines || candidateLines.filter { it.isNotBlank() }.all {
+                Regex("""^\s*\d+\s*:\s?""").containsMatchIn(it)
+            }
+            val contentLines = candidateLines.map { line ->
+                if (numbered) line.replaceFirst(Regex("""^\s*\d+\s*:\s?"""), "") else line
+            }
+            val bounded = ArrayList<String>()
+            var chars = 0
+            var truncated = outputTruncated || alreadyTruncated
+            for (line in contentLines) {
+                val cost = line.length + 1
+                if (chars + cost > MAX_READ_CONTENT_CHARS) {
+                    truncated = true
+                    break
+                }
+                bounded += line
+                chars += cost
+            }
+            if (contentLines.size > bounded.size) truncated = true
+            if (bounded.isEmpty()) return null
+            return ReadContentEvidence(citeId, path, bounded, truncated)
+        }
+
         private const val MAX_CORPUS_CHARS = 400_000
         private const val MAX_OUTPUT_IN_CORPUS = 60_000
+        private const val MAX_READ_CONTENT_CHARS = 128 * 1024
+        private const val MAX_READ_CONTENT_TOTAL_CHARS = 512 * 1024
+        private const val MAX_READ_CONTENT_PROOFS = 200
         private val FENCED_CODE = Regex("(?s)```.*?```")
         private val ABSOLUTE_PATH = Regex("(?<![\\w:/.])/(?:[\\w.@+-]+/)+[\\w.@+-]+")
         private val FILE_NAME = Regex("\\b[\\w-]+(?:\\.[\\w-]+)*\\.(?:kt|kts|java|xml|md|json|py|sh|yml|yaml|gradle|toml|properties|txt)\\b")
