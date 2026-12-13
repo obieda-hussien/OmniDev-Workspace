@@ -310,7 +310,7 @@ class FinishProtocolTest {
         }
         messages.clear()
         val text = r.state.render()
-        assertTrue(text.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint even after steering):\\nfix the bug in Foo.kt"))
+        assertTrue(text.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint even after steering):\nfix the bug in Foo.kt"))
         assertTrue(text.contains("CURRENT GOAL (updated by steering; distinct from the original request): fix the bug in Foo.kt"))
         assertTrue(text.contains("A1 [UNVERIFIED] report written"))
         assertTrue(text.contains("c49"))
