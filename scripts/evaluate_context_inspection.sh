@@ -2,7 +2,9 @@
 set -euo pipefail
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-for checkpoint in public-decision-v1/TrainedPublicDecision public-refusal-v1/TrainedPublicRefusal rich-text-v1/TrainedRichVocabulary; do
+for checkpoint in public-decision-v1/TrainedPublicDecision public-refusal-v1/TrainedPublicRefusal rich-text-v1/TrainedRichVocabulary \
+    rich-text-v1/TrainedRichPresence contract-intents-v1/TrainedContractExpert \
+    contract-retention-v2/{TrainedContractDictionary,TrainedTextIntentCheckpoint,TrainedRefusalGateCheckpoint}; do
     { echo 'package com.omnidev.workspace.domain.neural.bundled;'; cat "neural-core/checkpoints/$checkpoint.java"; } > "$out/${checkpoint##*/}.java"
 done
 cat > "$out/Evaluate.java" <<'JAVA'
@@ -36,5 +38,11 @@ JAVA
 if command -v javac >/dev/null; then compiler=(javac); else compiler=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 "${compiler[@]}" -source 8 -target 8 -Xlint:-options -encoding UTF-8 -d "$out" \
     neural-core/src/main/java/com/omnidev/workspace/domain/neural/*.java \
+    app/src/main/java/com/omnidev/workspace/domain/neural/ContractInspection.java \
     app/src/main/java/com/omnidev/workspace/domain/engine/BundledDecisionModels.java "$out"/*.java
 java -cp "$out" com.omnidev.workspace.domain.engine.Evaluate "${1:-neural-core/fixtures/context-inspection/examples.tsv}"
+if [[ -n "${CONTRACT_HOST_CLASSES:-}" ]]; then
+    cp="$out:$CONTRACT_HOST_CLASSES"
+    "${compiler[@]}" -source 8 -target 8 -Xlint:-options -encoding UTF-8 -cp "$cp" -d "$out" neural-core/smoke/ContractBundleParity.java
+    java -cp "$cp" com.omnidev.workspace.domain.neural.ContractBundleParity
+fi

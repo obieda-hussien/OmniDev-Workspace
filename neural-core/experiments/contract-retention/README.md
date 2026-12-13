@@ -1,6 +1,6 @@
 # Contract intent retention v2
 
-This host experiment adds a fitted routing policy to the [frozen v1 expert](../../../docs/CONTRACT_INTENT_TRAINING.md). It leaves the network, the historical training report, the Android app and the production eligibility flag unchanged. A route proposal grants no access to tools.
+This host experiment adds a fitted routing policy to the [frozen v1 expert](../../../docs/CONTRACT_INTENT_TRAINING.md). It leaves the network, the historical training report, and the production eligibility flag unchanged. The [Android routing integration](../../../README.md#experimental-intent-routing) uses restricted second opinions from this experiment. A route proposal grants no access to tools.
 
 ## Reproduce
 

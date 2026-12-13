@@ -25,7 +25,7 @@ public final class ContractRetention {
     return out;
   }
 
-  private ContractRetention(UtilityExpertDecisionModel expert, List<Row> fit) throws Exception {
+  ContractRetention(UtilityExpertDecisionModel expert, List<Row> fit) throws Exception {
     this.expert = expert;
     context = vocabulary("context.txt");
     topics = vocabulary("topics.txt");

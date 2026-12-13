@@ -87,10 +87,10 @@ assert len(registry)==len({r[:3] for r in registry})
 
 # Evaluate shipped Java exactly from Git, not locally edited files.
 java_sha_paths=['scripts/evaluate_context_inspection.sh','app/src/main/java/com/omnidev/workspace/domain/engine/BundledDecisionModels.java']
-java_sha_paths+=git('ls-tree','-r','--name-only',baseline,'neural-core').splitlines()
+java_sha_paths+=git('ls-tree','-r','--name-only',baseline,'neural-core','app/src/main/java/com/omnidev/workspace/domain/neural/ContractInspection.java').splitlines()
 with tempfile.TemporaryDirectory(prefix='omni-c3-') as tmp:
     t=pathlib.Path(tmp)
-    keep=[p for p in java_sha_paths if p.startswith(('neural-core/src/main/java/','neural-core/checkpoints/')) and p.endswith('.java') or p in java_sha_paths[:2]]
+    keep=[p for p in java_sha_paths if p.startswith(('app/src/main/java/', 'neural-core/src/main/java/','neural-core/checkpoints/')) and p.endswith('.java') or p in java_sha_paths[:2]]
     for p in keep:
         out=t/p; out.parent.mkdir(parents=True,exist_ok=True); out.write_text(git('show',baseline+':'+p),encoding='utf-8')
     fixture=t/'eval.tsv'
