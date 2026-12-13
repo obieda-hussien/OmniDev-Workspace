@@ -2,6 +2,10 @@ package com.omnidev.workspace.domain.engine.completion
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.model.AIModel
+import com.omnidev.workspace.data.model.ModelProvider
+import com.omnidev.workspace.domain.engine.IterationPlan
+import com.omnidev.workspace.domain.engine.RuntimeBackendLedger
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import org.junit.Assert.*
@@ -192,14 +196,44 @@ class FinishProtocolTest {
         assertEquals(1, rendered.windowed(old.length).count { it == old })
     }
 
-    @Test fun `first iteration does not reserve constraints when no state block is sent`() {
-        val original = "Long user request. " + "preserve this constraint. ".repeat(100)
-        val runtime = FinishRuntime.create(null, "review a design", signals(executionIntent = 0.8f), false, true,
+    @Test fun `only the measured state block is reserved and an edge fit context remains usable`() {
+        val original = "Review the requested file and preserve its constraints."
+        val runtime = FinishRuntime.create(null, original, signals(executionIntent = 0.8f), false, true,
             "test-model", false, originalRequest = original)
+
         assertTrue(runtime.stateMessages(1).isEmpty())
-        assertEquals(RunState.RESERVE_TOKENS, runtime.inputReserveTokens(1))
-        assertTrue(runtime.stateMessages(2).isNotEmpty())
-        assertTrue(runtime.inputReserveTokens(2) > RunState.RESERVE_TOKENS)
+        assertEquals(0, runtime.inputReserveTokens(1))
+
+        val stateMessage = runtime.stateMessages(2).single()
+        val measuredStateTokens = ContextCompressor.estimatedTokens(stateMessage)
+        assertTrue(measuredStateTokens > 0)
+        assertEquals(measuredStateTokens, runtime.inputReserveTokens(2))
+
+        val basePrompt = "System instructions"
+        val generousModel = AIModel("test", "test", ModelProvider.OPENAI, contextWindow = 32_000)
+        val sizingPlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, generousModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = runtime.inputReserveTokens(2)
+        )
+        // Leave exactly one token after system instructions, output, and the actual state block.
+        val edgeModel = generousModel.copy(
+            contextWindow = 256 + sizingPlan.systemPrompt.length / 3 + measuredStateTokens + 1
+        )
+        val edgePlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, edgeModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = runtime.inputReserveTokens(2)
+        )
+        assertEquals(1, edgePlan.inputBudget)
+
+        // The former fixed + measured reserve would falsely reject this same barely-fitting request.
+        val doubleReservedPlan = IterationPlan.compute(
+            basePrompt, RuntimeBackendLedger(), emptyList(), false, edgeModel,
+            desiredOutputBudget = 256, contextWindowBuffer = 0,
+            inputReserveTokens = measuredStateTokens + RunState.RESERVE_TOKENS
+        )
+        assertTrue(doubleReservedPlan.inputBudget < 0)
     }
 
     @Test fun `github manager read file is typed as read evidence and can satisfy file criteria`() {
