@@ -182,7 +182,7 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
     @Test fun `steering updates the current goal while preserving the immutable original request`() {
-        val old = "Original request that must no longer be active."
+        val old = "Keep Lite free of privileged capabilities."
         val state = RunState(old, RunEvidenceLedger("steering-state"), originalUserRequest = old)
         state.goal = "New corrected objective from the user."
         val rendered = state.render()
@@ -211,7 +211,7 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
-    @Test fun `identical original request and goal are rendered and reserved only once`() {
+    @Test fun `identical original request and goal are both represented in runtime state`() {
         val same = "Implement the requested change and preserve the public API."
         val state = RunState(same, RunEvidenceLedger("same-goal"), originalUserRequest = same)
         assertTrue(state.render().contains("ORIGINAL USER REQUEST (immutable"))
@@ -223,7 +223,7 @@ class FinishProtocolTest {
             " NEVER change the public API or remove Lite runtime boundaries."
         val state = RunState(same, RunEvidenceLedger("same-long-goal"), originalUserRequest = same)
         val rendered = state.render()
-        assertTrue(rendered.contains("GOAL: " + same.take(RunState.GOAL_CHARS)))
+        assertTrue(rendered.contains("CURRENT GOAL (updated by steering; distinct from the original request): " + same.take(RunState.GOAL_CHARS)))
         assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable"))
         assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
         assertEquals(same.trim().length, state.originalRequestChars)
