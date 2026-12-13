@@ -381,6 +381,14 @@ object IntentClassifier {
         RegexOption.IGNORE_CASE
     )
 
+    // A sentence can explain first and still ask for real work after a comma.
+    private val followUpAction = Regex(
+        """(?i)(?:[,;،]|\b)(?:and then|then|بعدين|بعد\s+كده|وبعدين|ثم|و\s*بعدها)\s+""" +
+            """(?:fix|change|edit|run|apply|update|refactor|delete|create|add|deploy|write|move|""" +
+            """صلح|عدل|شغل|نفذ|طبق|حدث|امسح|اعمل|ضيف|انقل)""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun directArtifactRead(input: String): Boolean {
         if (input.length > 1024) return false
         val text = input.trimStart()
@@ -413,11 +421,10 @@ object IntentClassifier {
     fun classify(input: String, previousUserInput: String? = null): OmniMode {
         val signals = analyze(input)
         if (requiresSerialVerification(input, signals)) return OmniMode.AGENT
-        // Only a request with no executable work of its own may be answered as explanation only:
-        // "explain ... then fix the test" must still run the fix.
+        // An explanation stays an explanation, unless it also asks for real work after a comma:
+        // "explain ... then fix the Kotlin test" must still run the fix.
         val explanationOnlyRequest = explanationOnly.containsMatchIn(input.trimStart()) &&
-            explicitExclusion.containsMatchIn(input) &&
-            signals.executionIntent == 0f && signals.mutationIntent == 0f && signals.verificationIntent == 0f
+            explicitExclusion.containsMatchIn(input) && !followUpAction.containsMatchIn(input)
         if (input.length <= 1024 && explanationOnlyRequest) return OmniMode.CHAT
         val scores = scoreModes(signals)
 
