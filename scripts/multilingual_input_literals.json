@@ -200,7 +200,7 @@
     "purpose": "Match Arabic action promises and success claims so a run with no tool result cannot publish one."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishVerifier.kt": {
-    "sha256": "de4ecbfea98a005fac302d8637dd73b45c9a8e24e59acea4c6b731b6008bd936",
+    "sha256": "a7cd51680dff726f58adb3e1e6e0569b5bc6a1a2c119960b1703f17919e90639",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   }
 }
