@@ -118,11 +118,19 @@ class RunEvidenceLedger(
             extractReadContentEvidence(call.name, call.arguments, target, output, call.id.ifBlank { "#$seq" })
                 ?.let { proof ->
                     val proofChars = proof.lines.sumOf { it.length + 1 }
-                    if (proof.citeId !in readContentByCiteId &&
-                        readContentByCiteId.size < MAX_READ_CONTENT_PROOFS &&
-                        readContentChars + proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
-                        readContentByCiteId[proof.citeId] = proof
-                        readContentChars += proofChars
+                    if (proof.citeId !in readContentByCiteId && proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
+                        while (readContentByCiteId.isNotEmpty() &&
+                            (readContentByCiteId.size >= MAX_READ_CONTENT_PROOFS ||
+                                readContentChars + proofChars > MAX_READ_CONTENT_TOTAL_CHARS)) {
+                            val oldest = readContentByCiteId.entries.first()
+                            readContentChars -= oldest.value.lines.sumOf { it.length + 1 }
+                            readContentByCiteId.remove(oldest.key)
+                        }
+                        if (readContentByCiteId.size < MAX_READ_CONTENT_PROOFS &&
+                            readContentChars + proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
+                            readContentByCiteId[proof.citeId] = proof
+                            readContentChars += proofChars
+                        }
                     }
                 }
         }
