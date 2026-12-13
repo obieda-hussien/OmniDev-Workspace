@@ -228,11 +228,13 @@ object EvidenceKinds {
             "list_sessions", "get_current_url", "get_title", "get_dom", "get_readiness_score" -> Kind.READ
             else -> Kind.OTHER
         }
-        if (tool == "symlink_manager") return when (arguments["action"]?.lowercase()) {
+        if (tool == "symlink_manager") return when (arguments["action"]?.trim()?.lowercase()) {
             "create", "remove" -> Kind.MUTATION
             "inspect" -> Kind.READ
             else -> Kind.OTHER
         }
+        if (tool == "github_manager" &&
+            arguments["action"]?.trim()?.equals("read_file", ignoreCase = true) == true) return Kind.READ
         val known = classify(tool)
         if (known != Kind.OTHER || tool !in COMMAND_TOOLS) return known
         val command = arguments.entries.filter { it.key.lowercase() in COMMAND_ARGUMENTS }
