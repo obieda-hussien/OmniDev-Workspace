@@ -113,7 +113,7 @@ class FinishProtocolTest {
     @Test fun `identical original request and goal are rendered and reserved only once`() {
         val same = "Implement the requested change and preserve the public API."
         val state = RunState(same, RunEvidenceLedger("same-goal"), activeUserConstraints = same)
-        assertFalse(state.render().contains("[ACTIVE USER CONSTRAINTS"))
+        assertFalse(state.render().contains("ACTIVE USER CONSTRAINTS"))
         assertEquals(0, state.activeConstraintChars)
     }
     @Test fun `identical long original request remains visible when goal is truncated`() {
@@ -122,7 +122,7 @@ class FinishProtocolTest {
         val state = RunState(same, RunEvidenceLedger("same-long-goal"), activeUserConstraints = same)
         val rendered = state.render()
         assertTrue(rendered.contains("GOAL: " + same.take(RunState.GOAL_CHARS)))
-        assertTrue(rendered.contains("[ACTIVE USER CONSTRAINTS"))
+        assertTrue(rendered.contains("ACTIVE USER CONSTRAINTS"))
         assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
         assertEquals(same.trim().length, state.activeConstraintChars)
     }
@@ -141,7 +141,7 @@ class FinishProtocolTest {
             originalRequest = original
         )
         val modelInput = runtime.stateMessages(2).single().content
-        assertTrue(modelInput.contains("[ACTIVE USER CONSTRAINTS"))
+        assertTrue(modelInput.contains("ACTIVE USER CONSTRAINTS"))
         assertTrue(modelInput.contains("NEVER change the public API and keep Lite free of privileged capabilities."))
         assertTrue(runtime.inputReserveTokens() >= (original.length + 1) / 2)
     }
