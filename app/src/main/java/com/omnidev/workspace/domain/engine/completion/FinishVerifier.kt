@@ -213,7 +213,7 @@ object FinishVerifier {
             .filter { it.kind == EvidenceKinds.Kind.READ && it.outcome == Outcome.OK }
             .mapNotNull { EvidenceKinds.pathOf(it.target) }
             .filter { it.substringAfterLast('/').equals(expected, ignoreCase = true) }
-            .map { it.lowercase() }.distinct().toList()
+            .map { it.replace('\\', '/').trimStart('/').lowercase() }.distinct().toList()
         return observed.substringAfterLast('/') == expected && matches.size == 1 && matches.single() == observed
     }
 
