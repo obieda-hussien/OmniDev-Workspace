@@ -72,7 +72,7 @@ internal class VideoProgress(private val goal: String) {
     private var results = false
     private var player = false
     private var transcript = false
-    private val terms = (topic.find(goal) ?: beforePlatform.find(goal) ?: searchedOnPlatform.find(goal))
+    private val terms = (topic.find(goal) ?: beforePlatform.find(goal) ?: searchedOnPlatform.find(goal) ?: youtubeFirstSearch.find(goal))
         ?.groupValues?.get(1)?.lowercase()?.let { text ->
         words.findAll(text).map { it.value }.filter { it.length >= 2 }.take(4).toList()
     }.orEmpty()
@@ -100,16 +100,22 @@ internal class VideoProgress(private val goal: String) {
     // Without an extractable topic there is nothing to match against, so the tree itself is accepted
     // and only the player association below stays strict.
     private fun youtubeNodes(output: String): String? {
+        // A package/activity match without an extracted topic cannot identify the requested video.
+        if (terms.isEmpty()) return null
         val body = output.take(32000)
         val header = tree.find(body) ?: return null
-        return body.substring(header.range.last + 1).takeIf { terms.isEmpty() || matches(it) }
+        return body.substring(header.range.last + 1).takeIf(::matches)
     }
 
     // A results screen with a mini-player also shows player controls, so a player marker alone does
     // not prove the requested video is the one playing. Require the topic outside the search field.
     private fun playerObserved(body: String, nodes: String): Boolean {
-        if (!playerMarker.containsMatchIn(nodes)) return false
-        if (terms.isEmpty()) return screenOf(body)?.equals("Watch", ignoreCase = true) == true
+        if (terms.isEmpty() || !playerMarker.containsMatchIn(nodes)) return false
+        val activity = screenOf(body).orEmpty()
+        // Do not accept a results-page mini-player. The matching title must be observed on the
+        // dedicated watch/player activity, outside the editable search field.
+        if (!activity.contains("watch", ignoreCase = true) && !activity.contains("player", ignoreCase = true))
+            return false
         return nodes.lineSequence().any { line -> !searchField.containsMatchIn(line) && matches(line) }
     }
 
@@ -165,6 +171,8 @@ internal class VideoProgress(private val goal: String) {
         private val topic = Regex("""(?i)(?:يوتيوب\s+(?:لـ?|عن)\s*|youtube(?: video)?\s+(?:about|for|on)\s+)(.+?)(?=\s+(?:و?\s*(?:افتح|شغل|قولي|لخص)|and\b|then\b)|[،,\n.!؟]|$)""")
         private val beforePlatform = Regex("""(?i)(?:video about|video for|فيديو عن)\s+(.+?)\s+(?:on youtube|على ال?يوتيوب|على يوتيوب)""")
         private val searchedOnPlatform = Regex("""(?i)(?:\b(?:search|find|look)\s+(?:for\s+)?|(?:ابحث|تبحث|دور|دورلي|ابحثلي)\s*(?:لي)?\s*(?:عن|على|علي|في)?\s*)(.+?)\s+(?:on|in|على|في|علي)\s+(?:the\s+)?(?:youtube|يوتيوب)""")
+        // Also accept the common reverse ordering: "Search YouTube <topic> and open it".
+        private val youtubeFirstSearch = Regex("""(?i)\b(?:search|find|look)\s+(?:for\s+)?(?:on\s+)?(?:the\s+)?youtube\s+(?:for\s+)?(.+?)(?=\s+(?:and|then)\s+(?:open|play|watch|summari[sz]e)\b|[،,\n.!؟]|$)""")
         private val words = Regex("""[\p{L}\p{N}]+""")
         private const val VIDEO = """https://(?:(?:www\.|m\.)?youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})(?:[&?][^\s]*)?"""
         private val videoUrl = Regex(VIDEO)
