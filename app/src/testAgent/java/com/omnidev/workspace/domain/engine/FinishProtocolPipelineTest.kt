@@ -175,7 +175,8 @@ class FinishProtocolPipelineTest {
             runIdentity = RunIdentity(taskKind = TaskKind.ANALYSIS, requireExecution = true)).toList()
         val report = events.final().completion!!
         assertEquals(FinishStatus.COMPLETED, report.status)
-        assertTrue(lastState!!.contains("GOAL: $readOnlyTask"))
+        assertTrue(lastState!!.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint even after steering):\\n$readOnlyTask"))
+        assertTrue(lastState!!.contains("CURRENT GOAL (updated by steering; distinct from the original request): $readOnlyTask"))
         assertTrue(lastState!!.contains("c39") || lastState!!.contains("c40"))
     }
 
