@@ -68,11 +68,12 @@ internal class VideoProgress(private val goal: String) {
     private val candidates = mutableSetOf<String>()
     private val contents = mutableSetOf<String>()
     private var opened: String? = null
-    private var failedQuery: Int? = null
+    private val failedQueries = mutableListOf<Int>()
     private var results = false
     private var player = false
     private var transcript = false
-    private val terms = (topic.find(goal) ?: beforePlatform.find(goal))?.groupValues?.get(1)?.lowercase()?.let { text ->
+    private val terms = (topic.find(goal) ?: beforePlatform.find(goal) ?: searchedOnPlatform.find(goal))
+        ?.groupValues?.get(1)?.lowercase()?.let { text ->
         words.findAll(text).map { it.value }.filter { it.length >= 2 }.take(4).toList()
     }.orEmpty()
 
@@ -80,26 +81,39 @@ internal class VideoProgress(private val goal: String) {
 
     @Synchronized fun failed(call: ToolCall, seq: Int) {
         if (call.name == VideoRequest.SOCIAL && call.arguments["action"] == "search_youtube" &&
-            terms.isNotEmpty() && matches(call.arguments["query"].orEmpty())) failedQuery = seq
+            terms.isNotEmpty() && matches(call.arguments["query"].orEmpty()) && seq !in failedQueries)
+            failedQueries.add(seq)
     }
 
-    // A successful YouTube read can resolve one earlier failed search for this topic.
-    // Never attach a recovery marker to an unrelated UI observation or an application launch.
+    // A successful YouTube read proves the topic was searched, so it resolves every earlier failed
+    // search for that topic rather than only the newest one. Never attach a recovery marker to an
+    // unrelated UI observation or an application launch.
     @Synchronized fun recoveredSearch(call: ToolCall, output: String): String {
-        if (failedQuery == null || call.name != "semantic_ui" || call.arguments["action"] != "dump_tree") return ""
+        if (failedQueries.isEmpty() || call.name != "semantic_ui" || call.arguments["action"] != "dump_tree") return ""
         val nodes = youtubeNodes(output) ?: return ""
         if (!resultMarker.containsMatchIn(nodes) && !playerMarker.containsMatchIn(nodes)) return ""
-        val receipt = " resolvedSearch=$failedQuery"
-        failedQuery = null
+        val receipt = " resolvedSearch=" + failedQueries.sorted().joinToString(",")
+        failedQueries.clear()
         return receipt
     }
 
+    // Without an extractable topic there is nothing to match against, so the tree itself is accepted
+    // and only the player association below stays strict.
     private fun youtubeNodes(output: String): String? {
-        if (terms.isEmpty()) return null
         val body = output.take(32000)
         val header = tree.find(body) ?: return null
-        return body.substring(header.range.last + 1).takeIf(::matches)
+        return body.substring(header.range.last + 1).takeIf { terms.isEmpty() || matches(it) }
     }
+
+    // A results screen with a mini-player also shows player controls, so a player marker alone does
+    // not prove the requested video is the one playing. Require the topic outside the search field.
+    private fun playerObserved(body: String, nodes: String): Boolean {
+        if (!playerMarker.containsMatchIn(nodes)) return false
+        if (terms.isEmpty()) return screenOf(body)?.equals("Watch", ignoreCase = true) == true
+        return nodes.lineSequence().any { line -> !searchField.containsMatchIn(line) && matches(line) }
+    }
+
+    private fun screenOf(body: String) = screen.find(body)?.groupValues?.get(1)?.trim()
 
     @Synchronized fun observe(call: ToolCall, output: String) {
         val action = call.arguments["action"]
@@ -123,7 +137,7 @@ internal class VideoProgress(private val goal: String) {
         if (call.name != "semantic_ui" || action != "dump_tree") return
         val nodes = youtubeNodes(body) ?: return
         if (resultMarker.containsMatchIn(nodes)) results = true
-        if (playerMarker.containsMatchIn(nodes)) {
+        if (playerObserved(body, nodes)) {
             results = true
             player = true
             if (transcriptMarker.containsMatchIn(nodes) && timedLine.findAll(nodes).take(2).count() == 2)
@@ -141,12 +155,16 @@ internal class VideoProgress(private val goal: String) {
     }
 
     companion object {
-        fun resolves(tool: String, target: String, seq: Int, laterTool: String, laterTarget: String): Boolean =
-            tool == VideoRequest.SOCIAL && target == "action=search_youtube" && laterTool == "semantic_ui" &&
-                laterTarget == "action=dump_tree resolvedSearch=$seq"
+        fun resolves(tool: String, target: String, seq: Int, laterTool: String, laterTarget: String): Boolean {
+            if (tool != VideoRequest.SOCIAL || target != "action=search_youtube" || laterTool != "semantic_ui") return false
+            val marker = "action=dump_tree resolvedSearch="
+            if (!laterTarget.startsWith(marker)) return false
+            return laterTarget.removePrefix(marker).split(',').any { it.trim().toIntOrNull() == seq }
+        }
 
         private val topic = Regex("""(?i)(?:يوتيوب\s+(?:لـ?|عن)\s*|youtube(?: video)?\s+(?:about|for|on)\s+)(.+?)(?=\s+(?:و?\s*(?:افتح|شغل|قولي|لخص)|and\b|then\b)|[،,\n.!؟]|$)""")
         private val beforePlatform = Regex("""(?i)(?:video about|video for|فيديو عن)\s+(.+?)\s+(?:on youtube|على ال?يوتيوب|على يوتيوب)""")
+        private val searchedOnPlatform = Regex("""(?i)(?:\b(?:search|find|look)\s+(?:for\s+)?|(?:ابحث|تبحث|دور|دورلي|ابحثلي)\s*(?:لي)?\s*(?:عن|على|علي|في)?\s*)(.+?)\s+(?:on|in|على|في|علي)\s+(?:the\s+)?(?:youtube|يوتيوب)""")
         private val words = Regex("""[\p{L}\p{N}]+""")
         private const val VIDEO = """https://(?:(?:www\.|m\.)?youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})(?:[&?][^\s]*)?"""
         private val videoUrl = Regex(VIDEO)
@@ -156,6 +174,8 @@ internal class VideoProgress(private val goal: String) {
         private val resultMarker = Regex("""(?i)\bviews\b|مشاهدة|مشاهدات""")
         private val playerMarker = Regex("""(?i)\bpause video\b|\bvideo player\b|إيقاف الفيديو مؤقت|مشغل الفيديو|player_control""")
         private val transcriptMarker = Regex("""(?i)\btranscript\b|النص المكتوب|نص الفيديو""")
+        private val screen = Regex("""(?m)^App: com\.google\.android\.youtube / (.+)$""")
+        private val searchField = Regex("""(?i)edittext|searchview|search box|search field|\bsearch\b|بحث|شريط البحث""")
         private val timedLine = Regex("""(?m)\b\d{1,2}:\d{2}\b[^\n]{8,}""")
     }
 }

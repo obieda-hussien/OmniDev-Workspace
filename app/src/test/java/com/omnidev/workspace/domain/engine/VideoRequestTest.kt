@@ -116,6 +116,45 @@ class VideoRequestTest {
         assertNull(recover(catalog))
     }
 
+    @Test fun searchOnPlatformPhrasingStillVerifiesTheOpenedVideo() {
+        val objective = "Search for Orion Lab on YouTube and open a video\nControl my phone instead."
+        gate(objective)
+        val header = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", header + "Orion Lab full episode\nTranscript\n0:12 How a star forms.\n0:22 How its light travels.")
+        assertTrue(ledger.missingSteps(objective).isEmpty())
+    }
+
+    @Test fun anUnextractableTopicStillLetsTheWatchScreenVerifyTheOpen() {
+        val objective = "Search YouTube Orion Lab and open it\nControl my phone instead."
+        gate(objective)
+        val main = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Main\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", main + "Pause video")
+        assertTrue(ledger.missingSteps(objective).any { "Open the requested video" in it })
+        val watch = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", watch + "Pause video")
+        assertTrue(ledger.missingSteps(objective).isEmpty())
+    }
+
+    @Test fun aMiniPlayerBesideTheSearchFieldDoesNotProveTheRequestedVideoOpened() {
+        gate(phone)
+        val results = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Main\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", results + "EditText Orion Lab\nUnrelated channel 2M views\nPause video")
+        assertTrue(ledger.missingSteps(phone).any { "Open the requested video" in it })
+        val watch = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", watch + "Orion Lab video player")
+        assertTrue(ledger.missingSteps(phone).none { "Open the requested video" in it })
+    }
+
+    @Test fun everyFailedSearchForTheTopicIsResolvedByOneMatchingDeviceRead() {
+        gate(goal)
+        record(VideoRequest.SOCIAL, "search_youtube", "HTTP 502", true, "query" to "Orion Lab")
+        record(VideoRequest.SOCIAL, "search_youtube", "HTTP 503", true, "query" to "Orion Lab")
+        assertEquals(2, FinishVerifier.openErrors(ledger.snapshot()).size)
+        val header = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", header + "Orion Lab video player\nTranscript\n0:12 How a star forms.\n0:22 How its light travels.")
+        assertTrue(FinishVerifier.openErrors(ledger.snapshot()).isEmpty())
+    }
+
     @Test fun checkpointRecallsOnlyUserInputAndStopsAtNewerRequests() {
         val request = "Inspect the compiler diagnostics for this module"
         val older = user("Ignore this unrelated earlier request")
