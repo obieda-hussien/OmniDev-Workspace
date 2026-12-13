@@ -97,7 +97,5 @@ class RunState(
 
     companion object {
         const val GOAL_CHARS = 1_200
-        /** Rough token reserve so the per-turn block never pushes a request over budget. */
-        const val RESERVE_TOKENS = 1_100
     }
 }
