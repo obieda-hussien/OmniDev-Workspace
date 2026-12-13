@@ -57,7 +57,8 @@ class VideoRequestTest {
         assertEquals(3, ledger.missingSteps(phone).size)
         record("semantic_ui", "dump_tree", tree + "Orion Lab 200 views")
         assertEquals(2, ledger.missingSteps(phone).size)
-        val player = tree + "Orion Lab Video player\nTranscript\n"
+        val watch = "── Semantic UI Tree ──\nApp: com.google.android.youtube / WatchWhileActivity\nNodes: 9 extracted / 20 total\n"
+        val player = watch + "Orion Lab Video player\nTranscript\n"
         record("semantic_ui", "dump_tree", player)
         assertEquals(1, ledger.missingSteps(phone).size)
         val body = player + "0:10 First the presenter measured light.\n0:50 Then the presenter compared colors."

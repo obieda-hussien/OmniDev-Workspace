@@ -168,7 +168,7 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/VideoRequest.kt": {
-    "sha256": "4b841663f581a5e5be131ffbd67e4fc249496fdf3237b4de3ca0afd2459a779f",
+    "sha256": "89f47d69ab11beaeac1378ef07341bf8e2d7faaa25485c6fbf0b616c531c7c8a",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/UnfulfilledPromiseDetector.kt": {
