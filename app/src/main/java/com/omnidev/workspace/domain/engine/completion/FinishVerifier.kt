@@ -184,13 +184,13 @@ object FinishVerifier {
 
     private fun requiredReadPath(criterion: String): String? {
         // A URL is a resource reference, not a repository/file path. Keep legacy evidence validation.
-        if (Regex("""(?i)(?:\\bhttps?://|\\bftp://|\\bwww\\.)""").containsMatchIn(criterion)) return null
-        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\\s+(?:the\\s+|الملف\\s+|ملف\\s+)?[`\"']?([A-Za-z0-9_./-]+\\.[A-Za-z0-9_-]{1,12})""").find(criterion)
+        if (Regex("""(?i)(?:\bhttps?://|\bftp://|\bwww\.)""").containsMatchIn(criterion)) return null
+        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\s+(?:the\s+|الملف\s+|ملف\s+)?["']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
             ?: return null
         val candidate = match.groupValues[1]
-        if (Regex("""(?i)^(?:[a-z][a-z0-9+.-]*://|www\\.)""").containsMatchIn(candidate) ||
-            Regex("""(?i)^[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+(?:/|[?#])""").containsMatchIn(candidate)) return null
-        return candidate.replace('\\\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
+        if (Regex("""(?i)^(?:[a-z][a-z0-9+.-]*://|www\.)""").containsMatchIn(candidate) ||
+            Regex("""(?i)^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/|[?#])""").containsMatchIn(candidate)) return null
+        return candidate.replace('\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
     }
     private fun requiredContent(criterion: String): String? =
         Regex("""(?i)(?:containing|contains|with content|must contain|يحتوي على|متضمن)\s+[`"']([^\`"']{1,80})[`"']""")
