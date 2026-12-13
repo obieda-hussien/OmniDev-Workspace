@@ -130,10 +130,20 @@ object FinishVerifier {
         ctx.taskCriteria.forEachIndexed { index, text ->
             val key = "A" + (index + 1)
             val claim = request.claims.firstOrNull { it.key == key }
-            val valid = claim?.evidenceIds.orEmpty().filter { id -> byId[normalize(id)]?.let { it.outcome == Outcome.OK && it.runId == ctx.runId && it.workerId == ctx.workerId } == true }
-            val met = claim != null && valid.isNotEmpty()
-            results += CriterionResult(AcceptanceCriterion(key, text, AcceptanceCriterion.Source.TASK), met, valid,
-                if (met) null else if (claim == null) "not claimed" else "no valid evidence")
+            val valid = claim?.evidenceIds.orEmpty().mapNotNull { id ->
+                byId[normalize(id)]?.takeIf { it.outcome == Outcome.OK && it.runId == ctx.runId && it.workerId == ctx.workerId }
+            }
+            val requiredPath = requiredReadPath(text)
+            val matching = if (requiredPath == null) valid else valid.filter { ref ->
+                ref.kind == EvidenceKinds.Kind.READ &&
+                    sameFileTarget(requiredPath, EvidenceKinds.pathOf(ref.target), ctx.evidence) &&
+                    requiredContent(text)?.let { expected -> ref.evidence.contains(expected, ignoreCase = true) } != false
+            }
+            val met = claim != null && matching.isNotEmpty()
+            val validIds = matching.map { it.citeId }
+            results += CriterionResult(AcceptanceCriterion(key, text, AcceptanceCriterion.Source.TASK), met, validIds,
+                if (met) null else if (claim == null) "not claimed" else if (requiredPath != null)
+                    "no successful read evidence for the requested file and required content" else "no valid evidence")
             if (!met) problems += "acceptance item $key has no valid evidence"
         }
 
@@ -170,6 +180,29 @@ object FinishVerifier {
                     r.tool !in FILE_METADATA_READS && EvidenceKinds.pathOf(r.target) == path
             }
         }
+    }
+
+    private fun requiredReadPath(criterion: String): String? {
+        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\s+(?:the\s+|الملف\s+|ملف\s+)?[`"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
+            ?: return null
+        return match.groupValues[1].replace('\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
+    }
+
+    private fun requiredContent(criterion: String): String? =
+        Regex("""(?i)(?:containing|contains|with content|must contain|يحتوي على|متضمن)\s+[`"']([^\`"']{1,80})[`"']""")
+            .find(criterion)?.groupValues?.get(1)
+
+    private fun sameFileTarget(requested: String, actual: String?, evidence: List<EvidenceRef>): Boolean {
+        if (actual.isNullOrBlank()) return false
+        val expected = requested.trimStart('/').lowercase()
+        val observed = actual.replace('\\', '/').trimStart('/').lowercase()
+        if (expected.contains('/')) return observed == expected || observed.endsWith("/$expected")
+        val matches = evidence.asSequence()
+            .filter { it.kind == EvidenceKinds.Kind.READ && it.outcome == Outcome.OK }
+            .mapNotNull { EvidenceKinds.pathOf(it.target) }
+            .filter { it.substringAfterLast('/').equals(expected, ignoreCase = true) }
+            .map { it.lowercase() }.distinct().toList()
+        return observed.substringAfterLast('/') == expected && matches.size == 1 && matches.single() == observed
     }
 
     private fun normalize(raw: String) = raw.trim().trim('[', ']', '"', '\'', '`').let {

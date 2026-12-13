@@ -68,6 +68,15 @@ class FinishProtocolTest {
         assertTrue(r.gate.implicit("Full explanation") is GateResult.Publish)
     }
 
+    @Test fun `finish_rejects_successful_evidence_for_wrong_target`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt"))
+        r.run("wrong", "read_file", mapOf("path" to "/workspace/B.txt"), "contents of B")
+        assertTrue(r.finish("status" to "completed", "summary" to "read the file", "criteria" to "A1 => wrong") is GateResult.Reject)
+        r.run("right", "read_file", mapOf("path" to "/workspace/A.txt"), "contents of A")
+        val accepted = r.finish("status" to "completed", "summary" to "read the file", "criteria" to "A1 => right")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
     // 1. Model says it executed without any tool call.
     @Test fun `text claiming execution with no tool call is rejected then downgraded to incomplete`() {
         val r = rig()
