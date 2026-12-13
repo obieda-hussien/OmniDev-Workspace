@@ -6,6 +6,7 @@ import com.omnidev.workspace.data.model.AIModel
 import com.omnidev.workspace.data.model.ModelProvider
 import com.omnidev.workspace.domain.engine.IterationPlan
 import com.omnidev.workspace.domain.engine.RuntimeBackendLedger
+import com.omnidev.workspace.domain.engine.ContextCompressor
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import org.junit.Assert.*
@@ -231,7 +232,7 @@ class FinishProtocolTest {
         val doubleReservedPlan = IterationPlan.compute(
             basePrompt, RuntimeBackendLedger(), emptyList(), false, edgeModel,
             desiredOutputBudget = 256, contextWindowBuffer = 0,
-            inputReserveTokens = measuredStateTokens + RunState.RESERVE_TOKENS
+            inputReserveTokens = measuredStateTokens + 1_100
         )
         assertTrue(doubleReservedPlan.inputBudget < 0)
     }
