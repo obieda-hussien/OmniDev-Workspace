@@ -52,6 +52,17 @@ class FinishProtocolTest {
         assertTrue(result.report.verified)
     }
 
+    @Test fun `egyptian_kollo_requires_same_readme_coverage_as_bilkamal_and_whole`() {
+        val r = rig()
+        r.state.goal = "اقرأ README كله من https://github.com/example/project"
+        val args = mapOf("repo" to "example/project", "path" to "README.md", "action" to "read_file")
+        val revision = "File SHA-256: " + "c".repeat(64) + "\n"
+        r.run("first", "github_manager", args, revision + "1: Intro\n[Partial file; next start_line=2]")
+        assertTrue(r.gate.implicit("ملخص README") is GateResult.Reject)
+        r.run("second", "github_manager", args + ("start_line" to "2"), revision + "2: End\n[End of file]")
+        assertTrue(r.gate.implicit("ملخص README") is GateResult.Publish)
+    }
+
     @Test fun `detailed README requires contiguous pages through EOF`() {
         val r = rig()
         r.state.goal = "Explain the README of https://github.com/example/project in detail"
