@@ -125,7 +125,7 @@ class AgentExecutionRepairTest {
             }, config = config.copy(enableRetry = true, maxRetries = 1, baseRetryDelayMs = 0L))
         val events = pipeline.execute("Inspect repository", modelId = "gpt-4o-mini", scopePath = "/tmp",
             runIdentity = identity("discard-interrupted-proposal")).toList()
-        assertEquals(2, attempts)
+        assertEquals(events.toString(), 2, attempts)
         assertEquals(0, executions)
         assertTrue(events.none { it is AgentEvent.StreamChunk })
         assertFalse(events.filterIsInstance<AgentEvent.FinalAnswer>().single().completion!!.verified)

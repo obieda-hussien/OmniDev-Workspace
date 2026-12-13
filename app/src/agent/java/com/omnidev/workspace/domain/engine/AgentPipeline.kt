@@ -1362,6 +1362,10 @@ When improving: keep every other sentence, the structure, the language and the l
                     // Only a hidden protocol draft can be discarded without duplicating visible prose.
                     // Retry this provider request once inside the existing budget. No tool is replayed.
                     val cause = if (error is com.omnidev.workspace.data.network.PartialCompletionException) error.cause else error
+                    // DIAGNOSTIC (temporary): record the guard inputs for the hidden-draft retry.
+                    onRetry("draft hidden=" + draftStream.hiddenEnvelope + " emitted=" + emitted +
+                        " attempt=" + normalAttempt + "/" + normalMaxAttempts +
+                        " cause=" + cause::class.java.simpleName + " msg=" + cause.message)
                     if (draftStream.hiddenEnvelope && !retriedHiddenDraft && normalAttempt < normalMaxAttempts - 1 &&
                         cause is java.io.IOException && !ProviderRetryPolicy.isDnsUnavailable(cause) &&
                         !isPermanentRequestError(cause.message.orEmpty()) && cause !is com.omnidev.workspace.data.network.RateLimitException) {
