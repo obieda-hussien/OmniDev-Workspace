@@ -1361,7 +1361,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 if (emitted || error is com.omnidev.workspace.data.network.PartialCompletionException) {
                     // Only a hidden protocol draft can be discarded without duplicating visible prose.
                     // Retry this provider request once inside the existing budget. No tool is replayed.
-                    val cause = if (error is com.omnidev.workspace.data.network.PartialCompletionException) error.cause else error
+                    val cause = (if (error is com.omnidev.workspace.data.network.PartialCompletionException) error.cause else error) ?: error
                     // DIAGNOSTIC (temporary): record the guard inputs for the hidden-draft retry.
                     onRetry("draft hidden=" + draftStream.hiddenEnvelope + " emitted=" + emitted +
                         " attempt=" + normalAttempt + "/" + normalMaxAttempts +
