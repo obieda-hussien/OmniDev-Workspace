@@ -136,10 +136,9 @@ class FinishRuntime private constructor(
 
     fun inputReserveTokens(iteration: Int): Int = if (policy.enforce) {
         // The state message is appended after ContextCompressor trims conversation history.
-        // Reserve its complete, current size first so neither the immutable original request
-        // nor the growing evidence ledger is pushed beyond the model's input budget.
-        val runtimeStateTokens = stateMessages(iteration).sumOf(ContextCompressor::estimatedTokens)
-        RunState.RESERVE_TOKENS + runtimeStateTokens
+        // Its measured size is the complete reserve: adding RunState.RESERVE_TOKENS here would
+        // count the same state-block cost twice and can reject requests that otherwise fit.
+        stateMessages(iteration).sumOf(ContextCompressor::estimatedTokens)
     } else 0
 
     /** finish_task is a control signal: exposed to the model, intercepted before execution. */
