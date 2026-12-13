@@ -86,7 +86,7 @@ class FinishGate(
                 "action=read_file" in fields && "path=README.md" in fields && fields.any { it.equals("repo=$repo", true) }
         }) return reject("Read README.md from $repo with github_manager read_file, or report the blocker.", request.claims)
         if (repo != null && request.status == FinishStatus.COMPLETED &&
-            Regex("""(?i)in detail|detailed|entire|whole|بالتفصيل|بالكامل|كله|كلها|كامل""").containsMatchIn(state.goal)) {
+            Regex("""(?i)in detail|detailed|entire|whole|بالتفصيل|بالكامل|\u0643\u0644\u0647|\u0643\u0644\u0647\u0627|\u0643\u0627\u0645\u0644""").containsMatchIn(state.goal)) {
             val pages = ledger.snapshot().asSequence().filter {
                 val fields = it.target.split(' ')
                 it.outcome == RunEvidenceLedger.Outcome.OK && it.tool == "github_manager" &&
