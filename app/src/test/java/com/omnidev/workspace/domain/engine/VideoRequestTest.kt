@@ -124,15 +124,26 @@ class VideoRequestTest {
         assertTrue(ledger.missingSteps(objective).isEmpty())
     }
 
-    @Test fun anUnextractableTopicStillLetsTheWatchScreenVerifyTheOpen() {
+    @Test fun youtubeFirstQueryOrderingExtractsTheTopicAndVerifiesOnlyTheMatchingWatchScreen() {
         val objective = "Search YouTube Orion Lab and open it\nControl my phone instead."
         gate(objective)
         val main = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Main\nNodes: 9 extracted / 20 total\n"
-        record("semantic_ui", "dump_tree", main + "Pause video")
+        record("semantic_ui", "dump_tree", main + "EditText: \"Orion Lab\"\nOrion Lab 200 views\nPause video")
         assertTrue(ledger.missingSteps(objective).any { "Open the requested video" in it })
         val watch = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
-        record("semantic_ui", "dump_tree", watch + "Pause video")
+        record("semantic_ui", "dump_tree", watch + "Different channel\nPause video")
+        assertTrue(ledger.missingSteps(objective).any { "Open the requested video" in it })
+        record("semantic_ui", "dump_tree", watch + "Orion Lab full episode\nPause video")
         assertTrue(ledger.missingSteps(objective).isEmpty())
+    }
+
+    @Test fun anUnextractableTopicCannotBeVerifiedByAnUnrelatedWatchScreen() {
+        val objective = "Search YouTube and open it\nControl my phone instead."
+        gate(objective)
+        val watch = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
+        record("semantic_ui", "dump_tree", watch + "Unrelated channel\nPause video")
+        assertTrue(ledger.missingSteps(objective).any { "Verify matching YouTube results" in it })
+        assertTrue(ledger.missingSteps(objective).any { "Open the requested video" in it })
     }
 
     @Test fun aMiniPlayerBesideTheSearchFieldDoesNotProveTheRequestedVideoOpened() {
