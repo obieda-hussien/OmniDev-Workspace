@@ -191,7 +191,7 @@ object FinishVerifier {
     }
 
     private fun requiredReadPath(criterion: String): String? {
-        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\s+(?:the\s+|الملف\s+|ملف\s+)?[\x60"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
+        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\s+(?:the\s+(?:file\s+)?|الملف\s+|ملف\s+)?[\x60"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
             ?: return null
         val candidate = match.groupValues[1]
         // A URL is not a local/repository file target. Leave URL-only criteria on the legacy
