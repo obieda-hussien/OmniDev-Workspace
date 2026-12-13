@@ -116,6 +116,17 @@ class FinishProtocolTest {
         assertFalse(state.render().contains("[ACTIVE USER CONSTRAINTS"))
         assertEquals(0, state.activeConstraintChars)
     }
+    @Test fun `identical long original request remains visible when goal is truncated`() {
+        val same = "Keep this invariant. " + "context ".repeat(220) +
+            " NEVER change the public API or remove Lite runtime boundaries."
+        val state = RunState(same, RunEvidenceLedger("same-long-goal"), activeUserConstraints = same)
+        val rendered = state.render()
+        assertTrue(rendered.contains("GOAL: " + same.take(RunState.GOAL_CHARS)))
+        assertTrue(rendered.contains("[ACTIVE USER CONSTRAINTS"))
+        assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
+        assertEquals(same.trim().length, state.activeConstraintChars)
+    }
+
     @Test fun `compaction_preserves_earlier_active_user_constraint_in_model_input`() {
         val original = "Implement the task. " + "context ".repeat(260) +
             "NEVER change the public API and keep Lite free of privileged capabilities."
