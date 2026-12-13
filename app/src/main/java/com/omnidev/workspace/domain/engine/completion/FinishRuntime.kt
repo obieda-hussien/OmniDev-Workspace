@@ -106,8 +106,8 @@ class FinishRuntime private constructor(
     fun setGoal(goal: String) {
         if (state.goal != goal) {
             if (planner != null) planner?.redirect(goal) else recorder?.replan("steering: the user changed the objective", goal)
+            state.goal = goal
         }
-        state.goal = goal
     }
 
     /** Persists the run's end (verdict or interruption) when its job completes, even on cancellation. */
@@ -129,8 +129,13 @@ class FinishRuntime private constructor(
     fun keepsText(): Boolean = verdict?.let { it.status != FinishStatus.COMPLETED } == true
     /** True when a verdict exists, so the stall detector must not re-judge the accepted text. */
     fun hasVerdict(): Boolean = verdict != null
-    fun inputReserveTokens(): Int = if (policy.enforce) {
-        RunState.RESERVE_TOKENS + ((state.activeConstraintChars + 1) / 2) +
+    private fun hasRuntimeState(iteration: Int): Boolean =
+        policy.enforce && (iteration > 1 || DeviceWorkflow.tracked(state.goal) ||
+            ledger.size() > 0 || planner?.active == true)
+
+    fun inputReserveTokens(iteration: Int): Int = if (policy.enforce) {
+        RunState.RESERVE_TOKENS +
+            (if (hasRuntimeState(iteration)) (state.activeConstraintChars + 1) / 2 else 0) +
             (if (planner?.active == true) 1_900 else 0)
     } else 0
 
@@ -145,7 +150,7 @@ class FinishRuntime private constructor(
 
     /** Runtime-owned Goal/Plan/Ledger/Next Action, appended fresh to every request and never stored in history. */
     fun stateMessages(iteration: Int): List<ChatMessage> =
-        if (policy.enforce && (iteration > 1 || DeviceWorkflow.tracked(state.goal) || ledger.size() > 0 || planner?.active == true))
+        if (hasRuntimeState(iteration))
             listOf(ChatMessage(MessageRole.USER, state.render() + "\n" + planner?.render().orEmpty() +
                 "\n" + ledger.missingSteps(state.goal).joinToString("\n"))) else emptyList()
 
