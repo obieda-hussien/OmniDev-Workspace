@@ -97,8 +97,7 @@ internal class VideoProgress(private val goal: String) {
         return receipt
     }
 
-    // Without an extractable topic there is nothing to match against, so the tree itself is accepted
-    // and only the player association below stays strict.
+    // A tree is usable only when it contains the extracted requested topic.
     private fun youtubeNodes(output: String): String? {
         // A package/activity match without an extracted topic cannot identify the requested video.
         if (terms.isEmpty()) return null
