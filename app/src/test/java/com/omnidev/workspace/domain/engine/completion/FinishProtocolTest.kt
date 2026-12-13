@@ -63,6 +63,15 @@ class FinishProtocolTest {
         assertTrue(r.gate.implicit("ملخص README") is GateResult.Publish)
     }
 
+    @Test fun `integration wording does not imply whole README coverage`() {
+        val r = rig()
+        r.state.goal = "اشرح README عن التكامل في https://github.com/example/project"
+        val args = mapOf("repo" to "example/project", "path" to "README.md", "action" to "read_file")
+        val revision = "File SHA-256: " + "d".repeat(64) + "\n"
+        r.run("full", "github_manager", args, revision + "1: Integration overview\n[End of file]")
+        assertTrue(r.gate.implicit("ملخص عن التكامل") is GateResult.Publish)
+    }
+
     @Test fun `detailed README requires contiguous pages through EOF`() {
         val r = rig()
         r.state.goal = "Explain the README of https://github.com/example/project in detail"
@@ -86,6 +95,18 @@ class FinishProtocolTest {
         r.run("right", "read_file", mapOf("path" to "/workspace/A.txt"), "contents of A")
         val accepted = r.finish("status" to "completed", "summary" to "read the file", "criteria" to "A1 => right")
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `read and open the file criteria bind to the requested path`() {
+        for (criterion in listOf("Read the file A.txt", "Open the file src/main/Foo.kt")) {
+            val path = if (criterion.contains("A.txt")) "/workspace/A.txt" else "/workspace/src/main/Foo.kt"
+            val r = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+            r.run("wrong", "read_file", mapOf("path" to "/workspace/Other.kt"), "unrelated")
+            assertTrue(r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => wrong") is GateResult.Reject)
+            r.run("right", "read_file", mapOf("path" to path), "file contents")
+            val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => right")
+            assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+        }
     }
 
     @Test fun `required file content uses exact typed lines and ignores display snippets`() {
@@ -160,6 +181,35 @@ class FinishProtocolTest {
         val accepted = r.finish("status" to "completed", "summary" to "read file", "criteria" to "A1 => file")
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
+    @Test fun `steering replaces active constraints instead of retaining the old request`() {
+        val old = "Original request that must no longer be active."
+        val state = RunState(old, RunEvidenceLedger("steering-state"), activeUserConstraints = old)
+        state.goal = "New corrected objective from the user."
+        val rendered = state.render()
+        assertTrue(rendered.contains("New corrected objective from the user."))
+        assertFalse(rendered.contains(old))
+        assertFalse(rendered.contains("ACTIVE USER CONSTRAINTS"))
+    }
+
+    @Test fun `first iteration does not reserve constraints when no state block is sent`() {
+        val original = "Long user request. " + "preserve this constraint. ".repeat(100)
+        val runtime = FinishRuntime.create(null, "review a design", signals(executionIntent = 0.8f), false, true,
+            "test-model", false, originalRequest = original)
+        assertTrue(runtime.stateMessages(1).isEmpty())
+        assertEquals(RunState.RESERVE_TOKENS, runtime.inputReserveTokens(1))
+        assertTrue(runtime.stateMessages(2).isNotEmpty())
+        assertTrue(runtime.inputReserveTokens(2) > RunState.RESERVE_TOKENS)
+    }
+
+    @Test fun `github manager read file is typed as read evidence and can satisfy file criteria`() {
+        assertEquals(EvidenceKinds.Kind.READ,
+            EvidenceKinds.classify("github_manager", mapOf("action" to "read_file", "path" to "A.txt")))
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Open the file A.txt"))
+        r.run("github-read", "github_manager", mapOf("action" to "read_file", "path" to "A.txt"), "file contents")
+        val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => github-read")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
     @Test fun `identical original request and goal are rendered and reserved only once`() {
         val same = "Implement the requested change and preserve the public API."
         val state = RunState(same, RunEvidenceLedger("same-goal"), activeUserConstraints = same)
