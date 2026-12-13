@@ -29,6 +29,12 @@ internal object GroundedContinuation {
         fun call(name: String, vararg args: Pair<String, String>) =
             ToolCall("continuation_$iteration", name, mapOf(*args), textProtocol = true)
 
+        // Only request a fresh read after a verified launch. Never invent taps or repeat a failed read.
+        if (VideoRequest.tracked(goal) && evidence.lastOrNull()?.let {
+                it.tool == "app_manager_tool" && it.outcome == RunEvidenceLedger.Outcome.OK &&
+                    it.target.split(' ').containsAll(listOf("action=launch_app", "packageName=" + VideoRequest.PACKAGE))
+            } == true) return call("semantic_ui", "action" to "dump_tree")
+
         val repo = ExecutionEnvironmentContext.readmeRepository(goal)
         if (repo != null && !tried("github_manager"))
             return call("github_manager", "action" to "read_file", "repo" to repo, "path" to "README.md")

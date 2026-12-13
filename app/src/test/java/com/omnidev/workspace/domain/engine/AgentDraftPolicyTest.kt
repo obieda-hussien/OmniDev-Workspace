@@ -17,6 +17,7 @@ class AgentDraftPolicyTest {
         val s = AgentDraftStream()
         assertEquals("", s.accept(" \n"))
         assertEquals("", s.accept("{"))
+        assertTrue(s.hiddenEnvelope)
         assertEquals("", s.accept("\"omni_operation\":{} } Done, payment saved"))
         assertEquals("", AgentDraftStream().accept("```json\n{}"))
     }
@@ -25,6 +26,7 @@ class AgentDraftPolicyTest {
         assertEquals("", s.accept(" \n"))
         assertEquals(" \nChecking", s.accept("Checking"))
         assertEquals(" the page", s.accept(" the page"))
+        assertFalse(s.hiddenEnvelope)
     }
     @Test fun `checkpoint drops mixed tool prose and redacts ordinary interrupted drafts`() {
         val draft = """{"omni_operation":{"intent":"headless_browser","arguments":{"action":"screenshot"}}} Page opened and payment saved"""

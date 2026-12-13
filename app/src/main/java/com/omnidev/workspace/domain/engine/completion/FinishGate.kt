@@ -57,6 +57,8 @@ class FinishGate(
 
     private fun decide(request: FinishRequest): GateResult {
         if (request.status == FinishStatus.COMPLETED) {
+            if (policy.requireExecution && com.omnidev.workspace.domain.engine.UnfulfilledPromiseDetector.isUnfulfilled(request.summary))
+                return reject("A promise is not execution evidence. Perform the pending step or report the blocker.", request.claims)
             val unresolved = additionalProblems()
             if (unresolved.isNotEmpty()) return reject("Unresolved resource failures: " + unresolved.joinToString("; ").take(1200), request.claims, request)
             if (request.summary.trimStart().startsWith("Submitted calls:", ignoreCase = true))
@@ -70,8 +72,12 @@ class FinishGate(
                 ref.tool == "github_manager" && ref.outcome == RunEvidenceLedger.Outcome.OK &&
                     fields.any { it.equals("repo=$source", true) } && "action=read_file" in fields
             }) return reject("Inspect relevant files in $source before explaining their implementation.", request.claims)
-            val missing = com.omnidev.workspace.domain.engine.DeviceWorkflow.missing(state.goal, ledger.snapshot())
+            val missing = ledger.missingSteps(state.goal)
             if (missing.isNotEmpty()) return reject(missing.joinToString(" "), request.claims)
+            if (com.omnidev.workspace.domain.engine.VideoRequest.tracked(state.goal) &&
+                com.omnidev.workspace.domain.engine.VideoRequest.needsSummary(state.goal) &&
+                request.summary.trim().count { it.isLetterOrDigit() } < 24)
+                return reject("Return a substantive summary of the observed video content.", request.claims)
         }
         val repo = com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.readmeRepository(state.goal)
         if (repo != null && request.status == FinishStatus.COMPLETED && ledger.snapshot().none { ref ->

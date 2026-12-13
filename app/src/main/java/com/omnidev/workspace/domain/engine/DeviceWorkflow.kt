@@ -40,6 +40,7 @@ internal object DeviceWorkflow {
         goal.trim().substringAfterLast('،').trim().let { actionFollowup.matches(it) }
 
     fun orderError(goal: String, evidence: List<EvidenceRef>, calls: List<com.omnidev.workspace.data.model.ToolCall>): String? {
+        VideoRequest.blocked(goal, calls)?.let { return it }
         if (SpotifyPlayback.requested(goal) != null && calls.any {
                 it.name == "media_control" && it.arguments["action"]?.lowercase() in setOf("play", "toggle", "next", "previous")
             }) return "A generic media command cannot select the requested song. Use the Spotify search UI and verify with media_control info."
@@ -77,7 +78,7 @@ internal object DeviceWorkflow {
             if (youtubeLaunch(goal) && ok.none { it.tool == "app_manager_tool" &&
                     it.target.split(' ').containsAll(listOf("action=launch_app", "packageName=com.google.android.youtube")) })
                 add("Open the requested YouTube app.")
-            if (youtubeSearch(goal) && ok.none { it.tool == "social_media_video" &&
+            if (youtubeSearch(goal) && !VideoRequest.tracked(goal) && ok.none { it.tool == "social_media_video" &&
                     "action=search_youtube" in it.target.split(' ') })
                 add("Use social_media_video search_youtube with the requested topic and cite a returned video. Report incomplete if results are unavailable.")
         }

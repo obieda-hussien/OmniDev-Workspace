@@ -12,7 +12,38 @@ object ExecutionEnvironmentContext {
     private val localRequest = Regex("""(?i)\blocal\b|محلي|ملفاتي|على جهازي""")
     private val continuation = Regex("""(?i)(?:ابد[أءا]|ابدئ|يا?لا|كمل|كمّل|continue|go ahead|start)(?: يا?لا)?[.!؟ ]*""")
 
+    private val resume = Regex("""(?i)(?:كمل|كمّل|تابع|continue|keep going|go on|resume)[.!؟ ]*""")
+    internal fun isResume(text: String) = resume.matches(text.trim())
+
+    // A checkpoint says that a task stopped. Only a user turn can supply its objective.
+    internal fun interruptedRequest(current: String, history: List<com.omnidev.workspace.data.model.ChatMessage>): String? {
+        if (!isResume(current)) return null
+        var pending = false
+        for (message in history.asReversed().take(32)) {
+            when (message.role) {
+                com.omnidev.workspace.data.model.MessageRole.ASSISTANT -> {
+                    if (pending) continue
+                    val response = message.content.trimStart()
+                    if (!response.startsWith("Execution checkpoint (auto-saved)") &&
+                        !response.startsWith("[Incomplete]") && !UnfulfilledPromiseDetector.isUnfulfilled(response)) return null
+                    pending = true
+                }
+                com.omnidev.workspace.data.model.MessageRole.USER -> {
+                    val request = (message.userInput ?: message.content).trim()
+                    if (isResume(request)) continue
+                    if (!pending || request.length !in 1..2000 || message.attachments.isNotEmpty() ||
+                        message.replyToMessageId != null) return null
+                    return request
+                }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
     fun effectiveObjective(current: String, history: List<com.omnidev.workspace.data.model.ChatMessage>): String {
+        VideoRequest.resolve(current, history)?.let { return it }
+        interruptedRequest(current, history)?.let { return it }
         if (SpotifyPlayback.isPlaybackContinuation(current)) {
             val prior = history.asReversed().asSequence()
                 .filter { it.role == com.omnidev.workspace.data.model.MessageRole.USER }
@@ -37,8 +68,10 @@ object ExecutionEnvironmentContext {
             if (previous != null) return DeviceWorkflow.searchContinuation(previous)
         }
         if (!continuation.matches(current.trim())) return current
-        val prior = history.lastOrNull { it.role == com.omnidev.workspace.data.model.MessageRole.USER &&
-            !continuation.matches(it.content.trim()) }?.content ?: return current
+        val prior = history.asReversed().asSequence()
+            .filter { it.role == com.omnidev.workspace.data.model.MessageRole.USER }
+            .take(12).map { it.userInput ?: it.content }
+            .firstOrNull { !continuation.matches(it.trim()) } ?: return current
         return if (readmeRepository(prior) != null) prior else current
     }
 
@@ -78,7 +111,8 @@ object ExecutionEnvironmentContext {
     }
 
     fun priorityNames(objective: String, observation: String?): List<String> =
-        GoogleServiceIntent.preferredTools(objective).ifEmpty {
+        if (VideoRequest.deviceOnly(objective)) listOf("semantic_ui", "app_manager_tool")
+        else GoogleServiceIntent.preferredTools(objective).ifEmpty {
             when {
                 SpotifyPlayback.requested(objective) != null -> listOf("semantic_ui", "app_manager_tool", "media_control", "screenshot_tool")
                 DeviceWorkflow.captureRequested(objective) && DeviceWorkflow.youtubeLaunch(objective) ->
@@ -102,7 +136,11 @@ object ExecutionEnvironmentContext {
             append("Open YouTube with app_manager_tool first and check its result before capturing the screen with screenshot_tool. ")
         }
         if (DeviceWorkflow.needsWeb(objective)) append("Use web_search for discovery. Do not scrape a search engine interstitial. Cite relevant results and identify the actual provider if the user requested a particular engine. For latest results use the current device year, unless the user specified a date. ")
-        if (DeviceWorkflow.youtubeSearch(objective)) append("Search using the requested terms with social_media_video(action=search_youtube, query=...). Recommend a returned title using known preferences, or state your assumption. If the user wants results on screen, inspect semantic_ui dump_tree for a localized search icon and verify the results screen. When an icon text lookup fails, inspect the current tree and its content descriptions before retrying. For requested visual inspection use visual_inspector if permitted; screenshot_tool only saves an image. If a step fails, return available results including the notification summary and specify the unfinished step. ")
+        if (VideoRequest.tracked(objective)) {
+            if (VideoRequest.deviceOnly(objective)) append("The user chose phone controls. Do not use social_media_video. ")
+            else append("If search_youtube fails, switch to authorized on-device controls. ")
+            append(VideoRequest.GUIDANCE)
+        } else if (DeviceWorkflow.youtubeSearch(objective)) append("Search using the requested terms with social_media_video(action=search_youtube, query=...). Recommend a returned title using known preferences, or state your assumption. If the user wants results on screen, inspect semantic_ui dump_tree for a localized search icon and verify the results screen. When an icon text lookup fails, inspect the current tree and its content descriptions before retrying. For requested visual inspection use visual_inspector if permitted; screenshot_tool only saves an image. If a step fails, return available results including the notification summary and specify the unfinished step. ")
         readmeRepository(objective)?.let { repo ->
             append("README source: use github_manager(action=read_file, repo=$repo, path=README.md). Read further lines if truncated. Explain the returned content in the user's language. Listing repositories or searching memory cannot verify the file. ")
         }

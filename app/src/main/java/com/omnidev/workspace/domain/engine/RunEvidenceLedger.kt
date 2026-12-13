@@ -38,6 +38,15 @@ class RunEvidenceLedger(
         val correctionOrigin: String? = null
     )
 
+    private var video: VideoProgress? = null
+
+    @Synchronized internal fun trackGoal(goal: String) {
+        video = if (VideoRequest.tracked(goal)) VideoProgress(goal) else null
+    }
+
+    @Synchronized internal fun missingSteps(goal: String): List<String> =
+        DeviceWorkflow.missing(goal, snapshot()) + video?.missing().orEmpty()
+
     private val entries = ArrayList<Entry>()
     private val corpus = StringBuilder()
     private var seq = 0
@@ -88,10 +97,12 @@ class RunEvidenceLedger(
             else -> Outcome.OK
         }
         seq += 1
+        if (outcome == Outcome.ERROR) video?.failed(call, seq)
+        val receipt = if (outcome == Outcome.OK) video?.recoveredSearch(call, output).orEmpty() else ""
         entries += Entry(
             seq = seq,
             tool = call.name,
-            target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }),
+            target = describeArguments(call.name, call.arguments, trimmed.takeIf { outcome == Outcome.OK }) + receipt,
             outcome = outcome,
             evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
             callId = call.id,
@@ -101,6 +112,7 @@ class RunEvidenceLedger(
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
         if (outcome == Outcome.OK) {
+            video?.observe(call, output)
             corpus.append('\n').append(output.take(MAX_OUTPUT_IN_CORPUS))
         }
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)
@@ -241,8 +253,9 @@ class RunEvidenceLedger(
             false
         } else {
             entries.drop(index + 1).none { later ->
-                later.tool == entry.tool && later.outcome == Outcome.OK &&
-                    EvidenceKinds.matchesRecoveryTarget(entry.tool, entry.target, later.target)
+                later.outcome == Outcome.OK &&
+                    ((later.tool == entry.tool && EvidenceKinds.matchesRecoveryTarget(entry.tool, entry.target, later.target)) ||
+                        VideoProgress.resolves(entry.tool, entry.target, entry.seq, later.tool, later.target))
             }
         }
     }

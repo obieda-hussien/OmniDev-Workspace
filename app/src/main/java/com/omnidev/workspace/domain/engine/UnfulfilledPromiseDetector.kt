@@ -17,6 +17,9 @@ object UnfulfilledPromiseDetector {
         "هبدأ", "هبدا", "هقوم", "سأقوم", "سوف أقوم", "سأبدأ", "سوف أبدأ", "هنفذ", "سأنفذ", "هفحص", "سأفحص",
         "هشغل", "سأشغل", "هجرب", "سأجرب", "هنشئ", "سأنشئ", "هكمل", "سأكمل", "هعمل", "هظبط", "سأضبط", "خليني"
     )
+    private val IMMEDIATE_ACTION = Regex(
+        """(?:^|[\s،.!؟؛])(?:و?هفتح(?:ه|ها)?(?:و?لك)?|و?هدور(?:لك)?|و?هبحث(?:لك)?|و?هلخص(?:ه|ها)?(?:لك)?)(?=[\s،.!؟؛]|$)"""
+    )
     private val ARABIC_ONGOING_ACTION = Regex("""(?:^|[\s،.!؟؛])جار[يٍ]\s+(?:فتح|استكشاف|البحث|الدخول|التنقل)(?![\p{L}\p{M}])""")
     private val ENGLISH_MARKERS = Regex(
         "\\b(i will|i'll|i am going to|i'm going to|let me|next,? i|now i('ll| will)|first,? i('ll| will)|going to)\\b"
@@ -33,6 +36,7 @@ object UnfulfilledPromiseDetector {
         val lastParagraph = tail.split(Regex("\\n\\s*\\n")).last().trim()
         if (lastParagraph.isEmpty()) return false
 
+        if (IMMEDIATE_ACTION.containsMatchIn(lastParagraph) && DONE_MARKERS.none { lastParagraph.contains(it) }) return true
         val endsOpen = lastParagraph.endsWith(":") || lastParagraph.endsWith("...") || lastParagraph.endsWith("…") ||
             lastParagraph.endsWith("：")
         val announces = ARABIC_MARKERS.any { lastParagraph.contains(it) } ||

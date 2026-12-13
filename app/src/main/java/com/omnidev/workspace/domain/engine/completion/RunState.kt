@@ -14,7 +14,13 @@ class RunState(
     acceptance: List<String> = emptyList(),
     private val requireExecution: Boolean = false
 ) {
+    init { ledger.trackGoal(goal) }
+
     @Volatile var goal: String = goal
+        set(value) {
+            if (field != value) ledger.trackGoal(value)
+            field = value
+        }
     private val acceptance = acceptance.map { it.trim() }.filter { it.isNotBlank() }
     @Volatile private var declared: List<CriterionClaim> = emptyList()
     @Volatile private var lastRejection: String? = null
@@ -62,6 +68,7 @@ class RunState(
         if (requireExecution && snapshot.none { it.outcome == Outcome.OK }) {
             return "No tool has succeeded yet. Make the first concrete tool call for the GOAL now; text alone does not count."
         }
+        ledger.missingSteps(goal).firstOrNull()?.let { return it }
         val missing = acceptance.indices.map { "A${it + 1}" }.filter { key ->
             declared.none { it.key == key && it.evidenceIds.isNotEmpty() }
         }

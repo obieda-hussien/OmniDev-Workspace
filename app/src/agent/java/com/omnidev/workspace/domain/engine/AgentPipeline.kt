@@ -455,6 +455,11 @@ When improving: keep every other sentence, the structure, the language and the l
 
         val messages = mutableListOf<ChatMessage>().apply {
             addAll(conversationHistory)
+            if (ExecutionEnvironmentContext.isResume(userMessage) && routingObjective != userMessage) {
+                add(ChatMessage(MessageRole.USER, "Resumed user objective (context only): " + routingObjective +
+                    "\nCheck the current state before proceeding. Do not replay a completed or uncertain operation. " +
+                    "An interrupted draft is not proof. Follow the latest user constraints and existing approval rules."))
+            }
             add(ChatMessage(MessageRole.USER, userMessage, attachments = userAttachments))
         }
 
@@ -486,7 +491,9 @@ When improving: keep every other sentence, the structure, the language and the l
             val pending = control.after(revision)
             pending.forEach { messages += ChatMessage(MessageRole.USER, it.text) }
             revision = pending.last().revision
-            val objective = control.objective(userMessage, revision)
+            val original = if (VideoRequest.tracked(routingObjective) || ExecutionEnvironmentContext.isResume(userMessage))
+                routingObjective else userMessage
+            val objective = control.objective(original, revision)
             routingContext = objective.takeLast(8_000)
             evidenceLedger.fin.setGoal(objective)
             taskSignals = IntentClassifier.analyze(objective)
@@ -643,7 +650,8 @@ When improving: keep every other sentence, the structure, the language and the l
             // tool policies, P3 step gates and P0 verification still apply.
             if (!runtimeBackends.reportOnly &&
                 (workerPersona == null || ExecutionEnvironmentContext.readmeRepository(routingObjective) != null) &&
-                revision == 0L && !mentionFocus.active && userAttachments.isEmpty()) {
+                revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
+                !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))) {
                 response = GroundedContinuation.recover(response, routingObjective, evidenceLedger.snapshot(), runCatalog, iteration)
             }
 
@@ -1313,12 +1321,13 @@ When improving: keep every other sentence, the structure, the language and the l
         val normalMaxAttempts = if (config.enableRetry) config.maxRetries + 1 else 1
         var rateLimitAttemptsRemaining = if (config.enableRetry) RATE_LIMIT_MAX_RETRIES else 0
         var normalAttempt = 0
-        var emitted = false
+        var retriedHiddenDraft = false
 
         while (true) {
             val callStarted = System.currentTimeMillis()
+            val draftStream = AgentDraftStream()
+            var emitted = false
             try {
-                val draftStream = AgentDraftStream()
                 val chunkHandler: suspend (String) -> Unit = {
                     emitted = true
                     draftStream.accept(it).takeIf(String::isNotEmpty)?.let { visible -> onStreamChunk(visible) }
@@ -1350,6 +1359,22 @@ When improving: keep every other sentence, the structure, the language and the l
             } catch (error: Exception) {
                 recordAnalytics(request, null, callStarted, true)
                 if (emitted || error is com.omnidev.workspace.data.network.PartialCompletionException) {
+                    // Only a hidden protocol draft can be discarded without duplicating visible prose.
+                    // Retry this provider request once inside the existing budget. No tool is replayed.
+                    val cause = (if (error is com.omnidev.workspace.data.network.PartialCompletionException) error.cause else error) ?: error
+                    // A provider that interrupts a hidden draft may report the interruption without a
+                    // cause. Nothing was shown and no tool ran, so one bounded retry is still safe.
+                    val interrupted = cause is java.io.IOException ||
+                        cause is com.omnidev.workspace.data.network.PartialCompletionException
+                    if (draftStream.hiddenEnvelope && !retriedHiddenDraft && normalAttempt < normalMaxAttempts - 1 &&
+                        interrupted && !ProviderRetryPolicy.isDnsUnavailable(cause) &&
+                        !isPermanentRequestError(cause.message.orEmpty()) && cause !is com.omnidev.workspace.data.network.RateLimitException) {
+                        retriedHiddenDraft = true
+                        normalAttempt++
+                        onRetry("Discarded interrupted tool draft. Retrying the model request with verified observations.")
+                        delay(config.baseRetryDelayMs.coerceIn(0L, 30_000L))
+                        continue
+                    }
                     onFatalError(if (error is com.omnidev.workspace.data.network.PartialCompletionException)
                         error.message.orEmpty() else "Response interrupted after partial output: ${error.message}")
                     return null

@@ -151,8 +151,9 @@ object FinishVerifier {
     /** Only a later successful recovery of the recorded operation closes its error. */
     fun openErrors(evidence: List<EvidenceRef>): List<EvidenceRef> = evidence.filterIndexed { index, e ->
         e.outcome == Outcome.ERROR && evidence.drop(index + 1).none { later ->
-            later.tool == e.tool && later.outcome == Outcome.OK &&
-                EvidenceKinds.matchesRecoveryTarget(e.tool, e.target, later.target)
+            later.outcome == Outcome.OK && later.runId == e.runId && later.workerId == e.workerId &&
+                ((later.tool == e.tool && EvidenceKinds.matchesRecoveryTarget(e.tool, e.target, later.target)) ||
+                    com.omnidev.workspace.domain.engine.VideoProgress.resolves(e.tool, e.target, e.seq, later.tool, later.target))
         }
     }
 

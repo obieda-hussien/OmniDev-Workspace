@@ -1253,7 +1253,10 @@ class ChatViewModel(
                         val baseline = IntentClassifier.classify(input, inspectionReference?.userInput)
                         // Team mode is text-only; keep screen questions on a vision-capable path.
                         val classified = classifyTaskComplexity(input, baseline)
-                        val resolved = if (focus.tools.any { it !in com.omnidev.workspace.domain.engine.ChatToolLoop.CHAT_TOOLS }) OmniMode.AGENT
+                        val needsAgent = replyId == null && !focus.active && imageAttachments.isEmpty() &&
+                            (com.omnidev.workspace.domain.engine.VideoRequest.requiresAgent(input, turnHistory) ||
+                                com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.interruptedRequest(input, turnHistory) != null)
+                        val resolved = if (needsAgent || focus.tools.any { it !in com.omnidev.workspace.domain.engine.ChatToolLoop.CHAT_TOOLS }) OmniMode.AGENT
                             else if (imageAttachments.isNotEmpty() && classified == OmniMode.SWARM)
                             OmniMode.AGENT else classified
                         com.omnidev.workspace.domain.engine.ModeOutcomeLearner.recordAutoDecision(input, baseline, resolved)
@@ -1993,10 +1996,13 @@ class ChatViewModel(
             }
             is AgentEvent.FinalAnswer -> {
                 steeringSaveJob?.join()
-                val message = ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = true)
+                val completed = event.completion?.let {
+                    it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
+                } ?: true
+                val message = ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed)
                 val console = _uiState.value.consoleEntries
                 chatRepository?.saveMessage(sessionId, message, console)
-                chatRepository?.updateSessionRunStatus(sessionId, STATUS_COMPLETED)
+                chatRepository?.updateSessionRunStatus(sessionId, if (completed) STATUS_COMPLETED else STATUS_INTERRUPTED)
                 if (runId != activeRunId.get()) return
                 _uiState.update {
                     it.copy(
