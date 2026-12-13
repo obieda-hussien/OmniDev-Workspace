@@ -88,6 +88,25 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
+    @Test fun `compaction_preserves_earlier_active_user_constraint_in_model_input`() {
+        val original = "Implement the task. " + "context ".repeat(260) +
+            "NEVER change the public API and keep Lite free of privileged capabilities."
+        val runtime = FinishRuntime.create(
+            runIdentity = null,
+            goal = "Implement the task",
+            signals = signals(executionIntent = 0.8f, mutationIntent = 0.5f),
+            isWorker = false,
+            toolsAvailable = true,
+            modelId = "test-model",
+            enableModelProfiles = false,
+            originalRequest = original
+        )
+        val modelInput = runtime.stateMessages(2).single().content
+        assertTrue(modelInput.contains("[ACTIVE USER CONSTRAINTS"))
+        assertTrue(modelInput.contains("NEVER change the public API and keep Lite free of privileged capabilities."))
+        assertTrue(runtime.inputReserveTokens() >= (original.length + 1) / 2)
+    }
+
     // 1. Model says it executed without any tool call.
     @Test fun `text claiming execution with no tool call is rejected then downgraded to incomplete`() {
         val r = rig()

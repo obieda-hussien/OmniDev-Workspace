@@ -129,7 +129,10 @@ class FinishRuntime private constructor(
     fun keepsText(): Boolean = verdict?.let { it.status != FinishStatus.COMPLETED } == true
     /** True when a verdict exists, so the stall detector must not re-judge the accepted text. */
     fun hasVerdict(): Boolean = verdict != null
-    fun inputReserveTokens(): Int = if (policy.enforce) RunState.RESERVE_TOKENS + (if (planner?.active == true) 1_900 else 0) else 0
+    fun inputReserveTokens(): Int = if (policy.enforce) {
+        RunState.RESERVE_TOKENS + ((state.activeConstraintChars + 1) / 2) +
+            (if (planner?.active == true) 1_900 else 0)
+    } else 0
 
     /** finish_task is a control signal: exposed to the model, intercepted before execution. */
     fun exposed(defs: List<ToolDefinition>, reportOnly: Boolean): List<ToolDefinition> =
@@ -212,7 +215,7 @@ class FinishRuntime private constructor(
                 com.omnidev.workspace.domain.engine.DeviceWorkflow.tracked(goal) || com.omnidev.workspace.domain.engine.DeviceWorkflow.orderedParts(goal).isNotEmpty())
                 basePolicy.copy(enforce = true, requireExecution = true) else basePolicy
             val ledger = RunEvidenceLedger(identity.runId, identity.workerId)
-            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution)
+            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution, originalRequest)
             // Only runs bound by the finish protocol become persistent tasks; plain chat never touches the task store.
             val recorder = if (store != null && policy.enforce) {
                 identity.resume?.let { ledger.restore(it) }
