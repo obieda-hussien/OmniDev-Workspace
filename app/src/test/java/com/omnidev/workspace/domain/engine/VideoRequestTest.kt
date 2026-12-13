@@ -121,7 +121,7 @@ class VideoRequestTest {
         val objective = "Search for Orion Lab on YouTube and open a video\nControl my phone instead."
         gate(objective)
         val header = "── Semantic UI Tree ──\nApp: com.google.android.youtube / Watch\nNodes: 9 extracted / 20 total\n"
-        record("semantic_ui", "dump_tree", header + "Orion Lab full episode\nTranscript\n0:12 How a star forms.\n0:22 How its light travels.")
+        record("semantic_ui", "dump_tree", header + "Orion Lab full episode\nPause video\nTranscript\n0:12 How a star forms.\n0:22 How its light travels.")
         assertTrue(ledger.missingSteps(objective).isEmpty())
     }
 
