@@ -135,7 +135,7 @@ class FinishRuntime private constructor(
 
     fun inputReserveTokens(iteration: Int): Int = if (policy.enforce) {
         RunState.RESERVE_TOKENS +
-            (if (hasRuntimeState(iteration)) (state.activeConstraintChars + 1) / 2 else 0) +
+            (if (hasRuntimeState(iteration)) (state.originalRequestChars + 1) / 2 else 0) +
             (if (planner?.active == true) 1_900 else 0)
     } else 0
 
