@@ -118,6 +118,15 @@ class FinishProtocolTest {
         assertTrue(wrappedPage is GateResult.Publish && wrappedPage.report.verified)
         assertTrue(runCase("wrong-header", "File B.txt:\nRELEASE=1.0") is GateResult.Reject)
 
+        // A bounded partial read that does not include the value is inconclusive, never proof of absence.
+        val partial = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+        partial.run("partial", "read_file", mapOf("path" to "/workspace/A.txt"),
+            "OTHER=0\n[Partial file; next start_line=2]")
+        assertTrue(partial.ledger.readContentEvidenceByCiteId().getValue("partial").truncated)
+        assertTrue(partial.finish(
+            "status" to "completed", "summary" to "read", "criteria" to "A1 => partial"
+        ) is GateResult.Reject)
+
         val workerIdentity = RunIdentity(runId = "run-worker-content", workerId = "worker-content")
         val workerRig = Rig(workerIdentity, FinalizationPolicy(true, true), listOf(criterion))
         workerRig.run("worker-read", "read_file", mapOf("path" to "/workspace/A.txt"),
