@@ -88,6 +88,28 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
+    @Test fun `quoted required content is checked against the ledger captured output snippet`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt containing 'needle'"))
+        r.run("without", "read_file", mapOf("path" to "/workspace/A.txt"), "first line without it")
+        assertTrue(r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => without") is GateResult.Reject)
+        r.run("with", "read_file", mapOf("path" to "/workspace/A.txt"), "first line has needle")
+        val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => with")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `URL read criteria do not become impossible local file path requirements`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read [https://example.com/page.html](https://example.com/page.html)"))
+        r.run("read", "fetch_page", mapOf("url" to "https://example.com/page.html"), "Page title and content")
+        val accepted = r.finish("status" to "completed", "summary" to "read page", "criteria" to "A1 => read")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
+
+    @Test fun `identical original request and goal are rendered and reserved only once`() {
+        val same = "Implement the requested change and preserve the public API."
+        val state = RunState(same, RunEvidenceLedger("same-goal"), activeUserConstraints = same)
+        assertFalse(state.render().contains("[ACTIVE USER CONSTRAINTS"))
+        assertEquals(0, state.activeConstraintChars)
+    }
     @Test fun `compaction_preserves_earlier_active_user_constraint_in_model_input`() {
         val original = "Implement the task. " + "context ".repeat(260) +
             "NEVER change the public API and keep Lite free of privileged capabilities."

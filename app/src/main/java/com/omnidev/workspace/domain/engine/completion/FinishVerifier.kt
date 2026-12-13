@@ -137,7 +137,7 @@ object FinishVerifier {
             val matching = if (requiredPath == null) valid else valid.filter { ref ->
                 ref.kind == EvidenceKinds.Kind.READ &&
                     sameFileTarget(requiredPath, EvidenceKinds.pathOf(ref.target), ctx.evidence) &&
-                    requiredContent(text)?.let { expected -> ref.evidence.contains(expected, ignoreCase = true) } != false
+                    requiredContent(text)?.let { expected -> ref.snippet.contains(expected, ignoreCase = true) } != false
             }
             val met = claim != null && matching.isNotEmpty()
             val validIds = matching.map { it.citeId }
@@ -183,11 +183,15 @@ object FinishVerifier {
     }
 
     private fun requiredReadPath(criterion: String): String? {
-        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\s+(?:the\s+|الملف\s+|ملف\s+)?[`"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
+        // A URL is a resource reference, not a repository/file path. Keep legacy evidence validation.
+        if (Regex("""(?i)(?:\\bhttps?://|\\bftp://|\\bwww\\.)""").containsMatchIn(criterion)) return null
+        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|اقرأ|اقرا|افتح|راجع)\\s+(?:the\\s+|الملف\\s+|ملف\\s+)?[`\"']?([A-Za-z0-9_./-]+\\.[A-Za-z0-9_-]{1,12})""").find(criterion)
             ?: return null
-        return match.groupValues[1].replace('\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
+        val candidate = match.groupValues[1]
+        if (Regex("""(?i)^(?:[a-z][a-z0-9+.-]*://|www\\.)""").containsMatchIn(candidate) ||
+            Regex("""(?i)^[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+(?:/|[?#])""").containsMatchIn(candidate)) return null
+        return candidate.replace('\\\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
     }
-
     private fun requiredContent(criterion: String): String? =
         Regex("""(?i)(?:containing|contains|with content|must contain|يحتوي على|متضمن)\s+[`"']([^\`"']{1,80})[`"']""")
             .find(criterion)?.groupValues?.get(1)

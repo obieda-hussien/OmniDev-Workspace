@@ -121,7 +121,7 @@ class RunEvidenceLedger(
     /** Immutable, runtime-produced view of every entry; the only evidence a finish request can cite. */
     @Synchronized
     fun snapshot(): List<EvidenceRef> = entries.map { e ->
-        EvidenceRef(e.callId, e.seq, e.tool, e.target, e.outcome, e.kind, runId, workerId)
+        EvidenceRef(e.callId, e.seq, e.tool, e.target, e.outcome, e.kind, runId, workerId, e.evidence)
     }
 
     /**
