@@ -183,13 +183,13 @@ object FinishVerifier {
     }
 
     private fun requiredReadPath(criterion: String): String? {
-        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|\\u0627\\u0642\\u0631\\u0623|\\u0627\\u0642\\u0631\\u0627|\\u0627\\u0641\\u062a\\u062d|\\u0631\\u0627\\u062c\\u0639)\s+(?:the\s+|\\u0627\\u0644\\u0645\\u0644\\u0641\s+|\\u0645\\u0644\\u0641\s+)?[`"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
+        val match = Regex("""(?i)(?:read|open|inspect|review|load|cat|\u0627\u0642\u0631\u0623|\u0627\u0642\u0631\u0627|\u0627\u0641\u062a\u062d|\u0631\u0627\u062c\u0639)\s+(?:the\s+|\u0627\u0644\u0645\u0644\u0641\s+|\u0645\u0644\u0641\s+)?[`"']?([A-Za-z0-9_./-]+\.[A-Za-z0-9_-]{1,12})""").find(criterion)
             ?: return null
         return match.groupValues[1].replace('\\', '/').removePrefix("./").trimEnd('.', ',', ';', ':')
     }
 
     private fun requiredContent(criterion: String): String? =
-        Regex("""(?i)(?:containing|contains|with content|must contain|\\u064a\\u062d\\u062a\\u0648\\u064a \\u0639\\u0644\\u0649|\\u0645\\u062a\\u0636\\u0645\\u0646)\s+[`"']([^\`"']{1,80})[`"']""")
+        Regex("""(?i)(?:containing|contains|with content|must contain|\u064a\u062d\u062a\u0648\u064a \u0639\u0644\u0649|\u0645\u062a\u0636\u0645\u0646)\s+[`"']([^\`"']{1,80})[`"']""")
             .find(criterion)?.groupValues?.get(1)
 
     private fun sameFileTarget(requested: String, actual: String?, evidence: List<EvidenceRef>): Boolean {
