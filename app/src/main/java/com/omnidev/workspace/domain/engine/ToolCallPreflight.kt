@@ -98,15 +98,25 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     fun checkBatch(calls: List<ToolCall>): List<ToolExecutionResult?> {
         val errors = calls.map(::check).toMutableList()
         val duplicateIds = calls.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
+        var structuralViolation = false
         val mutations = mutableSetOf<Pair<String, Map<String, String>>>()
         calls.forEachIndexed { index, call ->
-            if (call.id.isBlank() || call.id in duplicateIds) errors[index] = denied("INVALID_TOOL_BATCH", "Tool call IDs must be nonempty and unique.")
+            if (call.id.isBlank() || call.id in duplicateIds) {
+                structuralViolation = true
+                errors[index] = denied("INVALID_TOOL_BATCH", "Tool call IDs must be nonempty and unique.")
+            }
             if (!ToolBatchPolicy.isReadOnly(call) && !mutations.add(call.name to call.arguments)) {
+                structuralViolation = true
                 errors[index] = denied("INVALID_TOOL_BATCH", "Duplicate mutation in one response. Re-plan one verified action at a time.")
             }
         }
         if (calls.size > MAX_BATCH_SIZE) return calls.map { denied("INVALID_TOOL_BATCH", "At most $MAX_BATCH_SIZE calls may be submitted in one response.") }
-        if (errors.any { it != null }) return errors.map { it ?: denied("BATCH_PREFLIGHT_BLOCKED", "Another call failed preflight. No calls in this batch were executed. Correct the batch before proceeding.") }
+        if (structuralViolation) return errors.map { it ?: denied("BATCH_PREFLIGHT_BLOCKED", "Another call violated batch integrity. No calls in this batch were executed.") }
+        if (errors.any { it != null } && !calls.all(ToolBatchPolicy::isReadOnly)) {
+            return errors.map { it ?: denied("BATCH_PREFLIGHT_BLOCKED", "Another call failed preflight. No calls in this batch were executed. Correct the batch before proceeding.") }
+        }
+        // Preserve an invalid read's own error beside independent, schema-valid reads.
+        // Any write, unknown effect, duplicate id or oversized batch remains fail-closed.
         return errors
     }
 
