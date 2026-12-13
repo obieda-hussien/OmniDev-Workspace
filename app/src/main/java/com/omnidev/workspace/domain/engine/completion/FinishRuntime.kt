@@ -134,8 +134,11 @@ class FinishRuntime private constructor(
             ledger.size() > 0 || planner?.active == true)
 
     fun inputReserveTokens(iteration: Int): Int = if (policy.enforce) {
-        RunState.RESERVE_TOKENS +
-            (if (hasRuntimeState(iteration)) (state.originalRequestChars + 1) / 2 else 0) +
+        // The state message is appended after ContextCompressor trims conversation history.
+        // Reserve its complete, current size first so neither the immutable original request
+        // nor the growing evidence ledger is pushed beyond the model's input budget.
+        val runtimeStateTokens = stateMessages(iteration).sumOf { (it.content.length + 2) / 3 }
+        RunState.RESERVE_TOKENS + runtimeStateTokens +
             (if (planner?.active == true) 1_900 else 0)
     } else 0
 
