@@ -50,6 +50,7 @@ class RunEvidenceLedger(
 
     private val entries = ArrayList<Entry>()
     private val readContentByCiteId = LinkedHashMap<String, ReadContentEvidence>()
+    private var readContentChars = 0
     private val corpus = StringBuilder()
     private var seq = 0
 
@@ -115,7 +116,15 @@ class RunEvidenceLedger(
         )
         if (outcome == Outcome.OK && kind == EvidenceKinds.Kind.READ) {
             extractReadContentEvidence(call.name, call.arguments, target, output, call.id.ifBlank { "#$seq" })
-                ?.let { readContentByCiteId[it.citeId] = it }
+                ?.let { proof ->
+                    val proofChars = proof.lines.sumOf { it.length + 1 }
+                    if (proof.citeId !in readContentByCiteId &&
+                        readContentByCiteId.size < MAX_READ_CONTENT_PROOFS &&
+                        readContentChars + proofChars <= MAX_READ_CONTENT_TOTAL_CHARS) {
+                        readContentByCiteId[proof.citeId] = proof
+                        readContentChars += proofChars
+                    }
+                }
         }
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
@@ -405,7 +414,9 @@ class RunEvidenceLedger(
 
         private const val MAX_CORPUS_CHARS = 400_000
         private const val MAX_OUTPUT_IN_CORPUS = 60_000
-        private const val MAX_READ_CONTENT_CHARS = 256 * 1024
+        private const val MAX_READ_CONTENT_CHARS = 128 * 1024
+        private const val MAX_READ_CONTENT_TOTAL_CHARS = 512 * 1024
+        private const val MAX_READ_CONTENT_PROOFS = 200
         private val FENCED_CODE = Regex("(?s)```.*?```")
         private val ABSOLUTE_PATH = Regex("(?<![\\w:/.])/(?:[\\w.@+-]+/)+[\\w.@+-]+")
         private val FILE_NAME = Regex("\\b[\\w-]+(?:\\.[\\w-]+)*\\.(?:kt|kts|java|xml|md|json|py|sh|yml|yaml|gradle|toml|properties|txt)\\b")
