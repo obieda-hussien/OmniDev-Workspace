@@ -181,14 +181,15 @@ class FinishProtocolTest {
         val accepted = r.finish("status" to "completed", "summary" to "read file", "criteria" to "A1 => file")
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
-    @Test fun `steering replaces active constraints instead of retaining the old request`() {
+    @Test fun `steering updates the current goal while preserving the immutable original request`() {
         val old = "Original request that must no longer be active."
-        val state = RunState(old, RunEvidenceLedger("steering-state"), activeUserConstraints = old)
+        val state = RunState(old, RunEvidenceLedger("steering-state"), originalUserRequest = old)
         state.goal = "New corrected objective from the user."
         val rendered = state.render()
+        assertTrue(rendered.contains("CURRENT GOAL (updated by steering"))
         assertTrue(rendered.contains("New corrected objective from the user."))
-        assertFalse(rendered.contains(old))
-        assertFalse(rendered.contains("ACTIVE USER CONSTRAINTS"))
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable"))
+        assertTrue(rendered.contains(old))
     }
 
     @Test fun `first iteration does not reserve constraints when no state block is sent`() {
@@ -212,19 +213,20 @@ class FinishProtocolTest {
 
     @Test fun `identical original request and goal are rendered and reserved only once`() {
         val same = "Implement the requested change and preserve the public API."
-        val state = RunState(same, RunEvidenceLedger("same-goal"), activeUserConstraints = same)
-        assertFalse(state.render().contains("ACTIVE USER CONSTRAINTS"))
-        assertEquals(0, state.activeConstraintChars)
+        val state = RunState(same, RunEvidenceLedger("same-goal"), originalUserRequest = same)
+        assertTrue(state.render().contains("ORIGINAL USER REQUEST (immutable"))
+        assertTrue(state.render().contains("CURRENT GOAL (updated by steering"))
+        assertEquals(same.trim().length, state.originalRequestChars)
     }
     @Test fun `identical long original request remains visible when goal is truncated`() {
         val same = "Keep this invariant. " + "context ".repeat(220) +
             " NEVER change the public API or remove Lite runtime boundaries."
-        val state = RunState(same, RunEvidenceLedger("same-long-goal"), activeUserConstraints = same)
+        val state = RunState(same, RunEvidenceLedger("same-long-goal"), originalUserRequest = same)
         val rendered = state.render()
         assertTrue(rendered.contains("GOAL: " + same.take(RunState.GOAL_CHARS)))
-        assertTrue(rendered.contains("ACTIVE USER CONSTRAINTS"))
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable"))
         assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
-        assertEquals(same.trim().length, state.activeConstraintChars)
+        assertEquals(same.trim().length, state.originalRequestChars)
     }
 
     @Test fun `compaction_preserves_earlier_active_user_constraint_in_model_input`() {
@@ -241,7 +243,7 @@ class FinishProtocolTest {
             originalRequest = original
         )
         val modelInput = runtime.stateMessages(2).single().content
-        assertTrue(modelInput.contains("ACTIVE USER CONSTRAINTS"))
+        assertTrue(modelInput.contains("ORIGINAL USER REQUEST (immutable"))
         assertTrue(modelInput.contains("NEVER change the public API and keep Lite free of privileged capabilities."))
         assertTrue(runtime.inputReserveTokens(2) >= (original.length + 1) / 2)
     }
