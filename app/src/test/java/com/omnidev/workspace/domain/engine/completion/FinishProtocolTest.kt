@@ -243,7 +243,7 @@ class FinishProtocolTest {
         val modelInput = runtime.stateMessages(2).single().content
         assertTrue(modelInput.contains("ACTIVE USER CONSTRAINTS"))
         assertTrue(modelInput.contains("NEVER change the public API and keep Lite free of privileged capabilities."))
-        assertTrue(runtime.inputReserveTokens() >= (original.length + 1) / 2)
+        assertTrue(runtime.inputReserveTokens(2) >= (original.length + 1) / 2)
     }
 
     // 1. Model says it executed without any tool call.
