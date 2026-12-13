@@ -13,15 +13,18 @@ class RunState(
     private val ledger: RunEvidenceLedger,
     acceptance: List<String> = emptyList(),
     private val requireExecution: Boolean = false,
-    /** Original user-authored request, retained independently from the compact goal and summaries. */
-    private val activeUserConstraints: String = goal
+    /** Current user-authored objective/constraints, updated whenever steering replaces the goal. */
+    activeUserConstraints: String = goal
 ) {
     init { ledger.trackGoal(goal) }
 
+    @Volatile var activeUserConstraints: String = activeUserConstraints
+        private set
     @Volatile var goal: String = goal
         set(value) {
             if (field != value) ledger.trackGoal(value)
             field = value
+            activeUserConstraints = value
         }
     private val acceptance = acceptance.map { it.trim() }.filter { it.isNotBlank() }
     @Volatile private var declared: List<CriterionClaim> = emptyList()
