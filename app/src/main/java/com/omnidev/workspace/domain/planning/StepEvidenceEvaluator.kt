@@ -29,8 +29,17 @@ object StepEvidenceEvaluator {
                     else -> RunEvidenceLedger.Outcome.SKIPPED
                 }, EvidenceKinds.classify(inv.toolName, args), snapshot.task.taskId, snapshot.task.workerId)
         }
+        // The task-state path reuses the same typed parser as FinishGate. Persisted result summaries
+        // are bounded, so resultTruncated is carried forward and can never prove absence.
+        val readContentEvidence = cited.mapNotNull { invocation ->
+            val ref = refs.firstOrNull { it.callId == invocation.invocationId } ?: return@mapNotNull null
+            RunEvidenceLedger.extractReadContentEvidence(
+                invocation.toolName, arguments(invocation), ref.target, invocation.resultSummary,
+                invocation.invocationId, invocation.resultTruncated
+            )
+        }.associateBy { it.citeId }
         val checked = FinishVerifier.evaluate(VerificationContext(snapshot.task.taskId, snapshot.task.workerId, refs,
-            requireExecution = true, taskCriteria = listOf(step.completionCondition)),
+            requireExecution = true, taskCriteria = listOf(step.completionCondition), readContentEvidence = readContentEvidence),
             FinishRequest(FinishStatus.COMPLETED, "Step verification proposal", evidenceIds = ids,
                 claims = listOf(CriterionClaim("A1", step.completionCondition, ids))))
         if (!checked.accepted) return "P0_STEP_PROOF_REJECTED"

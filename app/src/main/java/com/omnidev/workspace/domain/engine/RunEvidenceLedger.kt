@@ -155,83 +155,6 @@ class RunEvidenceLedger(
     @Synchronized
     internal fun readContentEvidenceSnapshot(): List<ReadContentEvidence> = readContentByCiteId.values.toList()
 
-    private fun extractReadContentEvidence(
-        tool: String,
-        arguments: Map<String, String>,
-        target: String,
-        output: String,
-        citeId: String
-    ): ReadContentEvidence? {
-        val supported = tool in setOf("read_file", "read_file_lines", "god_read_file") ||
-            (tool == "github_manager" && arguments["action"]?.trim()?.equals("read_file", ignoreCase = true) == true)
-        if (!supported) return null
-        val path = EvidenceKinds.pathOf(target)?.replace('\\', '/')?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val rawLines = output.split('\n')
-        val first = rawLines.indexOfFirst { it.isNotBlank() }
-        if (first < 0) return null
-        var contentStart = first
-        var numberedLines = false
-        val firstLine = rawLines[first].trim()
-        if (firstLine.startsWith("GitHub ", ignoreCase = true)) {
-            // github_manager wraps the actual numbered file page in transport/account/hash metadata.
-            numberedLines = true
-            contentStart++
-            while (contentStart < rawLines.size && rawLines[contentStart].trim().let {
-                    it.startsWith("Account:", true) || it.startsWith("File SHA-256:", true)
-                }) contentStart++
-        }
-        if (contentStart < rawLines.size) {
-            val headerLine = rawLines[contentStart].trim()
-            val fileHeader = Regex("""(?i)^File\s*:?[ \t]+(.+?):$""").matchEntire(headerLine)
-            val dashedHeader = Regex("""(?i)^---\s+(.+?)\s+\(lines\s+\d+.*?\)\s+---$""").matchEntire(headerLine)
-            val headerPath = fileHeader?.groupValues?.get(1)?.trim()?.trim('"')
-                ?: dashedHeader?.groupValues?.get(1)?.trim()
-            if (headerPath != null) {
-                val normalizedHeader = headerPath.replace('\\', '/').trimStart('/')
-                val normalizedPath = path.trimStart('/')
-                val headerMatches = if ('/' in normalizedHeader) {
-                    normalizedHeader.equals(normalizedPath, true) ||
-                        normalizedPath.endsWith("/$normalizedHeader", true) ||
-                        normalizedHeader.endsWith("/$normalizedPath", true)
-                } else normalizedHeader.equals(normalizedPath.substringAfterLast('/'), true)
-                if (!headerMatches) return null
-                contentStart++
-                numberedLines = numberedLines || dashedHeader != null
-            }
-        }
-        val endMarkers = listOf("[End of file]", "[Partial file;", "[TRUNCATED:", "[🔓 Read via", "[🔓 God Mode]")
-        val outputTruncated = rawLines.any { line ->
-            val trimmed = line.trim()
-            trimmed.startsWith("[Partial file;", true) || trimmed.startsWith("[TRUNCATED:", true)
-        }
-        val candidateLines = rawLines.drop(contentStart).takeWhile { line ->
-            val trimmed = line.trim()
-            !endMarkers.any { trimmed.startsWith(it, true) } &&
-                !trimmed.startsWith("File SHA-256:", true)
-        }
-        val numbered = numberedLines || candidateLines.filter { it.isNotBlank() }.all {
-            Regex("""^\s*\d+\s*:\s?""").containsMatchIn(it)
-        }
-        val contentLines = candidateLines.map { line ->
-            if (numbered) line.replaceFirst(Regex("""^\s*\d+\s*:\s?"""), "") else line
-        }
-        val bounded = ArrayList<String>()
-        var chars = 0
-        var truncated = outputTruncated
-        for (line in contentLines) {
-            val cost = line.length + 1
-            if (chars + cost > MAX_READ_CONTENT_CHARS) {
-                truncated = true
-                break
-            }
-            bounded += line
-            chars += cost
-        }
-        if (contentLines.size > bounded.size) truncated = true
-        if (bounded.isEmpty()) return null
-        return ReadContentEvidence(citeId, path, bounded, truncated)
-    }
-
     /** Immutable, runtime-produced view of every entry; the only evidence a finish request can cite. */
     @Synchronized
     fun snapshot(): List<EvidenceRef> = entries.map { e ->
@@ -418,6 +341,84 @@ class RunEvidenceLedger(
             return if (normalizedRead && successfulOutput != null) {
                 target + githubPageReceipt(arguments, successfulOutput.trim())
             } else target
+        }
+
+        internal fun extractReadContentEvidence(
+            tool: String,
+            arguments: Map<String, String>,
+            target: String,
+            output: String,
+            citeId: String,
+            alreadyTruncated: Boolean = false
+        ): ReadContentEvidence? {
+            val supported = tool in setOf("read_file", "read_file_lines", "god_read_file") ||
+                (tool == "github_manager" && arguments["action"]?.trim()?.equals("read_file", ignoreCase = true) == true)
+            if (!supported) return null
+            val path = EvidenceKinds.pathOf(target)?.replace('\\', '/')?.trim()?.takeIf { it.isNotBlank() } ?: return null
+            val rawLines = output.split('\n')
+            val first = rawLines.indexOfFirst { it.isNotBlank() }
+            if (first < 0) return null
+            var contentStart = first
+            var numberedLines = false
+            val firstLine = rawLines[first].trim()
+            if (firstLine.startsWith("GitHub ", ignoreCase = true)) {
+                // github_manager wraps the actual numbered file page in transport/account/hash metadata.
+                numberedLines = true
+                contentStart++
+                while (contentStart < rawLines.size && rawLines[contentStart].trim().let {
+                        it.startsWith("Account:", true) || it.startsWith("File SHA-256:", true)
+                    }) contentStart++
+            }
+            if (contentStart < rawLines.size) {
+                val headerLine = rawLines[contentStart].trim()
+                val fileHeader = Regex("""(?i)^File\s*:?[ \t]+(.+?):$""").matchEntire(headerLine)
+                val dashedHeader = Regex("""(?i)^---\s+(.+?)\s+\(lines\s+\d+.*?\)\s+---$""").matchEntire(headerLine)
+                val headerPath = fileHeader?.groupValues?.get(1)?.trim()?.trim('"')
+                    ?: dashedHeader?.groupValues?.get(1)?.trim()
+                if (headerPath != null) {
+                    val normalizedHeader = headerPath.replace('\\', '/').trimStart('/')
+                    val normalizedPath = path.trimStart('/')
+                    val headerMatches = if ('/' in normalizedHeader) {
+                        normalizedHeader.equals(normalizedPath, true) ||
+                            normalizedPath.endsWith("/$normalizedHeader", true) ||
+                            normalizedHeader.endsWith("/$normalizedPath", true)
+                    } else normalizedHeader.equals(normalizedPath.substringAfterLast('/'), true)
+                    if (!headerMatches) return null
+                    contentStart++
+                    numberedLines = numberedLines || dashedHeader != null
+                }
+            }
+            val endMarkers = listOf("[End of file]", "[Partial file;", "[TRUNCATED:", "[🔓 Read via", "[🔓 God Mode]")
+            val outputTruncated = rawLines.any { line ->
+                val trimmed = line.trim()
+                trimmed.startsWith("[Partial file;", true) || trimmed.startsWith("[TRUNCATED:", true)
+            }
+            val candidateLines = rawLines.drop(contentStart).takeWhile { line ->
+                val trimmed = line.trim()
+                !endMarkers.any { trimmed.startsWith(it, true) } &&
+                    !trimmed.startsWith("File SHA-256:", true)
+            }
+            val numbered = numberedLines || candidateLines.filter { it.isNotBlank() }.all {
+                Regex("""^\s*\d+\s*:\s?""").containsMatchIn(it)
+            }
+            val contentLines = candidateLines.map { line ->
+                if (numbered) line.replaceFirst(Regex("""^\s*\d+\s*:\s?"""), "") else line
+            }
+            val bounded = ArrayList<String>()
+            var chars = 0
+            var truncated = outputTruncated || alreadyTruncated
+            for (line in contentLines) {
+                val cost = line.length + 1
+                if (chars + cost > MAX_READ_CONTENT_CHARS) {
+                    truncated = true
+                    break
+                }
+                bounded += line
+                chars += cost
+            }
+            if (contentLines.size > bounded.size) truncated = true
+            if (bounded.isEmpty()) return null
+            return ReadContentEvidence(citeId, path, bounded, truncated)
         }
 
         private const val MAX_CORPUS_CHARS = 400_000

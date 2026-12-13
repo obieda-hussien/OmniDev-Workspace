@@ -90,6 +90,26 @@ class StructuredPlanningTest {
         assertNull(TaskExecutionScheduler.schedule(store.snapshot("task")!!.currentSteps).next)
     }
 
+    @Test fun `step completion forwards typed read content evidence to P0 verifier`() = runBlocking {
+        suspend fun evaluate(output: String, path: String = "/tmp/A.txt", truncated: Boolean = false): String? {
+            val store = started()
+            val required = step("S1").copy(completionCondition = "Read A.txt containing `RELEASE=1.0`")
+            persist(store, plan(listOf(required)))
+            val current = store.snapshot("task")!!.currentSteps.single()
+            val id = read(store, current, "read-${output.hashCode()}", output, path = path)
+            if (truncated) {
+                val invocation = store.snapshot("task")!!.invocations.single()
+                store.transitionInvocation(invocation.invocationId, InvocationStatus.SUCCEEDED,
+                    InvocationPatch(resultTruncated = true), 8, "mark-truncated")
+            }
+            return StepEvidenceEvaluator.evaluate(store.snapshot("task")!!, current, StepCompletion(listOf(id)))
+        }
+        assertNull(evaluate("File A.txt:\\nHeader\\nRELEASE=1.0"))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("No matching line: RELEASE=1.0 was not found."))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("RELEASE=1.01"))
+        assertEquals("P0_STEP_PROOF_REJECTED", evaluate("Header only", truncated = true))
+    }
+
     @Test fun `wrapped empty observations cannot complete a step or unlock its dependent`() = runBlocking {
         val store = started(); persist(store); val first = store.snapshot("task")!!.currentSteps.first()
         val empty = com.omnidev.workspace.data.tools.ToolExecutionSemantics.normalize("read_file",
