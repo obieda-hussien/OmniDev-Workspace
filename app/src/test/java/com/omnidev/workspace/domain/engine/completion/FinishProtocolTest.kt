@@ -186,10 +186,10 @@ class FinishProtocolTest {
         val state = RunState(old, RunEvidenceLedger("steering-state"), originalUserRequest = old)
         state.goal = "New corrected objective from the user."
         val rendered = state.render()
-        assertTrue(rendered.contains("CURRENT GOAL (updated by steering"))
-        assertTrue(rendered.contains("New corrected objective from the user."))
-        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable"))
+        assertTrue(rendered.contains("CURRENT GOAL (updated by steering; distinct from the original request): New corrected objective from the user."))
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint after steering):"))
         assertTrue(rendered.contains(old))
+        assertEquals(1, rendered.windowed(old.length).count { it == old })
     }
 
     @Test fun `first iteration does not reserve constraints when no state block is sent`() {
@@ -211,11 +211,13 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
-    @Test fun `identical original request and goal are both represented in runtime state`() {
+    @Test fun `unchanged original request and goal share one rendered line`() {
         val same = "Implement the requested change and preserve the public API."
         val state = RunState(same, RunEvidenceLedger("same-goal"), originalUserRequest = same)
-        assertTrue(state.render().contains("ORIGINAL USER REQUEST (immutable"))
-        assertTrue(state.render().contains("CURRENT GOAL (updated by steering"))
+        val rendered = state.render()
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):"))
+        assertFalse(rendered.contains("CURRENT GOAL (updated by steering"))
+        assertEquals(1, rendered.windowed(same.length).count { it == same })
         assertEquals(same.trim().length, state.originalRequestChars)
     }
     @Test fun `identical long original request remains visible when goal is truncated`() {
@@ -223,9 +225,10 @@ class FinishProtocolTest {
             " NEVER change the public API or remove Lite runtime boundaries."
         val state = RunState(same, RunEvidenceLedger("same-long-goal"), originalUserRequest = same)
         val rendered = state.render()
-        assertTrue(rendered.contains("CURRENT GOAL (updated by steering; distinct from the original request): " + same.take(RunState.GOAL_CHARS)))
-        assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable"))
+        assertTrue(rendered.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):"))
+        assertFalse(rendered.contains("CURRENT GOAL (updated by steering"))
         assertTrue(rendered.contains("NEVER change the public API or remove Lite runtime boundaries."))
+        assertEquals(1, rendered.windowed(same.length).count { it == same })
         assertEquals(same.trim().length, state.originalRequestChars)
     }
 
@@ -310,8 +313,8 @@ class FinishProtocolTest {
         }
         messages.clear()
         val text = r.state.render()
-        assertTrue(text.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint even after steering):\nfix the bug in Foo.kt"))
-        assertTrue(text.contains("CURRENT GOAL (updated by steering; distinct from the original request): fix the bug in Foo.kt"))
+        assertTrue(text.contains("ORIGINAL USER REQUEST / CURRENT GOAL (immutable; unchanged):\nfix the bug in Foo.kt"))
+        assertFalse(text.contains("CURRENT GOAL (updated by steering"))
         assertTrue(text.contains("A1 [UNVERIFIED] report written"))
         assertTrue(text.contains("c49"))
         assertTrue(text.contains("50 calls"))
