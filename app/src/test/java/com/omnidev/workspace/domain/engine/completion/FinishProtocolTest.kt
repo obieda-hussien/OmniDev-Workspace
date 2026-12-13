@@ -104,6 +104,12 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
+    @Test fun `ordinary file path remains enforceable when the criterion also contains a URL`() {
+        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt from https://example.com/page.html"))
+        r.run("file", "read_file", mapOf("path" to "/workspace/A.txt"), "contents of A")
+        val accepted = r.finish("status" to "completed", "summary" to "read file", "criteria" to "A1 => file")
+        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    }
     @Test fun `identical original request and goal are rendered and reserved only once`() {
         val same = "Implement the requested change and preserve the public API."
         val state = RunState(same, RunEvidenceLedger("same-goal"), activeUserConstraints = same)
