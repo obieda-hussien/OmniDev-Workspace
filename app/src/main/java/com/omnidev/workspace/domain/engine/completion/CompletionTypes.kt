@@ -96,6 +96,36 @@ data class CriterionResult(
  * Self-contained, runtime-produced record of how a run ended. Carried on FinalAnswer so a
  * coordinator can re-check the evidence instead of trusting the worker's prose.
  */
+/**
+ * Bounded, typed content proof extracted from a successful file-read result before any
+ * user-facing snippet truncation. The path is the exact read target recorded by the ledger.
+ */
+@kotlinx.serialization.Serializable
+data class ReadContentEvidence(
+    val citeId: String,
+    val path: String,
+    val lines: List<String>,
+    /** True when the bounded capture did not include the complete returned read output. */
+    val truncated: Boolean = false
+) {
+    fun matchesRequiredContent(expected: String): Boolean {
+        val value = expected.trim()
+        if (value.isEmpty()) return false
+        // Configuration assignments and version-like values are atomic: RELEASE=1.01
+        // must never satisfy RELEASE=1.0, and a negating sentence is not the file value.
+        val atomicValue = '=' in value || Regex("""\b\d+(?:\.\d+)+\b""").containsMatchIn(value)
+        return lines.any { rawLine ->
+            val line = rawLine.trim()
+            if (atomicValue) line == value
+            else Regex("""(?<![\p{L}\p{N}_])""" + Regex.escape(value) + """(?![\p{L}\p{N}_])""")
+                .containsMatchIn(line)
+        }
+    }
+
+    // Do not leak file paths or file contents through report/debug toString output.
+    override fun toString(): String = "ReadContentEvidence(citeId=$citeId, lineCount=${lines.size}, truncated=$truncated)"
+}
+
 @kotlinx.serialization.Serializable
 data class CompletionReport(
     val runId: String,
@@ -108,18 +138,28 @@ data class CompletionReport(
     val evidence: List<EvidenceRef>,
     val problems: List<String>,
     val ledgerDigest: String,
-    val stats: FinishStats = FinishStats()
+    val stats: FinishStats = FinishStats(),
+    /** Typed file-content proofs accompany the identity-only EvidenceRef records across worker review. */
+    val readContentEvidence: List<ReadContentEvidence> = emptyList()
 ) {
     companion object {
-        fun digest(evidence: List<EvidenceRef>): String {
+        fun digest(evidence: List<EvidenceRef>, readContentEvidence: List<ReadContentEvidence> = emptyList()): String {
             // Length-prefix every field so separators inside paths and ids cannot make an ambiguous payload.
             fun field(value: String): String = value.length.toString() + ":" + value
-            val canonical = evidence.joinToString("\n") { entry ->
+            val evidenceCanonical = evidence.joinToString("\n") { entry ->
                 listOf(
                     entry.seq.toString(), entry.callId, entry.tool, entry.target,
                     entry.outcome.name, entry.kind.name, entry.runId, entry.workerId.orEmpty()
                 ).joinToString("") { field(it) }
             }
+            val contentCanonical = readContentEvidence.sortedBy { it.citeId }.joinToString("\n") { proof ->
+                listOf(proof.citeId, proof.path, proof.truncated.toString())
+                    .plus(proof.lines)
+                    .joinToString("") { field(it) }
+            }
+            // Preserve the original digest for legacy reports with no typed content proof.
+            val canonical = if (readContentEvidence.isEmpty()) evidenceCanonical
+                else field(evidenceCanonical) + field(contentCanonical)
             return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
                 .joinToString("") { "%02x".format(it) }
         }

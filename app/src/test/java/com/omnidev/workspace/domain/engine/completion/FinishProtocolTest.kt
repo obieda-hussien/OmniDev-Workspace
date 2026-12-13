@@ -88,13 +88,54 @@ class FinishProtocolTest {
         assertTrue(accepted is GateResult.Publish && accepted.report.verified)
     }
 
-    @Test fun `quoted required content is checked against the ledger captured output snippet`() {
-        val r = Rig(identity, FinalizationPolicy(true, true), listOf("Read A.txt containing 'needle'"))
-        r.run("without", "read_file", mapOf("path" to "/workspace/A.txt"), "first line without it")
-        assertTrue(r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => without") is GateResult.Reject)
-        r.run("with", "read_file", mapOf("path" to "/workspace/A.txt"), "first line has needle")
-        val accepted = r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => with")
-        assertTrue(accepted is GateResult.Publish && accepted.report.verified)
+    @Test fun `required file content uses exact typed lines and ignores display snippets`() {
+        val criterion = "Read A.txt containing 'RELEASE=1.0'"
+        fun runCase(id: String, output: String): GateResult {
+            val r = Rig(identity, FinalizationPolicy(true, true), listOf(criterion))
+            r.run(id, "read_file", mapOf("path" to "/workspace/A.txt"), output)
+            return r.finish("status" to "completed", "summary" to "read", "criteria" to "A1 => $id")
+        }
+
+        // The exact value on the first content line is valid.
+        val firstLine = runCase("first", "RELEASE=1.0")
+        assertTrue(firstLine is GateResult.Publish && firstLine.report.verified)
+
+        // A negative search message is not the file's content.
+        assertTrue(runCase("negative", "No matching line: RELEASE=1.0 was not found.") is GateResult.Reject)
+
+        // Numeric suffixes are part of the value, not an ignorable substring.
+        assertTrue(runCase("near", "RELEASE=1.01") is GateResult.Reject)
+
+        // A matching line after a user-facing file header is still parsed as file content.
+        val secondLine = runCase("second", "File A.txt:\nOTHER=0\nRELEASE=1.0")
+        assertTrue(secondLine is GateResult.Publish && secondLine.report.verified)
+        val wrappedPage = runCase(
+            "wrapped",
+            "GitHub GET /repos/example/repo/contents/A.txt → HTTP 200\n" +
+                "Account: @reviewer\nFile SHA-256: " + "a".repeat(64) +
+                "\n1: OTHER=0\n2: RELEASE=1.0\n[End of file]"
+        )
+        assertTrue(wrappedPage is GateResult.Publish && wrappedPage.report.verified)
+        assertTrue(runCase("wrong-header", "File B.txt:\nRELEASE=1.0") is GateResult.Reject)
+
+        val workerIdentity = RunIdentity(runId = "run-worker-content", workerId = "worker-content")
+        val workerRig = Rig(workerIdentity, FinalizationPolicy(true, true), listOf(criterion))
+        workerRig.run("worker-read", "read_file", mapOf("path" to "/workspace/A.txt"),
+            "File A.txt:\nOTHER=0\nRELEASE=1.0")
+        val worker = workerRig.finish(
+            "status" to "completed", "summary" to "read", "criteria" to "A1 => worker-read"
+        ) as GateResult.Publish
+        assertTrue(WorkerEvidenceReview.review(
+            worker.report, expectedWorkerId = "worker-content", taskCriteria = listOf(criterion),
+            requireExecution = true, legacyToolEvidencePresent = true
+        ).accepted)
+        val tampered = worker.report.copy(readContentEvidence = worker.report.readContentEvidence.map {
+            it.copy(lines = listOf("RELEASE=1.01"))
+        })
+        assertFalse(WorkerEvidenceReview.review(
+            tampered, expectedWorkerId = "worker-content", taskCriteria = listOf(criterion),
+            requireExecution = true, legacyToolEvidencePresent = true
+        ).accepted)
     }
 
     @Test fun `URL read criteria do not become impossible local file path requirements`() {

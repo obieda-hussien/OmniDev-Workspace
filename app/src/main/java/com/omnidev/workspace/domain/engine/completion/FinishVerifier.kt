@@ -60,8 +60,8 @@ data class VerificationContext(
     val taskCriteria: List<String> = emptyList(),
     val requireAction: Boolean = false,
     val planProblems: List<String> = emptyList(),
-    /** Bounded output snippets kept separately from EvidenceRef's identity/metadata contract. */
-    val evidenceSnippets: Map<String, String> = emptyMap()
+    /** Typed read-content proofs, keyed by the same cite id as their EvidenceRef. */
+    val readContentEvidence: Map<String, ReadContentEvidence> = emptyMap()
 )
 
 data class Evaluation(
@@ -137,9 +137,15 @@ object FinishVerifier {
             }
             val requiredPath = requiredReadPath(text)
             val matching = if (requiredPath == null) valid else valid.filter { ref ->
-                ref.kind == EvidenceKinds.Kind.READ &&
-                    sameFileTarget(requiredPath, EvidenceKinds.pathOf(ref.target), ctx.evidence) &&
-                    requiredContent(text)?.let { expected -> ctx.evidenceSnippets[ref.citeId].orEmpty().contains(expected, ignoreCase = true) } != false
+                val pathMatches = ref.kind == EvidenceKinds.Kind.READ &&
+                    sameFileTarget(requiredPath, EvidenceKinds.pathOf(ref.target), ctx.evidence)
+                val contentMatches = requiredContent(text)?.let { expected ->
+                    ctx.readContentEvidence[ref.citeId]?.let { proof ->
+                        sameFileTarget(requiredPath, proof.path, ctx.evidence) &&
+                            proof.matchesRequiredContent(expected)
+                    } ?: false
+                } ?: true
+                pathMatches && contentMatches
             }
             val met = claim != null && matching.isNotEmpty()
             val validIds = matching.map { it.citeId }
