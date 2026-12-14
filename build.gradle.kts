@@ -14,7 +14,7 @@ buildscript {
             // constraints cannot repair these older build-classpath dependencies.
             add("classpath", "com.google.guava:guava:33.8.0-jre") // GHSA-xxph-c9ww-hj94 affects <= 33.7.1
             add("classpath", "com.google.protobuf:protobuf-java:3.25.5")
-            add("classpath", "com.google.protobuf:protobuf-kotlin:3.25.5")
+            add("classpath", "com.google.protobuf:protobuf-kotlin:4.37.0")
             add("classpath", "org.jdom:jdom2:2.0.6.1")
             add("classpath", "commons-beanutils:commons-beanutils:1.11.0")
             add("classpath", "org.apache.commons:commons-lang3:3.22.0")
