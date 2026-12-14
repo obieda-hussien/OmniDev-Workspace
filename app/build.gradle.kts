@@ -431,7 +431,7 @@ dependencies {
     implementation("com.github.obieda-hussien.OmniLinkSDK:omni-link-transport:v3.0.0")
 
     implementation("androidx.webkit:webkit:1.17.0")
-    listOf("norm", "pro", "oem", "admin").forEach { add("${it}Implementation", "org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r") }
+    listOf("norm", "pro", "oem", "admin").forEach { add("${it}Implementation", "org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r") }
     // Direct offline PCM recognition; no Android/Google SpeechRecognizer startup sounds.
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
