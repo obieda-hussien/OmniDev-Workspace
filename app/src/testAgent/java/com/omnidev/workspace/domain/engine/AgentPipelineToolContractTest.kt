@@ -40,7 +40,9 @@ class AgentPipelineToolContractTest {
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
         // The user reads one sentence about the failed read; the tool payload stays in the log.
         val errors = events.filterIsInstance<AgentEvent.Error>().map { it.message }
-        assertTrue(errors.toString(), errors.any { it.contains("Nothing was opened or changed") })
+        // list_repos succeeded before the read failed, so the summary must say that work is kept
+        // rather than claim nothing was changed.
+        assertTrue(errors.toString(), errors.any { it.contains("What already finished is kept") })
         assertTrue(errors.toString(), errors.none { it.contains("HTTP404") || it.contains("class=") })
     }
 
