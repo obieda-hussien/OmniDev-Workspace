@@ -30,6 +30,12 @@ import kotlin.math.min
 
 private const val TAG = "OmniAgentPipeline"
 
+/** Classifications the runtime rejects before any tool runs. */
+private val REJECTED_BEFORE_DISPATCH = setOf(
+    "TOOL_NOT_EXPOSED", "AMBIGUOUS_TOOL_CONTRACT", "INVALID_TOOL_ARGUMENTS",
+    "INVALID_TOOL_BATCH", "BATCH_PREFLIGHT_BLOCKED",
+)
+
 /**
  * Autonomous ReAct runtime with strict token accounting, safe tool batching and local loop guards.
  */
@@ -896,19 +902,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 launcherEvidence.observe(call.name, call.arguments, result.output, result.isError)
             }
             val failedResult = rawResults.firstOrNull { it.isError }
-            val nonRuntimeFailure = response.toolCalls.zip(rawResults).firstOrNull { (call, result) ->
-                result.isError &&
-                    result.classification != "OPERATION_UNRESOLVED" &&
-                    !runtimeBackends.handles(call, result)
-            }?.second
+            val nonRuntimeFailure = firstNonRuntimeFailure(response.toolCalls, rawResults, runtimeBackends)
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 unresolvedFailure = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
-            val preflightFailed = rawResults.any { it.classification in setOf(
-                "TOOL_NOT_EXPOSED", "AMBIGUOUS_TOOL_CONTRACT", "INVALID_TOOL_ARGUMENTS", "INVALID_TOOL_BATCH", "BATCH_PREFLIGHT_BLOCKED"
-            ) }
+            val preflightFailed = rejectedBeforeDispatch(rawResults)
             invalidBatches = if (preflightFailed) invalidBatches + 1 else 0
             val automaticRecoveryFeedback = if (preflightFailed) automaticRouter.recovery(routingContext,
                 response.toolCalls.joinToString(" ") { it.name } + " " + failedResult?.output.orEmpty()) else null
@@ -1001,7 +1001,7 @@ When improving: keep every other sentence, the structure, the language and the l
         }
 
         brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
-        Log.w(TAG, PipelineRecovery.exhaustedMessage(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved()))
+        logIterationLimit(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved())
         send(AgentEvent.Error(exhaustedSentence(unresolvedFailure, userMessage)))
     }
 
@@ -1470,6 +1470,26 @@ When improving: keep every other sentence, the structure, the language and the l
         } catch (_: Exception) {
             // Analytics is best effort.
         }
+    }
+
+    /** The first real tool failure in a batch: not an unresolved outcome and not a runtime backend. */
+    private fun firstNonRuntimeFailure(
+        calls: List<ToolCall>,
+        results: List<ToolExecutionResult>,
+        runtimeBackends: RuntimeBackendLedger,
+    ): ToolExecutionResult? = calls.zip(results).firstOrNull { (call, result) ->
+        result.isError &&
+            result.classification != "OPERATION_UNRESOLVED" &&
+            !runtimeBackends.handles(call, result)
+    }?.second
+
+    /** Calls the runtime rejected before dispatch; they never ran, so they cannot count as progress. */
+    private fun rejectedBeforeDispatch(results: List<ToolExecutionResult>): Boolean = results.any {
+        it.classification in REJECTED_BEFORE_DISPATCH
+    }
+
+    private fun logIterationLimit(maxIterations: Int, unresolvedFailure: String?) {
+        Log.w(TAG, PipelineRecovery.exhaustedMessage(maxIterations, unresolvedFailure))
     }
 
     /** The failed tool as a notice, so its sentence can follow the conversation's language. */
