@@ -471,8 +471,9 @@ When improving: keep every other sentence, the structure, the language and the l
         var totalTokensUsed = 0
         var invalidBatches = 0
         var unresolvedToolFailure: String? = null
-        /** The plain sentence for the last failed tool; the conversation never sees the raw output. */
-        var unresolvedFailureNotice: String? = null
+        /** The last failed tool as a notice, so its sentence can follow the conversation's language. */
+        var unresolvedFailure: RuntimeNotice? = null
+        val conversationLanguage = ConversationLanguage.of(userMessage)
         var launcherEvidence = LauncherExecutionLedger(routingContext)
         var githubFailures = GitHubFailureLedger()
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
@@ -671,7 +672,7 @@ When improving: keep every other sentence, the structure, the language and the l
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
                 responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
-                unresolvedFailureNotice
+                unresolvedFailure?.let { RuntimeCopy.text(RuntimeNotice.Exhausted(it), conversationLanguage) }
             )
             if (stepRecovery != null) {
                 if (stepRecovery.exhausted) {
@@ -905,8 +906,12 @@ When improving: keep every other sentence, the structure, the language and the l
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 val failedCall = response.toolCalls.zip(rawResults).firstOrNull { it.second === nonRuntimeFailure }?.first
                     ?: response.toolCalls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
-                unresolvedFailureNotice = failedCall?.let { call ->
-                    ToolFailureNotice.sentence(call.name, nonRuntimeFailure.classification)
+                unresolvedFailure = failedCall?.let { call ->
+                    RuntimeNotice.ToolFailure(
+                        subject = ToolFailureNotice.subject(call.name),
+                        detail = null,
+                        transient = nonRuntimeFailure.retryable,
+                    )
                 }
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
@@ -1006,7 +1011,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
         brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
         Log.w(TAG, PipelineRecovery.exhaustedMessage(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved()))
-        send(AgentEvent.Error(RuntimeCopy.exhausted(unresolvedFailureNotice)))
+        send(AgentEvent.Error(RuntimeCopy.text(RuntimeNotice.Exhausted(unresolvedFailure), conversationLanguage)))
     }
 
     private data class ObservedToolBatch(val toolResults: List<ToolCallResult>, val modelSafeResults: List<ToolExecutionResult>,

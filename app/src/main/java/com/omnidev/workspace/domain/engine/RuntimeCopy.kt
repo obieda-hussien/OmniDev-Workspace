@@ -25,6 +25,35 @@ object RuntimeCopy {
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 
+    /**
+     * Installed by the app so every sentence comes from Android resources. Null in a JVM test,
+     * where the English fallbacks below are the text.
+     */
+    private var textProvider: ((RuntimeNotice, ConversationLanguage) -> String?)? = null
+
+    fun installTextProvider(provider: ((RuntimeNotice, ConversationLanguage) -> String?)?) {
+        textProvider = provider
+    }
+
+    /** The sentence for a notice, in the conversation's language. */
+    fun text(notice: RuntimeNotice, language: ConversationLanguage = ConversationLanguage.ENGLISH): String =
+        textProvider?.invoke(notice, language) ?: english(notice)
+
+    /** The English sentence for a notice, used when no resource provider is installed. */
+    fun english(notice: RuntimeNotice): String = when (notice) {
+        is RuntimeNotice.ToolFailure -> ToolFailureNotice.sentence(
+            notice.subject,
+            if (notice.transient) "TOOL_TRANSIENT_FAILURE" else null,
+            notice.detail,
+        )
+        is RuntimeNotice.Exhausted -> notice.lastFailure?.let(::english) ?: EXHAUSTED
+        RuntimeNotice.Unavailable -> UNAVAILABLE
+        RuntimeNotice.Permission -> PERMISSION
+        RuntimeNotice.Capability -> CAPABILITY
+        RuntimeNotice.Uncertain -> UNCERTAIN
+        RuntimeNotice.Generic -> GENERIC
+    }
+
     /** True when the text carries runtime diagnostics rather than a sentence for a person. */
     fun looksMachine(text: String?): Boolean {
         val value = text?.trim().orEmpty()

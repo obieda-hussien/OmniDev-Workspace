@@ -68,4 +68,31 @@ class RuntimeCopyTest {
         assertTrue(sentence.contains("could not confirm"))
         assertFalse(sentence.contains("MUTATION_OUTCOME_UNKNOWN"))
     }
+
+    @Test
+    fun `the app's resources decide the sentence and the conversation language reaches them`() {
+        val seen = mutableListOf<ConversationLanguage>()
+        RuntimeCopy.installTextProvider { notice, language ->
+            seen += language
+            if (notice is RuntimeNotice.Exhausted) "sentence in $language" else null
+        }
+        try {
+            assertEquals(
+                "sentence in ARABIC",
+                RuntimeCopy.text(RuntimeNotice.Exhausted(null), ConversationLanguage.ARABIC),
+            )
+            assertEquals(
+                "sentence in ENGLISH",
+                RuntimeCopy.text(RuntimeNotice.Exhausted(null), ConversationLanguage.ENGLISH),
+            )
+        } finally {
+            RuntimeCopy.installTextProvider(null)
+        }
+        assertEquals(
+            listOf(ConversationLanguage.ARABIC, ConversationLanguage.ENGLISH),
+            seen,
+        )
+        // With no provider installed the English fallback still reads as a sentence.
+        assertTrue(RuntimeCopy.text(RuntimeNotice.Exhausted(null)).contains("Nothing was opened or changed"))
+    }
 }
