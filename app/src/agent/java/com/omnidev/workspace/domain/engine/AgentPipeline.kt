@@ -1,5 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
+import android.util.Log
+
 import com.omnidev.workspace.data.brain.EpisodeOutcome
 import com.omnidev.workspace.data.integration.TelegramRecoveryInspection
 import com.omnidev.workspace.data.model.AttachmentMeta
@@ -25,6 +27,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withTimeout
 import kotlin.math.min
+
+private const val TAG = "OmniAgentPipeline"
 
 /**
  * Autonomous ReAct runtime with strict token accounting, safe tool batching and local loop guards.
@@ -467,6 +471,8 @@ When improving: keep every other sentence, the structure, the language and the l
         var totalTokensUsed = 0
         var invalidBatches = 0
         var unresolvedToolFailure: String? = null
+        /** The plain sentence for the last failed tool; the conversation never sees the raw output. */
+        var unresolvedFailureNotice: String? = null
         var launcherEvidence = LauncherExecutionLedger(routingContext)
         var githubFailures = GitHubFailureLedger()
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
@@ -664,11 +670,13 @@ When improving: keep every other sentence, the structure, the language and the l
             emitUsage(responseUsage.totalTokens, totalTokensUsed)
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
-                responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly
+                responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
+                unresolvedFailureNotice
             )
             if (stepRecovery != null) {
                 if (stepRecovery.exhausted) {
                     brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "step recovery strategies exhausted")
+                    stepRecovery.detail?.let { Log.w(TAG, "recovery exhausted: $it") }
                     send(AgentEvent.Error(stepRecovery.guidance))
                     return@channelFlow
                 }
@@ -893,7 +901,14 @@ When improving: keep every other sentence, the structure, the language and the l
                     result.classification != "OPERATION_UNRESOLVED" &&
                     !runtimeBackends.handles(call, result)
             }?.second
-            if (nonRuntimeFailure != null) unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
+            if (nonRuntimeFailure != null) {
+                unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
+                val failedCall = response.toolCalls.zip(rawResults).firstOrNull { it.second === nonRuntimeFailure }?.first
+                    ?: response.toolCalls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
+                unresolvedFailureNotice = failedCall?.let { call ->
+                    ToolFailureNotice.sentence(call.name, nonRuntimeFailure.classification)
+                }
+            }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
             val preflightFailed = rawResults.any { it.classification in setOf(
                 "TOOL_NOT_EXPOSED", "AMBIGUOUS_TOOL_CONTRACT", "INVALID_TOOL_ARGUMENTS", "INVALID_TOOL_BATCH", "BATCH_PREFLIGHT_BLOCKED"
@@ -990,7 +1005,8 @@ When improving: keep every other sentence, the structure, the language and the l
         }
 
         brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
-        send(AgentEvent.Error(PipelineRecovery.exhaustedMessage(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved())))
+        Log.w(TAG, PipelineRecovery.exhaustedMessage(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved()))
+        send(AgentEvent.Error(RuntimeCopy.exhausted(unresolvedFailureNotice)))
     }
 
     private data class ObservedToolBatch(val toolResults: List<ToolCallResult>, val modelSafeResults: List<ToolExecutionResult>,

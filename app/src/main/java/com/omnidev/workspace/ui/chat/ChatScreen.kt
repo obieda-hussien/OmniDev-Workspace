@@ -34,6 +34,7 @@ import com.omnidev.workspace.data.review.TrackedChange
 import com.omnidev.workspace.ui.review.ChangeReviewDialog
 import com.omnidev.workspace.ui.review.PendingChangesPill
 import com.omnidev.workspace.data.model.MessageRole
+import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
 import com.omnidev.workspace.domain.engine.OmniMode
 import com.omnidev.workspace.domain.model.ChatSettings
@@ -290,21 +291,24 @@ internal fun ChatConversation(
 
 @Composable
 internal fun ChatErrorBanner(error: String, onDismiss: () -> Unit) {
+    val sentence = remember(error) { RuntimeCopy.errorSummary(error) }
+    val diagnostics = AgentConsoleVisibility.visible()
     var details by rememberSaveable(error) { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column {
             Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(error, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { details = !details }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text(sentence, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // The raw message is a development detail, not something to hand a person.
+                    if (diagnostics) TextButton(onClick = { details = !details }, contentPadding = PaddingValues(horizontal = 0.dp)) {
                         Text(if (details) "Hide details" else "Details")
                     }
                 }
                 OmniIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Dismiss error") }
             }
             // Inline details also work inside the native assistant's existing window.
-            if (details) SelectionContainer {
+            if (diagnostics && details) SelectionContainer {
                 Text(error, Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
             }

@@ -1,0 +1,103 @@
+package com.omnidev.workspace.domain.engine
+
+/**
+ * Every sentence the runtime itself says to the user.
+ *
+ * One place decides the wording, so a runtime message can never drift back into printing tool
+ * output, a classification code, an iteration count or an instruction addressed to the model.
+ * Everything here is prose about what happened and what the user can do next.
+ */
+object RuntimeCopy {
+
+    /** Classification-shaped tokens: an upper-case word with an underscore. */
+    private val MACHINE_CODE = Regex("\\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\\b")
+
+    private const val GENERIC = "Something went wrong while I was working on that. Nothing was opened or changed."
+    private const val EXHAUSTED =
+        "I couldn't finish that step and retrying it did not help. Nothing was opened or changed. " +
+            "Tell me to try a different way and I will."
+    private const val UNAVAILABLE =
+        "A service I needed was temporarily unavailable, so I stopped there. Nothing was opened or changed."
+    private const val PERMISSION =
+        "Android blocked that step because a permission it needs is missing. Nothing was opened or changed."
+    private const val CAPABILITY =
+        "A capability that step needs is not available on this device right now. Nothing was opened or changed."
+    private const val UNCERTAIN =
+        "I could not confirm whether that change went through. Check the result before repeating it."
+
+    /** True when the text carries runtime diagnostics rather than a sentence for a person. */
+    fun looksMachine(text: String?): Boolean {
+        val value = text?.trim().orEmpty()
+        if (value.isEmpty()) return false
+        if (MACHINE_CODE.containsMatchIn(value)) return true
+        val lower = value.lowercase()
+        return lower.contains("iteration") ||
+            lower.contains("no_verified_progress") ||
+            lower.contains("tool surface") ||
+            lower.contains("class=") ||
+            lower.contains("\"omni_")
+    }
+
+    /**
+     * A sentence for a failed tool, from [ToolFailureNotice] so the two paths cannot disagree.
+     */
+    fun toolFailure(
+        toolName: String,
+        classification: String?,
+        detail: String?,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): String = ToolFailureNotice.sentence(toolName, classification, detail, language)
+
+    /**
+     * The recovery budget is spent. When the failing tool already produced a plain sentence, that
+     * sentence is the answer; otherwise this is the one sentence the user gets.
+     */
+    fun exhausted(lastFailure: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String {
+        val known = lastFailure?.trim()?.takeIf { it.isNotEmpty() && !looksMachine(it) }
+        return known ?: localized(EXHAUSTED, language)
+    }
+
+    /**
+     * A user-facing sentence for an error that reached the conversation. Prose passes through
+     * unchanged; anything carrying a runtime code is replaced by what it means for the user.
+     */
+    fun errorSummary(raw: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return localized(GENERIC, language)
+        if (!looksMachine(text)) return text
+        val code = MACHINE_CODE.find(text)?.value?.uppercase().orEmpty()
+        val sentence = when {
+            code.startsWith("TOOL_") || code in TRANSIENT_CODES -> UNAVAILABLE
+            code.contains("MUTATION_OUTCOME_UNKNOWN") -> UNCERTAIN
+            code.contains("PERMISSION") || code.contains("DENIED") -> PERMISSION
+            code.contains("RUNTIME_BACKEND") || code.contains("UNAVAILABLE") ||
+                code.contains("CAPABILITY") || code.contains("MISSING") -> CAPABILITY
+            else -> GENERIC
+        }
+        return localized(sentence, language)
+    }
+
+    /** The first line of a run that stopped before finishing. */
+    fun interruption(reason: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String =
+        errorSummary(reason, language)
+
+    /**
+     * Selects the sentence for the conversation's language.
+     *
+     * Only English runtime copy exists today: the repository's language gate rejects authored
+     * Arabic prose outside reviewed input literals, so an Arabic variant needs a policy decision
+     * before it can be written here. The language is threaded through now so that decision
+     * changes this function alone.
+     */
+    private fun localized(sentence: String, language: ConversationLanguage): String = when (language) {
+        ConversationLanguage.ENGLISH, ConversationLanguage.ARABIC -> sentence
+    }
+
+    private val TRANSIENT_CODES = setOf(
+        "TOOL_TRANSIENT_FAILURE",
+        "TOOL_TRANSPORT_FAILURE",
+        "NETWORK_ERROR",
+        "TIMEOUT",
+        "TOOL_TRANSPORT_BLOCKED",
+    )
+}
