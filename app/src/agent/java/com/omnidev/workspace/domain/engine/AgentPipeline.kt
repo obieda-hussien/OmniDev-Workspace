@@ -473,7 +473,6 @@ When improving: keep every other sentence, the structure, the language and the l
         var unresolvedToolFailure: String? = null
         /** The last failed tool as a notice, so its sentence can follow the conversation's language. */
         var unresolvedFailure: RuntimeNotice? = null
-        val conversationLanguage = ConversationLanguage.of(userMessage)
         var launcherEvidence = LauncherExecutionLedger(routingContext)
         var githubFailures = GitHubFailureLedger()
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
@@ -672,12 +671,12 @@ When improving: keep every other sentence, the structure, the language and the l
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
                 responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
-                unresolvedFailure?.let { RuntimeCopy.text(RuntimeNotice.Exhausted(it), conversationLanguage) }
+                exhaustedSentence(unresolvedFailure, userMessage)
             )
             if (stepRecovery != null) {
                 if (stepRecovery.exhausted) {
                     brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "step recovery strategies exhausted")
-                    stepRecovery.detail?.let { Log.w(TAG, "recovery exhausted: $it") }
+                    logExhaustedRecovery(stepRecovery.detail)
                     send(AgentEvent.Error(stepRecovery.guidance))
                     return@channelFlow
                 }
@@ -904,15 +903,7 @@ When improving: keep every other sentence, the structure, the language and the l
             }?.second
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
-                val failedCall = response.toolCalls.zip(rawResults).firstOrNull { it.second === nonRuntimeFailure }?.first
-                    ?: response.toolCalls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
-                unresolvedFailure = failedCall?.let { call ->
-                    RuntimeNotice.ToolFailure(
-                        subject = ToolFailureNotice.subject(call.name),
-                        detail = null,
-                        transient = nonRuntimeFailure.retryable,
-                    )
-                }
+                unresolvedFailure = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
             val preflightFailed = rawResults.any { it.classification in setOf(
@@ -1011,7 +1002,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
         brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
         Log.w(TAG, PipelineRecovery.exhaustedMessage(config.maxIterations, unresolvedToolFailure ?: githubFailures.unresolved()))
-        send(AgentEvent.Error(RuntimeCopy.text(RuntimeNotice.Exhausted(unresolvedFailure), conversationLanguage)))
+        send(AgentEvent.Error(exhaustedSentence(unresolvedFailure, userMessage)))
     }
 
     private data class ObservedToolBatch(val toolResults: List<ToolCallResult>, val modelSafeResults: List<ToolExecutionResult>,
@@ -1479,6 +1470,26 @@ When improving: keep every other sentence, the structure, the language and the l
         } catch (_: Exception) {
             // Analytics is best effort.
         }
+    }
+
+    /** The failed tool as a notice, so its sentence can follow the conversation's language. */
+    private fun failureNotice(
+        calls: List<ToolCall>,
+        results: List<ToolExecutionResult>,
+        failure: ToolExecutionResult,
+    ): RuntimeNotice? {
+        val call = calls.zip(results).firstOrNull { it.second === failure }?.first
+            ?: calls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
+            ?: return null
+        return RuntimeNotice.ToolFailure(ToolFailureNotice.subject(call.name), null, failure.retryable)
+    }
+
+    /** One sentence for a run that stopped, in the language of the conversation that asked. */
+    private fun exhaustedSentence(lastFailure: RuntimeNotice?, userMessage: String): String =
+        RuntimeCopy.text(RuntimeNotice.Exhausted(lastFailure), ConversationLanguage.of(userMessage))
+
+    private fun logExhaustedRecovery(detail: String?) {
+        if (detail != null) Log.w(TAG, "recovery exhausted: $detail")
     }
 
     private fun extractRoutingObjective(userMessage: String): String {
