@@ -38,7 +38,11 @@ class AgentPipelineToolContractTest {
         }, config = config)
         val events = pipeline.execute("Review GitHub project source", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
-        assertTrue(events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("unverified") })
+        // The user reads one sentence about the failed read; the tool payload stays in the log.
+        val terminal = events.filterIsInstance<AgentEvent.Error>().last().message
+        assertTrue(terminal, terminal.contains("Nothing was opened or changed"))
+        assertFalse(terminal, terminal.contains("HTTP404"))
+        assertFalse(terminal, terminal.contains("class="))
     }
 
     @Test fun `failed GitHub read can recover through a successful exact resource retry`() = runTest {

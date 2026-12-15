@@ -739,7 +739,8 @@ When improving: keep every other sentence, the structure, the language and the l
                         continue
                     }
                     brain?.onTaskEnd(EpisodeOutcome.FAILURE, "run ended with unresolved tool failure")
-                    send(AgentEvent.Error("Execution remains unverified after a failed tool batch: " + failure.take(1_200)))
+                    logUnresolvedFailure(failure)
+                    send(AgentEvent.Error(exhaustedSentence(unresolvedFailure, userMessage)))
                     return@channelFlow
                 }
                 val launcherFeedback = launcherEvidence.completionFeedback()
@@ -1486,6 +1487,10 @@ When improving: keep every other sentence, the structure, the language and the l
     /** Calls the runtime rejected before dispatch; they never ran, so they cannot count as progress. */
     private fun rejectedBeforeDispatch(results: List<ToolExecutionResult>): Boolean = results.any {
         it.classification in REJECTED_BEFORE_DISPATCH
+    }
+
+    private fun logUnresolvedFailure(failure: String) {
+        Log.w(TAG, "run ended with an unresolved tool failure: ${failure.take(1_200)}")
     }
 
     private fun logIterationLimit(maxIterations: Int, unresolvedFailure: String?) {
