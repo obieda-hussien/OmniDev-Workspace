@@ -11,4 +11,7 @@
     <string name="runtime_capability">A capability that step needs is not available on this device right now. Nothing was opened or changed.</string>
     <string name="runtime_uncertain">I could not confirm whether that change went through. Check the result before repeating it.</string>
     <string name="runtime_generic">Something went wrong while I was working on that. Nothing was opened or changed.</string>
+    <string name="runtime_exhausted_kept">I couldn\'t finish the last step. What already finished is kept, and I did not change anything else. Tell me to try a different way and I will.</string>
+    <string name="runtime_user_action">This needs you on the device: finish the Android prompt or approval, then tell me to continue. Nothing else was changed, and no credential needs to be sent in chat.</string>
+    <string name="runtime_authentication">GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed.</string>
 </resources>

@@ -95,4 +95,35 @@ class RuntimeCopyTest {
         // With no provider installed the English fallback still reads as a sentence.
         assertTrue(RuntimeCopy.text(RuntimeNotice.Exhausted(null)).contains("Nothing was opened or changed"))
     }
+
+    @Test
+    fun `an exhausted run that already did work does not claim nothing changed`() {
+        val failedTool = RuntimeNotice.ToolFailure("social media video", null, transient = true)
+
+        val sentence = RuntimeCopy.text(RuntimeNotice.Exhausted(failedTool, earlierWorkKept = true))
+
+        assertFalse(sentence, sentence.contains("Nothing was opened or changed"))
+        assertTrue(sentence, sentence.contains("What already finished is kept"))
+        // Without earlier work the failing tool's own sentence is still the answer.
+        val alone = RuntimeCopy.text(RuntimeNotice.Exhausted(failedTool))
+        assertEquals(RuntimeCopy.english(failedTool), alone)
+        assertTrue(alone, alone.contains("couldn't reach social media video"))
+    }
+
+    @Test
+    fun `a run waiting on the user says what to do`() {
+        val sentence = RuntimeCopy.errorSummary("USER_ACTION_REQUIRED: awaiting approval")
+
+        assertTrue(sentence, sentence.contains("finish the Android prompt"))
+        assertFalse(sentence, sentence.contains("USER_ACTION_REQUIRED"))
+    }
+
+    @Test
+    fun `a GitHub sign-in blocker points at Settings`() {
+        val sentence = RuntimeCopy.errorSummary("GITHUB_AUTH_REQUIRED")
+
+        assertTrue(sentence, sentence.contains("GitHub"))
+        assertTrue(sentence, sentence.contains("Settings"))
+        assertFalse(sentence, sentence.contains("GITHUB_"))
+    }
 }

@@ -2156,7 +2156,9 @@ class ChatViewModel(
                     )
                 }
                 if (isPersistableSessionId(sessionId)) {
-                    chatRepository?.saveMessage(sessionId, status, _uiState.value.consoleEntries)
+                    chatRepository?.saveMessage(
+                        sessionId, status, AgentConsoleVisibility.persisted(_uiState.value.consoleEntries).orEmpty()
+                    )
                     chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
                 }
             }

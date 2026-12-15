@@ -22,6 +22,14 @@ object RuntimeCopy {
         "Android blocked that step because a permission it needs is missing. Nothing was opened or changed."
     private const val CAPABILITY =
         "A capability that step needs is not available on this device right now. Nothing was opened or changed."
+    private const val EXHAUSTED_KEPT =
+        "I couldn't finish the last step. What already finished is kept, and I did not change anything else. " +
+            "Tell me to try a different way and I will."
+    private const val USER_ACTION =
+        "This needs you on the device: finish the Android prompt or approval, then tell me to continue. " +
+            "Nothing else was changed, and no credential needs to be sent in chat."
+    private const val AUTHENTICATION =
+        "GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 
@@ -46,11 +54,17 @@ object RuntimeCopy {
             if (notice.transient) "TOOL_TRANSIENT_FAILURE" else null,
             notice.detail,
         )
-        is RuntimeNotice.Exhausted -> notice.lastFailure?.let(::english) ?: EXHAUSTED
+        is RuntimeNotice.Exhausted -> when {
+            notice.earlierWorkKept -> EXHAUSTED_KEPT
+            notice.lastFailure != null -> english(notice.lastFailure)
+            else -> EXHAUSTED
+        }
         RuntimeNotice.Unavailable -> UNAVAILABLE
         RuntimeNotice.Permission -> PERMISSION
         RuntimeNotice.Capability -> CAPABILITY
         RuntimeNotice.Uncertain -> UNCERTAIN
+        RuntimeNotice.UserAction -> USER_ACTION
+        RuntimeNotice.Authentication -> AUTHENTICATION
         RuntimeNotice.Generic -> GENERIC
     }
 
@@ -96,6 +110,8 @@ object RuntimeCopy {
         if (!looksMachine(text)) return text
         val code = MACHINE_CODE.find(text)?.value?.uppercase().orEmpty()
         val sentence = when {
+            code.contains("USER_ACTION_REQUIRED") || code.contains("CONFIRMATION_REQUIRED") -> USER_ACTION
+            code.startsWith("GITHUB_") && (code.contains("AUTH") || code.contains("PERMISSION")) -> AUTHENTICATION
             code.startsWith("TOOL_") || code in TRANSIENT_CODES -> UNAVAILABLE
             code.contains("MUTATION_OUTCOME_UNKNOWN") -> UNCERTAIN
             code.contains("PERMISSION") || code.contains("DENIED") -> PERMISSION

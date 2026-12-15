@@ -30,13 +30,17 @@ internal object AndroidRuntimeText {
                 if (detail != null) localized.getString(id, notice.subject, detail)
                 else localized.getString(id, notice.subject)
             }
-            is RuntimeNotice.Exhausted -> notice.lastFailure
-                ?.let { text(localized, it, language) }
-                ?: localized.getString(R.string.runtime_exhausted)
+            is RuntimeNotice.Exhausted -> when {
+                notice.earlierWorkKept -> localized.getString(R.string.runtime_exhausted_kept)
+                notice.lastFailure != null -> text(localized, notice.lastFailure, language)
+                else -> localized.getString(R.string.runtime_exhausted)
+            }
             RuntimeNotice.Unavailable -> localized.getString(R.string.runtime_unavailable)
             RuntimeNotice.Permission -> localized.getString(R.string.runtime_permission)
             RuntimeNotice.Capability -> localized.getString(R.string.runtime_capability)
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
+            RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)
+            RuntimeNotice.Authentication -> localized.getString(R.string.runtime_authentication)
             RuntimeNotice.Generic -> localized.getString(R.string.runtime_generic)
         }
     }

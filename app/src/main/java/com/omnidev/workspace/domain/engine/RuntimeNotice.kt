@@ -11,8 +11,20 @@ sealed class RuntimeNotice {
     /** A tool could not be reached or failed; [subject] is the readable name of what failed. */
     data class ToolFailure(val subject: String, val detail: String?, val transient: Boolean) : RuntimeNotice()
 
-    /** The recovery budget is spent; when a tool failed, its own notice is the better sentence. */
-    data class Exhausted(val lastFailure: RuntimeNotice? = null) : RuntimeNotice()
+    /**
+     * The recovery budget is spent. When a tool failed, its own notice is the better sentence, but
+     * only if nothing earlier in the run succeeded: that notice claims nothing was changed.
+     */
+    data class Exhausted(
+        val lastFailure: RuntimeNotice? = null,
+        val earlierWorkKept: Boolean = false,
+    ) : RuntimeNotice()
+
+    /** Android is waiting for the user before the run can continue. */
+    data object UserAction : RuntimeNotice()
+
+    /** A connected account needs the user to sign in or grant access. */
+    data object Authentication : RuntimeNotice()
 
     /** A remote service answered with a temporary error. */
     data object Unavailable : RuntimeNotice()
