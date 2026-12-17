@@ -58,11 +58,7 @@ object WebSearchTool {
         if (query.isBlank()) return@withContext ToolExecutionResult("Missing required argument: query", isError = true)
         val normalized = query.trim()
         val results = search(normalized, MAX_RESULTS, WebSearchMode.QUICK)
-        if (results.isEmpty()) {
-            return@withContext ToolExecutionResult(
-                "No results found for: \"$normalized\". Keyless providers may be temporarily throttling requests.", isError = true
-            )
-        }
+        if (results.isEmpty()) return@withContext SearchObservations.noResults(normalized)
         ToolExecutionResult(formatResults(normalized, results))
     }
 
@@ -79,7 +75,7 @@ object WebSearchTool {
         val sites = maxSites.coerceIn(1, MAX_DEEP_SITES)
         val discoveryCount = max(16, sites * 2).coerceAtMost(MAX_DEEP_RESULTS)
         val targets = search(normalized, discoveryCount, WebSearchMode.DEEP).take(sites)
-        if (targets.isEmpty()) return@withContext ToolExecutionResult("No deep-research sources found for: \"$normalized\".", isError = true)
+        if (targets.isEmpty()) return@withContext SearchObservations.noResults(normalized, "web_search_deep")
 
         data class Page(val hit: WebSearchHit, val text: String, val fetched: Boolean)
         val pages = coroutineScope {
