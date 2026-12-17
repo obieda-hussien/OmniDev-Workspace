@@ -352,8 +352,8 @@ When improving: keep every other sentence, the structure, the language and the l
             ?.takeUnless { "learned_routine" in disabledToolNames }
         // This path precedes provider selection, API key reads, memory retrieval and prompt compilation.
         val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingContext).requiresAction
-        val localMatch = if (currentCoroutineContext()[TelegramRecoveryInspection.Key] == null && !DeviceWorkflow.tracked(routingObjective) && DeviceWorkflow.orderedParts(routingObjective).isEmpty() && !launcherReplayNeedsEvidence && !mentionFocus.active && steering == null && workerPersona == null && runIdentity?.workerId == null && beforeToolExecution == null && toolCallEligibility == null && userAttachments.isEmpty() &&
-            toolAccessMode != "DISABLED")
+        val localMatch = if (localRoutineEligible(routingObjective, launcherReplayNeedsEvidence, mentionFocus,
+                steering, workerPersona, runIdentity, toolCallEligibility, userAttachments, toolAccessMode))
             learnedTool?.let { com.omnidev.workspace.data.routines.RoutineMatcher.match(userMessage, it.hub.store.list()) } else null
         if (localMatch != null) {
             val (routine, parameters) = localMatch
@@ -382,27 +382,12 @@ When improving: keep every other sentence, the structure, the language and the l
 
         var taskSignals = IntentClassifier.analyze(routingObjective)
         val localTools = toolManager.getToolDefinitions()
-        val mcpSnapshot = try {
-            if (toolAccessMode == "DISABLED") null else mcpRegistry?.discoverInventory()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+        val mcpSnapshot = mcpInventory(toolAccessMode)
         val mcpTools = mcpSnapshot?.tools.orEmpty()
         val registeredDefinitions = (localTools + mcpTools).distinctBy { it.name }
         val permittedDefinitions = if (toolAccessMode == "DISABLED") emptyList() else registeredDefinitions
             .filter { it.name !in disabledToolNames && toolEligibility?.invoke(it.name) == null }
-        val toolQuality = try {
-            analyticsRepository?.getStats()?.toolUsageCount.orEmpty().mapNotNull { (name, stats) ->
-                if (stats.executionCount < 10) null else {
-                    val smoothed = (stats.successCount + 2.0) / (stats.executionCount + 4.0)
-                    name to ((smoothed - 0.5) * 2.0).toFloat()
-                }
-            }.toMap()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) { emptyMap() }
+        val toolQuality = toolQualityScores()
         try { mentionFocus.validateTools(permittedDefinitions.map { it.name }.toSet()) } catch (error: IllegalArgumentException) {
             send(AgentEvent.Error(error.message ?: "Invalid tool mention")); return@channelFlow
         }
@@ -1064,6 +1049,55 @@ When improving: keep every other sentence, the structure, the language and the l
         return ("user action required: " + pendingUserAction.output.take(320)) to
             pendingUserAction.output.ifBlank { "USER_ACTION_REQUIRED: Android is waiting for user approval." }
     }
+
+    /** MCP inventory for this turn; null when tools are off or the registry cannot answer. */
+    private suspend fun mcpInventory(toolAccessMode: String): com.omnidev.workspace.data.mcp.McpToolDiscovery.Snapshot? = try {
+        if (toolAccessMode == "DISABLED") null else mcpRegistry?.discoverInventory()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Tool-quality prior for routing, from this device's own usage history. Telemetry is optional. */
+    private suspend fun toolQualityScores(): Map<String, Float> = try {
+        analyticsRepository?.getStats()?.toolUsageCount.orEmpty().mapNotNull { (name, stats) ->
+            if (stats.executionCount < 10) null else {
+                val smoothed = (stats.successCount + 2.0) / (stats.executionCount + 4.0)
+                name to ((smoothed - 0.5) * 2.0).toFloat()
+            }
+        }.toMap()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { emptyMap() }
+
+    /**
+     * A learned routine may answer this turn by itself only when nothing else is steering it: no
+     * follow-up instruction, no team worker, no attachments, no inspection-only recovery, and tools
+     * are on. Any of those means the turn needs the model, not a stored routine.
+     */
+    private suspend fun localRoutineEligible(
+        routingObjective: String,
+        launcherReplayNeedsEvidence: Boolean,
+        mentionFocus: MentionFocus,
+        steering: RunSteering?,
+        workerPersona: String?,
+        runIdentity: RunIdentity?,
+        toolCallEligibility: ((ToolCall) -> String?)?,
+        userAttachments: List<AttachmentMeta>,
+        toolAccessMode: String,
+    ): Boolean = currentCoroutineContext()[TelegramRecoveryInspection.Key] == null &&
+        !DeviceWorkflow.tracked(routingObjective) &&
+        DeviceWorkflow.orderedParts(routingObjective).isEmpty() &&
+        !launcherReplayNeedsEvidence &&
+        !mentionFocus.active &&
+        steering == null &&
+        workerPersona == null &&
+        runIdentity?.workerId == null &&
+        beforeToolExecution == null &&
+        toolCallEligibility == null &&
+        userAttachments.isEmpty() &&
+        toolAccessMode != "DISABLED"
 
     /** The objective this turn is judged against, computed once for both branches. */
     private fun invocationMessageFor(
