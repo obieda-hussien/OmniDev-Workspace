@@ -1527,7 +1527,7 @@ When improving: keep every other sentence, the structure, the language and the l
             ?: calls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
             ?: return null
         return RuntimeNotice.ToolFailure(
-            ToolFailureNotice.subject(call.name),
+            ToolFailureNotice.subject(call.name, call.arguments["action"]),
             ToolFailureNotice.detail(failure.output),
             ToolFailureNotice.isTransient(failure.classification),
         )

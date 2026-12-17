@@ -53,4 +53,53 @@ class ToolFallbackPlanTest {
     fun `a failing web search is not replaced by itself`() {
         assertNull(ToolFallbackPlan.forFailure("web_search", mapOf("query" to "x"), setOf("web_search")))
     }
+
+    @Test
+    fun `a public search action falls back even though its tool name is not a search tool`() {
+        val plan = ToolFallbackPlan.forFailure(
+            failedTool = "social_media_video",
+            arguments = mapOf("action" to "search_youtube", "query" to "Orion Lab"),
+            available = setOf("web_search", "social_media_video"),
+        )
+
+        assertEquals("web_search", plan?.name)
+        assertEquals(mapOf("query" to "Orion Lab"), plan?.arguments)
+    }
+
+    @Test
+    fun `an action that is not on the public list is not substituted`() {
+        listOf("play", "open_video", "download").forEach { action ->
+            assertNull(action, ToolFallbackPlan.forFailure(
+                "social_media_video",
+                mapOf("action" to action, "query" to "Orion Lab"),
+                setOf("web_search"),
+            ))
+        }
+    }
+
+    @Test
+    fun `a private tool is never substituted, even when it carries an allowlisted action`() {
+        assertNull(ToolFallbackPlan.forFailure(
+            "search_messages",
+            mapOf("action" to "search_youtube", "query" to "Orion Lab"),
+            setOf("web_search"),
+            remoteNames = setOf("search_messages"),
+        ))
+    }
+
+    @Test
+    fun `a public action carrying a secret is not substituted`() {
+        listOf(
+            "mail ahmed@example.com about Orion Lab",
+            "call +20 121 229 4336 about Orion Lab",
+            "read /home/user/notes.txt for Orion Lab",
+            "use Bearer abcdefghijklmnop for Orion Lab",
+        ).forEach { query ->
+            assertNull(query, ToolFallbackPlan.forFailure(
+                "social_media_video",
+                mapOf("action" to "search_youtube", "query" to query),
+                setOf("web_search"),
+            ))
+        }
+    }
 }

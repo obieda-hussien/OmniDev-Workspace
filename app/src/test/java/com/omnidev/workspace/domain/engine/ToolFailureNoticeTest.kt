@@ -40,4 +40,27 @@ class ToolFailureNoticeTest {
         assertEquals("brain reflexion search", ToolFailureNotice.subject("brain_reflexion_search"))
         assertEquals("web search", ToolFailureNotice.subject("web_search"))
     }
+
+    @Test
+    fun `the action names what the user asked for`() {
+        assertEquals("search YouTube", ToolFailureNotice.subject("social_media_video", "search_youtube"))
+        assertEquals("search YouTube", ToolFailureNotice.subject("social_media_video", "SEARCH_YOUTUBE"))
+        // Anything that is not a readable action falls back to the tool name.
+        assertEquals("social media video", ToolFailureNotice.subject("social_media_video", "play"))
+        assertEquals("social media video", ToolFailureNotice.subject("social_media_video", null))
+        assertEquals("social media video", ToolFailureNotice.subject("social_media_video", ""))
+    }
+
+    @Test
+    fun `the sentence about a failed youtube search names youtube`() {
+        val sentence = ToolFailureNotice.sentence(
+            toolName = "social_media_video",
+            classification = "TOOL_TRANSIENT_FAILURE",
+            detail = "HTTP 503",
+            action = "search_youtube",
+        )
+
+        assertTrue(sentence, sentence.startsWith("I couldn't reach search YouTube (HTTP 503) after retrying."))
+        assertFalse(sentence, sentence.contains("social media video"))
+    }
 }
