@@ -201,8 +201,8 @@ class ChatToolLoop(
         val history = base.messages.toMutableList()
         val seen = mutableSetOf<String>()
         val readAttempts = mutableMapOf<String, Int>()
-        /** Tools already given one fallback attempt, so a failing search cannot loop. */
-        val fallbackTried = mutableSetOf<String>()
+        /** One substitution per run, so a failing search cannot loop and the console shows one entry. */
+        var fallbackUsed = false
         var stalledBatches = 0
         val answer = StringBuilder()
         var lastTruncatedChunk: String? = null
@@ -358,6 +358,9 @@ class ChatToolLoop(
                     }
                 }
 
+                // Only a call that reached the tool can be substituted: a preflight rejection, an
+                // unavailable tool or a duplicate block never sent the query anywhere.
+                var reachedTool = false
                 var rawResult = when {
                     validationError != null -> validationError
                     call.name !in allowed -> ToolExecutionResult(
@@ -371,6 +374,7 @@ class ChatToolLoop(
                     else -> {
                         seen.add(fingerprint)
                         if (readOnly) readAttempts[fingerprint] = (readAttempts[fingerprint] ?: 0) + 1
+                        reachedTool = true
                         dispatch()
                     }
                 }
@@ -389,10 +393,12 @@ class ChatToolLoop(
                 }
 
                 // Still failing: try the second path (a web search for a search that is down) so the
-                // request continues with real results instead of ending on one broken service.
-                if (normalized.isError && fallbackTried.add(call.name)) {
+                // request continues with real results instead of ending on one broken service. One
+                // substitution per run: the console shows exactly what left the device in its place.
+                if (normalized.isError && !fallbackUsed && reachedTool) {
                     val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed, remoteNames)
                     if (plan != null) {
+                        fallbackUsed = true
                         event(AgentEvent.ToolExecution(plan.name, plan.arguments, round))
                         calls++
                         val fallbackRaw = try {
@@ -418,7 +424,8 @@ class ChatToolLoop(
                     lastToolFailure = ToolFailureNotice.sentence(
                         toolName = call.name,
                         classification = normalized.classification,
-                        detail = ToolFailureNotice.detail(normalized.output)
+                        detail = ToolFailureNotice.detail(normalized.output),
+                        action = call.arguments["action"],
                     )
                 }
                 val modelSafe = normalized.copy(

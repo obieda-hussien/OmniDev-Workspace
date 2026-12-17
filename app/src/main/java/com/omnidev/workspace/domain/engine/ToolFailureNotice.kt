@@ -28,6 +28,14 @@ object ToolFailureNotice {
         "spotify", "gmail", "maps", "drive", "browser",
     )
 
+    /** App names a person writes with their own capitalisation. */
+    private val DISPLAY_NAMES = mapOf(
+        "youtube" to "YouTube",
+        "whatsapp" to "WhatsApp",
+        "tiktok" to "TikTok",
+        "gmail" to "Gmail",
+    )
+
     /** True when the failure is one a retry can clear: the call did not take effect. */
     fun isTransient(classification: String?): Boolean {
         if (classification == null) return false
@@ -48,8 +56,13 @@ object ToolFailureNotice {
         return words.replaceFirstChar { it.uppercase() }
     }
 
-    /** A short, human name for a tool id like `socialmediavideo.searchyoutube`. */
-    fun subject(toolName: String): String {
+    /**
+     * A short, human name for what failed: the action when there is a readable one, otherwise the
+     * tool id. `social_media_video` with `action=search_youtube` reads as "search YouTube", because
+     * that is what the user asked for and what could not be reached.
+     */
+    fun subject(toolName: String, action: String? = null): String {
+        actionSubject(action)?.let { return it }
         val raw = toolName.substringAfterLast('.').substringAfterLast(':').ifBlank { toolName }
         val spaced = raw
             .replace('_', ' ')
@@ -66,18 +79,30 @@ object ToolFailureNotice {
         return spaced.ifBlank { "the tool" }
     }
 
+    /** `search_youtube` reads as "search YouTube"; anything else is not a readable subject. */
+    private fun actionSubject(action: String?): String? {
+        val raw = action?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val verb = raw.substringBefore('_', raw)
+        val target = raw.substringAfter('_', "")
+        if (verb !in ACTIONS || target !in APPS) return null
+        return "$verb ${DISPLAY_NAMES[target] ?: target.replaceFirstChar { it.uppercase() }}"
+    }
+
     /**
      * @param toolName the tool that failed, in its provider form.
      * @param classification the semantic class recorded for the failure, when there is one.
      * @param detail a short human detail (an HTTP status, a reason), never a raw payload.
+     * @param action the action the failed call asked for, when it has one, so the sentence names
+     *   what the user actually asked for rather than the tool that was carrying it.
      */
     fun sentence(
         toolName: String,
         classification: String?,
         detail: String? = null,
         @Suppress("UNUSED_PARAMETER") language: ConversationLanguage = ConversationLanguage.ENGLISH,
+        action: String? = null,
     ): String {
-        val subject = subject(toolName)
+        val subject = subject(toolName, action)
         val note = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
         return if (classification != null && classification.uppercase() in TRANSIENT) {
             buildString {
