@@ -674,16 +674,28 @@ When improving: keep every other sentence, the structure, the language and the l
             val responseUsage = TokenAccounting.usage(request, nativeResponse)
             totalTokensUsed += responseUsage.totalTokens
             emitUsage(responseUsage.totalTokens, totalTokensUsed)
+            // A retryable remote failure that retrying did not clear is an explainable end, not a
+            // stall: the model was shown the failure and proposed nothing. Recovery strategies
+            // would spend the progress budget re-deciding the same step, so the run ends here with
+            // the one sentence about what could not be reached.
+            val transientEnd = transientTerminal(stepOutcome, response, userMessage)
+            if (transientEnd != null) {
+                brain?.onTaskEnd(EpisodeOutcome.FAILURE, "run ended on a transient tool failure")
+                Log.w(TAG, transientEnd.diagnostics())
+                send(AgentEvent.Error(transientEnd.sentence, transientEnd))
+                return@channelFlow
+            }
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
                 responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
-                exhaustedSentence(stepOutcome, userMessage)
+                stepOutcome.notice, stepOutcome.earlierWorkKept, ConversationLanguage.of(userMessage)
             )
             if (stepRecovery != null) {
-                if (stepRecovery.exhausted) {
+                val terminal = stepRecovery.outcome
+                if (terminal != null) {
                     brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "step recovery strategies exhausted")
-                    logExhaustedRecovery(stepRecovery.exhausted)
-                    send(AgentEvent.Error(stepRecovery.guidance))
+                    Log.w(TAG, terminal.diagnostics())
+                    send(AgentEvent.Error(stepRecovery.guidance, terminal))
                     return@channelFlow
                 }
                 messages += ChatMessage(MessageRole.USER, stepRecovery.guidance)
@@ -740,7 +752,13 @@ When improving: keep every other sentence, the structure, the language and the l
                     }
                     brain?.onTaskEnd(EpisodeOutcome.FAILURE, "run ended with unresolved tool failure")
                     logUnresolvedFailure(failure)
-                    send(AgentEvent.Error(exhaustedSentence(stepOutcome, userMessage)))
+                    val sentence = exhaustedSentence(stepOutcome, userMessage)
+                    // A retryable failure is a known cause: the run is a failure, not a stop the
+                    // user has to explain. Anything else keeps the checkpoint it has today.
+                    val terminal = TerminalOutcome.of(stepOutcome.notice, sentence)
+                        ?.takeIf { it.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE }
+                    terminal?.let { Log.w(TAG, it.diagnostics()) }
+                    send(AgentEvent.Error(sentence, terminal))
                     return@channelFlow
                 }
                 val launcherFeedback = launcherEvidence.completionFeedback()
@@ -1526,7 +1544,11 @@ When improving: keep every other sentence, the structure, the language and the l
         val call = calls.zip(results).firstOrNull { it.second === failure }?.first
             ?: calls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
             ?: return null
-        return RuntimeNotice.ToolFailure(ToolFailureNotice.subject(call.name), null, failure.retryable)
+        return RuntimeNotice.ToolFailure(
+            ToolFailureNotice.subject(call.name),
+            ToolFailureNotice.detail(failure.output),
+            ToolFailureNotice.isTransient(failure.classification),
+        )
     }
 
     /** One sentence for a run that stopped, in the language of the conversation that asked. */
@@ -1535,9 +1557,20 @@ When improving: keep every other sentence, the structure, the language and the l
         ConversationLanguage.of(userMessage),
     )
 
-    private fun logExhaustedRecovery(exhausted: Boolean) {
-        // The budget's account names the step, which is user text: log the outcome, not the text.
-        if (exhausted) Log.w(TAG, "step recovery strategies exhausted")
+    /**
+     * The typed end of a run whose only failure was retryable and whose next model turn proposed
+     * nothing: no tool call, and no prose that answers the request.
+     */
+    private fun transientTerminal(
+        outcome: StepOutcome,
+        response: CompletionResponse,
+        userMessage: String,
+    ): TerminalOutcome? {
+        if (response.toolCalls.isNotEmpty()) return null
+        val failure = outcome.notice as? RuntimeNotice.ToolFailure ?: return null
+        if (!failure.transient) return null
+        if (response.content.isNotBlank() && !UnfulfilledPromiseDetector.isUnfulfilled(response.content)) return null
+        return TerminalOutcome.of(outcome.notice, exhaustedSentence(outcome, userMessage))
     }
 
     private fun extractRoutingObjective(userMessage: String): String {

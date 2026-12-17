@@ -7,8 +7,11 @@ import com.omnidev.workspace.data.model.CompletionResponse
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.domain.engine.IntentClassifier
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.ModelActionProgressBudget
 import com.omnidev.workspace.domain.engine.RuntimeCopy
+import com.omnidev.workspace.domain.engine.RuntimeNotice
+import com.omnidev.workspace.domain.engine.TerminalOutcome
 import com.omnidev.workspace.domain.engine.UnfulfilledPromiseDetector
 import com.omnidev.workspace.domain.engine.ContextCompressor
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
@@ -50,13 +53,15 @@ class FinishRuntime private constructor(
     internal var recoveryBudget: ModelActionProgressBudget? = null
     internal data class StepRecovery(
         val guidance: String,
-        val exhausted: Boolean = false,
-        /** Runtime diagnostics for the log only; never shown in the conversation. */
-        val detail: String? = null,
+        /** Set when the step cannot be recovered: the run ends on this typed reason. */
+        val outcome: TerminalOutcome? = null,
     )
 
-    internal fun recoverStalledStep(response: CompletionResponse, modelId: String, usedTokens: Int,
-        toolsAvailable: Boolean, lastToolFailure: String? = null): StepRecovery? {
+    internal fun recoverStalledStep(
+        response: CompletionResponse, modelId: String, usedTokens: Int, toolsAvailable: Boolean,
+        lastFailure: RuntimeNotice? = null, earlierWorkKept: Boolean = false,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): StepRecovery? {
         val budget = recoveryBudget ?: return null
         budget.observeModel(response.routedModelId ?: modelId)
         budget.onModelResponse(usedTokens, response.toolCalls, response.content, toolsAvailable)
@@ -73,10 +78,11 @@ class FinishRuntime private constructor(
             ModelActionProgressBudget.Strategy.ALTERNATIVE ->
                 "Choose a different available tool or environment for this step. If none is eligible, report the exact missing input or capability."
             // The user gets one sentence about what could not be reached; the budget's own
-            // account of strategies and steps goes to the log.
-            ModelActionProgressBudget.Strategy.EXHAUSTED -> return StepRecovery(
-                RuntimeCopy.exhausted(lastToolFailure), exhausted = true, detail = budget.failureMessage(step)
-            )
+            // account of strategies and steps goes to the console log.
+            ModelActionProgressBudget.Strategy.EXHAUSTED -> {
+                val sentence = RuntimeCopy.text(RuntimeNotice.Exhausted(lastFailure, earlierWorkKept), language)
+                return StepRecovery(sentence, outcome = TerminalOutcome.exhausted(lastFailure, sentence))
+            }
         }
         return StepRecovery("Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.")
     }

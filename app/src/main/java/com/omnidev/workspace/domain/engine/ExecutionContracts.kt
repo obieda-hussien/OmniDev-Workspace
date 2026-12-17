@@ -78,6 +78,11 @@ sealed class AgentEvent {
         val completion: com.omnidev.workspace.domain.engine.completion.CompletionReport? = null
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
-    data class Error(val message: String) : AgentEvent()
+
+    /**
+     * A run that stopped. [terminal] is set when the runtime knows the cause: the conversation then
+     * shows that one sentence and records a failed run instead of an interruption checkpoint.
+     */
+    data class Error(val message: String, val terminal: TerminalOutcome? = null) : AgentEvent()
     data class ContextCompaction(val summary: String) : AgentEvent()
 }
