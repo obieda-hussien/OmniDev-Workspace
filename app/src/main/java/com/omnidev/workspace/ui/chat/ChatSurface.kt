@@ -153,7 +153,7 @@ internal fun MessageBubble(message: ChatMessage, consoleEntries: List<AgentConso
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!user && !mediaOnly) AssistantSignature()
-            if (!user && !consoleEntries.isNullOrEmpty()) AgentLiveConsole(
+            if (!user && AgentConsoleVisibility.visible() && !consoleEntries.isNullOrEmpty()) AgentLiveConsole(
                 entries = remember(consoleEntries) { consoleEntries.map(ConsoleRedactor::entry) }, isRunning = false, onOpenBrowser = onOpenBrowser)
             parsed?.thoughtBlocks?.forEach { ExpandableBlock("Thought process", it) }
             parsed?.toolBlocks?.forEach { block ->

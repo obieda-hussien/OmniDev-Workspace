@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reject Arabic authored prose while preserving reviewed multilingual input literals."""
+"""Reject Arabic authored prose while preserving reviewed multilingual input literals and
+reviewed translation resources."""
 from __future__ import annotations
 import hashlib
 import json
@@ -10,6 +11,10 @@ from tool_catalog import ARABIC, inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s]', re.S)
+
+# Translation resources are the only place Arabic display text may live. Each one is reviewed and
+# fingerprinted in scripts/translation_resources.json, and must have an English base next to it.
+TRANSLATION_RESOURCE = re.compile(r'app/src/main/res/values-[a-z]{2,3}(?:-r[A-Z]{2})?/strings_[a-z_]+\.xml')
 
 
 def functional_literals(source: str) -> list[str]:
@@ -30,6 +35,8 @@ def fingerprint(literals: list[str]) -> str:
 
 def main() -> None:
     reviewed = json.loads((ROOT / 'scripts/multilingual_input_literals.json').read_text())
+    translations_path = ROOT / 'scripts/translation_resources.json'
+    translations = json.loads(translations_path.read_text()) if translations_path.is_file() else {}
     paths = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT).decode().split('\0')
     failures = []
     seen = set()
@@ -46,7 +53,14 @@ def main() -> None:
                 failures.append(f'{name}: {error}')
         elif path.suffix in {'.md', '.xml', '.toml', '.kts', '.pro'}:
             if ARABIC.search(path.read_text()):
-                failures.append(f'{name}: authored prose/resources must be English')
+                if TRANSLATION_RESOURCE.fullmatch(name):
+                    base = re.sub(r'values-[a-z]{2,3}(?:-r[A-Z]{2})?', 'values', name, count=1)
+                    if not (ROOT / base).is_file():
+                        failures.append(f'{name}: translation without an English base at {base}')
+                    elif (translations.get(name) or {}).get('sha256') != hashlib.sha256(path.read_bytes()).hexdigest():
+                        failures.append(f'{name}: translation resource changed without review')
+                else:
+                    failures.append(f'{name}: authored prose/resources must be English')
         elif path.suffix == '.kt' and ('/src/main/' in name or name in reviewed):
             try:
                 literals = functional_literals(path.read_text())

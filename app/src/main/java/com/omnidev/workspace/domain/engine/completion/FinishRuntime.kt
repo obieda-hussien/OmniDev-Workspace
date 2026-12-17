@@ -8,6 +8,7 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.domain.engine.IntentClassifier
 import com.omnidev.workspace.domain.engine.ModelActionProgressBudget
+import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.domain.engine.UnfulfilledPromiseDetector
 import com.omnidev.workspace.domain.engine.ContextCompressor
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
@@ -47,10 +48,15 @@ class FinishRuntime private constructor(
     private var planner: TaskPlanningCoordinator? = null
     val sequentialPlanning: Boolean get() = planner?.active == true
     internal var recoveryBudget: ModelActionProgressBudget? = null
-    internal data class StepRecovery(val guidance: String, val exhausted: Boolean = false)
+    internal data class StepRecovery(
+        val guidance: String,
+        val exhausted: Boolean = false,
+        /** Runtime diagnostics for the log only; never shown in the conversation. */
+        val detail: String? = null,
+    )
 
     internal fun recoverStalledStep(response: CompletionResponse, modelId: String, usedTokens: Int,
-        toolsAvailable: Boolean): StepRecovery? {
+        toolsAvailable: Boolean, lastToolFailure: String? = null): StepRecovery? {
         val budget = recoveryBudget ?: return null
         budget.observeModel(response.routedModelId ?: modelId)
         budget.onModelResponse(usedTokens, response.toolCalls, response.content, toolsAvailable)
@@ -66,7 +72,11 @@ class FinishRuntime private constructor(
                 else "Break only this step down and perform its smallest independently verifiable operation."
             ModelActionProgressBudget.Strategy.ALTERNATIVE ->
                 "Choose a different available tool or environment for this step. If none is eligible, report the exact missing input or capability."
-            ModelActionProgressBudget.Strategy.EXHAUSTED -> return StepRecovery(budget.failureMessage(step), exhausted = true)
+            // The user gets one sentence about what could not be reached; the budget's own
+            // account of strategies and steps goes to the log.
+            ModelActionProgressBudget.Strategy.EXHAUSTED -> return StepRecovery(
+                RuntimeCopy.exhausted(lastToolFailure), exhausted = true, detail = budget.failureMessage(step)
+            )
         }
         return StepRecovery("Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.")
     }

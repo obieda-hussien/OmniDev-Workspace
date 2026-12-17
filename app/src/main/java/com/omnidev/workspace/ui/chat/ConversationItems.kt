@@ -38,7 +38,7 @@ internal fun LazyListScope.conversationItems(
         EmptyStateContent(state.activeMode, onSuggestion, welcomeSuggestions, state.personalization.suggestedPrompts)
     }
     items(layout.transcript, key = { it.messageId }, contentType = { it.role }) { message ->
-        MessageBubble(message, state.messageConsoleEntries[message.timestamp], message.replyToMessageId?.let(byId::get),
+        MessageBubble(message, AgentConsoleVisibility.persisted(state.messageConsoleEntries[message.timestamp]), message.replyToMessageId?.let(byId::get),
             onReply = onReply, onOpenBrowser = onBrowser,
             onEdit = if (message.messageId == lastTurn?.user?.messageId) ({ text -> onEditLastUser(message.messageId, text) }) else null,
             onRegenerate = if (message.messageId == lastTurn?.lastAssistantId) ({ onRegenerateLast(message.messageId) }) else null,
@@ -52,7 +52,7 @@ internal fun LazyListScope.conversationItems(
         }
     }
     state.errorMessage?.let { error -> item(key = "error", contentType = "error") { ChatErrorBanner(error, onClearError) } }
-    if (state.isProcessing && runningConsole.isNotEmpty()) item(key = "live-console", contentType = "console") {
+    if (state.isProcessing && runningConsole.isNotEmpty() && AgentConsoleVisibility.visible()) item(key = "live-console", contentType = "console") {
         AgentLiveConsole(runningConsole, true, onOpenBrowser = onBrowser)
     }
     if (state.isProcessing) {

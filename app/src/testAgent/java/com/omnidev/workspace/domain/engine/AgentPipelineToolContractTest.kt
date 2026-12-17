@@ -38,7 +38,12 @@ class AgentPipelineToolContractTest {
         }, config = config)
         val events = pipeline.execute("Review GitHub project source", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
-        assertTrue(events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("unverified") })
+        // The user reads one sentence about the failed read; the tool payload stays in the log.
+        val errors = events.filterIsInstance<AgentEvent.Error>().map { it.message }
+        // list_repos succeeded before the read failed, so the summary must say that work is kept
+        // rather than claim nothing was changed.
+        assertTrue(errors.toString(), errors.any { it.contains("What already finished is kept") })
+        assertTrue(errors.toString(), errors.none { it.contains("HTTP404") || it.contains("class=") })
     }
 
     @Test fun `failed GitHub read can recover through a successful exact resource retry`() = runTest {
@@ -179,7 +184,10 @@ class AgentPipelineToolContractTest {
         val events = pipeline.execute("Read the file", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         assertTrue(tools.executed.isEmpty())
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
-        assertTrue(events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("unverified") })
+        // The claim is still refused; what the user reads is one sentence, not a runtime report.
+        val errors = events.filterIsInstance<AgentEvent.Error>().map { it.message }
+        assertTrue(errors.toString(), errors.any { it.contains("Nothing was opened or changed") })
+        assertTrue(errors.toString(), errors.none { it.contains("unverified") })
     }
     @Test fun `disabled tools cannot be restored with preferred names or discovery`() = runTest {
         val tools = FakeTools()

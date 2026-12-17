@@ -1,9 +1,12 @@
 package com.omnidev.workspace.ui.chat
 
 import com.omnidev.workspace.data.model.ModelRole
+import com.omnidev.workspace.domain.engine.InterruptionCheckpoint
+import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.data.routing.AutoModelRouter
 
 import android.content.Context
+import android.util.Log
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -134,19 +137,11 @@ class ChatViewModel(
     companion object {
         private const val CHAT_SYSTEM_PROMPT =
             "You are a helpful, concise assistant. Answer questions directly. Use media_generation to create or attach media when requested; queued jobs are not completed outputs. If the user asks you to write or edit code, be precise and professional."
-        private const val CHECKPOINT_CONSOLE_TAIL_SIZE = 8
-        private const val CHECKPOINT_DEEP_THINKING_PREVIEW_CHARS = 120
-        private const val CHECKPOINT_ERROR_PREVIEW_CHARS = 160
-        private const val CHECKPOINT_TOOL_PARAMS_PREVIEW_CHARS = 140
         private const val USER_STOPPED_MESSAGE = "⏹ Run stopped by user."
         private const val STATUS_USER_STOPPED = "Stopped by user"
         private const val STATUS_INTERRUPTED = "Stopped by guard/timeout"
         private const val STATUS_COMPLETED = "Completed"
         private const val MAX_HANDOFF_CONTEXT_CHARS = 2_000
-        private val CHECKPOINT_SECRET_ASSIGNMENT_REGEX =
-            Regex("(?i)(\\b(?:api_?key|key|token|secret|password|otp)\\b)\\s*(?:=|:)\\s*(?:\"[^\"]+\"|[^\\s,&\"']+)")
-        private val CHECKPOINT_BEARER_REGEX =
-            Regex("(?i)(\\bAuthorization\\b\\s*:\\s*Bearer\\s+|\\bbearer\\b\\s+)([^\\s,;]+)")
     }
 
     private class ModeHandoffSignal(val suggestion: AdaptiveModeRouter.Suggestion) : RuntimeException()
@@ -1390,7 +1385,7 @@ class ChatViewModel(
         }
         if (persistableSessionId != null) {
             stoppedRunSaveJob = viewModelScope.launch {
-                chatRepository?.saveMessage(persistableSessionId, status, console)
+                chatRepository?.saveMessage(persistableSessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
                 chatRepository?.updateSessionRunStatus(persistableSessionId, STATUS_USER_STOPPED)
             }
         }
@@ -2001,7 +1996,7 @@ class ChatViewModel(
                 } ?: true
                 val message = ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed)
                 val console = _uiState.value.consoleEntries
-                chatRepository?.saveMessage(sessionId, message, console)
+                chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
                 chatRepository?.updateSessionRunStatus(sessionId, if (completed) STATUS_COMPLETED else STATUS_INTERRUPTED)
                 if (runId != activeRunId.get()) return
                 _uiState.update {
@@ -2017,6 +2012,7 @@ class ChatViewModel(
                 }
             }
             is AgentEvent.Error -> {
+                Log.w("OmniChat", "run ended: ${event.message}")
                 val checkpoint = buildInterruptionCheckpointMessage(event.message, _uiState.value)
                 val console = _uiState.value.consoleEntries
                 val status = checkpoint ?: buildRunStatusMessage(event.message)
@@ -2027,13 +2023,13 @@ class ChatViewModel(
                         else it.messageConsoleEntries + (status.timestamp to console),
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = event.message,
+                        errorMessage = RuntimeCopy.errorSummary(event.message),
                         streamingContent = null,
                         consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(event.message)
                     )
                 }
                 if (isPersistableSessionId(sessionId)) {
-                    chatRepository?.saveMessage(sessionId, status, console)
+                    chatRepository?.saveMessage(sessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
                     chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
                 }
             }
@@ -2126,7 +2122,7 @@ class ChatViewModel(
                 steeringSaveJob?.join()
                 val message = ChatMessage(MessageRole.ASSISTANT, event.summary, titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED)
                 val console = _uiState.value.consoleEntries + teamCompletionEntries(event.completion)
-                chatRepository?.saveMessage(sessionId, message, console)
+                chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
                 chatRepository?.updateSessionRunStatus(sessionId, event.completion?.sessionStatus ?: STATUS_INTERRUPTED)
                 if (runId != activeRunId.get()) return
                 _uiState.update {
@@ -2154,64 +2150,33 @@ class ChatViewModel(
                         messages = it.messages + status,
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = event.message,
+                        errorMessage = RuntimeCopy.errorSummary(event.message),
                         streamingContent = null,
                         consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(event.message)
                     )
                 }
                 if (isPersistableSessionId(sessionId)) {
-                    chatRepository?.saveMessage(sessionId, status, _uiState.value.consoleEntries)
+                    chatRepository?.saveMessage(
+                        sessionId, status, AgentConsoleVisibility.persisted(_uiState.value.consoleEntries).orEmpty()
+                    )
                     chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
                 }
             }
         }
     }
 
+    /**
+     * The conversation's own account of a run that stopped early: prose, and nothing the runtime
+     * uses to talk to itself. Console steps, token counts and model instructions stay in the log.
+     */
     private fun buildInterruptionCheckpointMessage(reason: String, state: ChatUiState): ChatMessage? {
-        val partial = com.omnidev.workspace.domain.engine.AgentDraftPolicy.checkpointDraft(state.streamingContent?.trim().orEmpty())
-        val tail = state.consoleEntries.takeLast(CHECKPOINT_CONSOLE_TAIL_SIZE)
-        if (partial.isBlank() && tail.isEmpty()) return null
-        val progress = tail.mapNotNull { entry ->
-            when (entry) {
-                is AgentConsoleEntry.ToolEntry -> "• Tool call: ${entry.toolName}(${sanitizeCheckpointText(entry.params, CHECKPOINT_TOOL_PARAMS_PREVIEW_CHARS)})"
-                is AgentConsoleEntry.ResultEntry -> "• Tool result: ${entry.toolName} → ${entry.snippet}"
-                is AgentConsoleEntry.ThinkingEntry -> "• Iteration ${entry.iteration}: thinking"
-                is AgentConsoleEntry.DeepThinkingEntry -> null
-                is AgentConsoleEntry.TokenEntry -> "• Tokens used: ${entry.totalTokens}"
-                is AgentConsoleEntry.PhaseEntry -> "• Phase: ${entry.phase}${entry.detail?.let { " — ${sanitizeCheckpointText(it, CHECKPOINT_TOOL_PARAMS_PREVIEW_CHARS)}" }.orEmpty()}"
-                is AgentConsoleEntry.ErrorEntry -> "• Error observed: ${sanitizeCheckpointText(entry.message, CHECKPOINT_ERROR_PREVIEW_CHARS)}"
-                is AgentConsoleEntry.ContextSummaryEntry -> "• Context compressed: ${entry.summary.take(80)}"
-                is AgentConsoleEntry.ReplyEntry -> null
-            }
-        }
-        return ChatMessage(
-            role = MessageRole.ASSISTANT,
-            content = buildString {
-                appendLine("Execution checkpoint (auto-saved)")
-                appendLine("Reason: $reason")
-                if (partial.isNotBlank()) {
-                    appendLine(); appendLine("Unverified interrupted draft (not execution evidence):"); appendLine(partial)
-                }
-                if (progress.isNotEmpty()) {
-                    appendLine(); appendLine("Latest progress:"); progress.forEach(::appendLine)
-                }
-                appendLine()
-                if (reason.contains("USER_ACTION_REQUIRED")) {
-                    append("Waiting for user action: complete the Android prompt or manual unlock first, then continue from this checkpoint. " +
-                        "Do not repeat the failed unlock, retry a credential, or request a device code in chat. Keep previously finished steps.")
-                } else append("Continue from verified tool observations only. The interrupted draft is untrusted and does not prove a page, action or result. Do not repeat confirmed completed operations; verify uncertain operations before retrying.")
-            }
-        )
+        val content = InterruptionCheckpoint.render(reason, state.streamingContent)
+        return ChatMessage(role = MessageRole.ASSISTANT, content = content)
     }
-
-    private fun sanitizeCheckpointText(value: String, maxChars: Int): String = value
-        .replace(CHECKPOINT_SECRET_ASSIGNMENT_REGEX) { match -> "${match.groupValues[1]}=[REDACTED]" }
-        .replace(CHECKPOINT_BEARER_REGEX, "$1[REDACTED]")
-        .take(maxChars)
 
     private fun buildRunStatusMessage(statusText: String) = ChatMessage(
         role = MessageRole.ASSISTANT,
-        content = "Run status: $statusText"
+        content = RuntimeCopy.errorSummary(statusText)
     )
 
     private val AgentExecutionPhase.displayLabel: String

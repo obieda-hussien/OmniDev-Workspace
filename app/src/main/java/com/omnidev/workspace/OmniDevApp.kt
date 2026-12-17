@@ -137,6 +137,10 @@ class OmniDevApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Runtime sentences come from Android resources so a conversation gets its own language.
+        com.omnidev.workspace.domain.engine.RuntimeCopy.installTextProvider { notice, language ->
+            com.omnidev.workspace.ui.chat.AndroidRuntimeText.text(this, notice, language)
+        }
         OpeningPromptHead.setSource { assets.open(OpeningPromptHead.ASSET_PATH) }
         OpeningPromptHead.setQualitySource { assets.open(OpeningPromptHead.QUALITY_ASSET_PATH) }
         OpeningPromptHead.setTopicSource { assets.open(OpeningPromptHead.TOPIC_ASSET_PATH) }

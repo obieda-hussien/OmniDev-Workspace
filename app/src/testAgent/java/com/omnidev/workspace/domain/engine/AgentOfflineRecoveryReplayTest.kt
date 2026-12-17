@@ -22,7 +22,10 @@ class AgentOfflineRecoveryReplayTest {
         assertEquals(emptyList<String>(), tools.dispatched)
         assertTrue(followUp.any { "MALFORMED_ARGUMENTS" in it })
         assertFalse(followUp.any { OfflineRecoveryFixture.PRIVATE_CANARY in it })
-        assertTrue(events.filterIsInstance<AgentEvent.Error>().single().message.startsWith("NO_VERIFIED_PROGRESS:"))
+        val terminal = events.filterIsInstance<AgentEvent.Error>().single().message
+        assertFalse(terminal, terminal.contains("NO_VERIFIED_PROGRESS"))
+        assertFalse(terminal, terminal.contains("MALFORMED_ARGUMENTS"))
+        assertTrue(terminal, terminal.contains("Nothing was opened or changed"))
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
         assertTrue(requests in 4..10)
     }

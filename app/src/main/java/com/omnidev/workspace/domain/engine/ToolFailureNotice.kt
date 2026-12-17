@@ -49,7 +49,12 @@ object ToolFailureNotice {
      * @param classification the semantic class recorded for the failure, when there is one.
      * @param detail a short human detail (an HTTP status, a reason), never a raw payload.
      */
-    fun sentence(toolName: String, classification: String?, detail: String? = null): String {
+    fun sentence(
+        toolName: String,
+        classification: String?,
+        detail: String? = null,
+        @Suppress("UNUSED_PARAMETER") language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): String {
         val subject = subject(toolName)
         val note = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
         return if (classification != null && classification.uppercase() in TRANSIENT) {
