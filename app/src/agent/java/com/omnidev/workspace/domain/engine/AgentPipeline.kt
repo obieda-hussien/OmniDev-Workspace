@@ -896,9 +896,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 selectedSkillNames = mentionFocus.skills,
                 steering = steering,
                 steeringRevision = revision,
-                invocationMessage = if (workerPersona != null || userMessage.contains("## Assigned Team Task"))
-                    extractRoutingObjective(steering?.objective(userMessage, revision) ?: userMessage)
-                    else steering?.objective(userMessage, revision) ?: userMessage,
+                invocationMessage = invocationMessageFor(workerPersona, userMessage, steering, revision),
                 launcherEvidence = launcherEvidence,
                 runtimeBackends = runtimeBackends,
                 recorder = evidenceLedger.fin.recorder,
@@ -1065,6 +1063,18 @@ When improving: keep every other sentence, the structure, the language and the l
         val pendingUserAction = results.firstOrNull { it.classification == "USER_ACTION_REQUIRED" } ?: return null
         return ("user action required: " + pendingUserAction.output.take(320)) to
             pendingUserAction.output.ifBlank { "USER_ACTION_REQUIRED: Android is waiting for user approval." }
+    }
+
+    /** The objective this turn is judged against, computed once for both branches. */
+    private fun invocationMessageFor(
+        workerPersona: String?,
+        userMessage: String,
+        steering: RunSteering?,
+        revision: Long,
+    ): String {
+        val objective = steering?.objective(userMessage, revision) ?: userMessage
+        return if (workerPersona != null || userMessage.contains("## Assigned Team Task"))
+            extractRoutingObjective(objective) else objective
     }
 
     private data class DispatchBatch(val results: List<ToolExecutionResult>, val notDispatched: Set<String>)
