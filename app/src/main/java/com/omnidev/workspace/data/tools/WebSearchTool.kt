@@ -58,13 +58,14 @@ object WebSearchTool {
         if (query.isBlank()) return@withContext ToolExecutionResult("Missing required argument: query", isError = true)
         val normalized = query.trim()
         val results = search(normalized, MAX_RESULTS, WebSearchMode.QUICK)
-        if (results.isEmpty()) {
-            return@withContext ToolExecutionResult(
-                "No results found for: \"$normalized\". Keyless providers may be temporarily throttling requests.", isError = true
-            )
-        }
-        ToolExecutionResult(formatResults(normalized, results))
+        if (results.hits.isEmpty()) return@withContext results.failureOrNoResults(normalized)
+        ToolExecutionResult(formatResults(normalized, results.hits))
     }
+
+    /** Nothing came back: either no provider answered at all, or they answered with nothing. */
+    private fun SearchOutcome.failureOrNoResults(query: String, tool: String = "web_search"): ToolExecutionResult =
+        if (allProvidersFailed) SearchObservations.unreachable(query, tool)
+        else SearchObservations.noResults(query, tool)
 
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeDeep(
@@ -78,8 +79,9 @@ object WebSearchTool {
         val normalized = query.trim()
         val sites = maxSites.coerceIn(1, MAX_DEEP_SITES)
         val discoveryCount = max(16, sites * 2).coerceAtMost(MAX_DEEP_RESULTS)
-        val targets = search(normalized, discoveryCount, WebSearchMode.DEEP).take(sites)
-        if (targets.isEmpty()) return@withContext ToolExecutionResult("No deep-research sources found for: \"$normalized\".", isError = true)
+        val outcome = search(normalized, discoveryCount, WebSearchMode.DEEP)
+        val targets = outcome.hits.take(sites)
+        if (targets.isEmpty()) return@withContext outcome.failureOrNoResults(normalized, "web_search_deep")
 
         data class Page(val hit: WebSearchHit, val text: String, val fetched: Boolean)
         val pages = coroutineScope {
@@ -99,7 +101,7 @@ object WebSearchTool {
         ToolExecutionResult(buildDeepOutput(normalized, pages.map { Triple(it.hit, it.text, it.fetched) }))
     }
 
-    private suspend fun search(query: String, maxResults: Int, mode: WebSearchMode): List<WebSearchHit> {
+    private suspend fun search(query: String, maxResults: Int, mode: WebSearchMode): SearchOutcome {
         val language = acceptLanguage(query)
         val keywords = SearchSemantics.tokenize(query).joinToString(" ").ifBlank { query }
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
@@ -108,6 +110,8 @@ object WebSearchTool {
         } else query
         val scholarly = SearchSemantics.shouldSearchScholarly(query, mode)
 
+        var asked = 0
+        var failed = 0
         val batches = coroutineScope {
             val tasks = mutableListOf(
                 async(Dispatchers.IO) { provider("DuckDuckGo") { GeneralSearchProviders.duckDuckGo(query, language) } },
@@ -121,7 +125,10 @@ object WebSearchTool {
                 tasks += async(Dispatchers.IO) { provider("arXiv") { ScholarlySearchProviders.arxiv(query, language) } }
                 tasks += async(Dispatchers.IO) { provider("PubMed") { ScholarlySearchProviders.pubMed(query, language) } }
             }
-            tasks.awaitAll().filterNotNull().filter { it.hits.isNotEmpty() }.toMutableList()
+            asked += tasks.size
+            val answers = tasks.awaitAll()
+            failed += answers.count { it == null }
+            answers.filterNotNull().filter { it.hits.isNotEmpty() }.toMutableList()
         }
 
         // Only run a second query wave when the independent sources returned unusually poor coverage.
@@ -130,11 +137,12 @@ object WebSearchTool {
                 listOf(
                     async(Dispatchers.IO) { provider("DuckDuckGoLiteFallback") { GeneralSearchProviders.duckDuckGoLite(freshQuery, language) } },
                     async(Dispatchers.IO) { provider("MojeekFallback") { GeneralSearchProviders.mojeek(keywords, language) } }
-                ).awaitAll().filterNotNull().filter { it.hits.isNotEmpty() }
+                ).also { asked += it.size }.awaitAll().also { failed += it.count { answer -> answer == null } }
+                    .filterNotNull().filter { it.hits.isNotEmpty() }
             }
             batches += fallback
         }
-        return SearchRankingEngine.rank(query, batches, maxResults, mode)
+        return SearchOutcome(SearchRankingEngine.rank(query, batches, maxResults, mode), asked, failed)
     }
 
     private suspend fun provider(name: String, block: suspend () -> List<WebSearchHit>): WebSearchProviderBatch? =
