@@ -12,7 +12,6 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ModelTier
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
-import com.omnidev.workspace.data.tools.SearchFallbackRun
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolExecutionSemantics
@@ -292,8 +291,6 @@ When improving: keep every other sentence, the structure, the language and the l
         val startedAt = System.currentTimeMillis()
         var revision = steeringRevision ?: 0L
         var activePhase: AgentExecutionPhase? = null
-        // One public-search substitution for this run, shared by every batch it dispatches.
-        val searchFallback = SearchFallbackRun()
 
         suspend fun phase(next: AgentExecutionPhase, detail: String? = null) {
             if (activePhase != next) {
@@ -874,8 +871,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 launcherEvidence = launcherEvidence,
                 runtimeBackends = runtimeBackends,
                 recorder = evidenceLedger.fin.recorder,
-                requireRoutineReview = workerPersona != null || userMessage.contains("## Assigned Team Task"),
-                searchFallback = searchFallback
+                requireRoutineReview = workerPersona != null || userMessage.contains("## Assigned Team Task")
             )
 
             val rawResults = execution.results
@@ -1215,9 +1211,7 @@ When improving: keep every other sentence, the structure, the language and the l
         selectedSkillNames: Set<String> = emptySet(),
         launcherEvidence: LauncherExecutionLedger? = null,
         runtimeBackends: RuntimeBackendLedger? = null,
-        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder? = null,
-        /** One substitution per run, shared by every batch of that run. */
-        searchFallback: SearchFallbackRun = SearchFallbackRun(),
+        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder? = null
     ): DispatchBatch {
         beforeAutoToolDispatch?.invoke()
         recorder?.requested(calls)
@@ -1384,7 +1378,7 @@ When improving: keep every other sentence, the structure, the language and the l
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // A failing public search continues on the app's own web search rather than ending the run.
-        val completed = withSearchFallback(calls, results, definitions, scopePath, dispatchJournal, searchFallback)
+        val completed = withSearchFallback(calls, results, definitions, scopePath, dispatchJournal, runCatalog.searchFallback)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
         calls.forEachIndexed { i, call -> completed.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
         return DispatchBatch(completed, dispatchJournal.notDispatched(calls.map { it.id }))
