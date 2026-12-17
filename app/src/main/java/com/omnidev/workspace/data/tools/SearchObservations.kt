@@ -20,4 +20,16 @@ internal object SearchObservations {
         isError = false,
         classification = "NO_MATCHES",
     )
+
+    /**
+     * The observation for a search that reached none of its providers. This is a failure the runtime
+     * may retry, never "nothing found": nothing was searched.
+     */
+    fun unreachable(query: String, tool: String = "web_search"): ToolExecutionResult = ToolExecutionResult(
+        "$tool could not reach any of its keyless providers for \"$query\"; each one failed or timed out, " +
+            "so nothing was searched. Retrying in a moment, or using the other search tool, may work.",
+        isError = true,
+        classification = ToolExecutionSemantics.TRANSIENT_CLASSIFICATION,
+        retryable = true,
+    )
 }

@@ -36,6 +36,15 @@ class SearchObservationsTest {
         assertTrue(normalized.output, normalized.output.contains("class=NO_MATCHES"))
     }
 
+    @Test fun `a search that reached no provider is a retryable failure, not an empty result`() {
+        val result = SearchObservations.unreachable("Orion Lab")
+        assertTrue(result.isError)
+        assertEquals(ToolExecutionSemantics.TRANSIENT_CLASSIFICATION, result.classification)
+        assertTrue(result.retryable)
+        assertFalse(result.output, result.output.startsWith("NO_MATCHES"))
+        assertTrue(result.output, result.output.contains("nothing was searched"))
+    }
+
     @Test fun `a real outage from the same tool is still a retryable transient failure`() {
         val normalized = ToolExecutionSemantics.normalize(
             "web_search", ToolExecutionResult("HTTP 503 Service Unavailable", isError = true)
