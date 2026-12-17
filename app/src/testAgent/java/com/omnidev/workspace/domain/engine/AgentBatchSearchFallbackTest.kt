@@ -115,6 +115,26 @@ class AgentBatchSearchFallbackTest {
     }
 
     @Test
+    fun `a call rejected before dispatch is never substituted`() = runTest {
+        val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
+            if (name == "web_search") ToolExecutionResult("public results") else unavailable()
+        }
+
+        val events = run(tools) { round, _ ->
+            if (round == 1) CompletionResponse(
+                "", toolCalls = listOf(
+                    ToolCall("c1", "social_media_video", mapOf("action" to "search_youtube", "query" to "Orion Lab launch", "bogus" to "x"))
+                ),
+                tokensUsed = TokenUsage(promptTokens = 400, totalTokens = 400)
+            ) else CompletionResponse("I could not search the video service.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
+        }
+
+        assertEquals("a call the tool never received must not send its query anywhere", emptyList<String>(), tools.dispatched)
+        val rejected = events.filterIsInstance<AgentEvent.ToolResult>().first { it.toolName == "social_media_video" }
+        assertTrue(rejected.output, rejected.isError)
+    }
+
+    @Test
     fun `a failing private lookup is never handed to a public search`() = runTest {
         val tools = ScriptedTools(listOf(messages, webSearch)) { name, _ ->
             if (name == "search_messages") unavailable() else ToolExecutionResult("public results")

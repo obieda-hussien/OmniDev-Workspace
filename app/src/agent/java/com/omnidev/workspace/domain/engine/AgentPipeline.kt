@@ -1078,16 +1078,21 @@ When improving: keep every other sentence, the structure, the language and the l
         results: List<ToolExecutionResult>,
         definitions: List<ToolDefinition>,
         scopePath: String,
+        journal: ToolDispatchJournal,
         run: SearchFallbackRun,
     ): List<ToolExecutionResult> {
         if (run.spent) return results
         val available = definitions.mapTo(hashSetOf()) { it.name }
-        // The failed call decides, never the batch: a policy block, a preflight rejection or a
-        // private tool keeps its own result, and only an allowlisted public search is substituted.
+        // The failed call decides, never the batch. A policy block, a preflight rejection, a
+        // dependency block or a private tool keeps its own result, and only a call that actually
+        // entered the tool can be substituted: otherwise the query would reach a second provider
+        // although the original service never received it.
         val (index, plan) = calls.indices.firstNotNullOfOrNull { i ->
+            val call = calls[i]
             val failed = results.getOrNull(i) ?: return@firstNotNullOfOrNull null
-            if (!failed.isError) return@firstNotNullOfOrNull null
-            ToolFallbackPlan.forFailure(calls[i].name, calls[i].arguments, available)?.let { i to it }
+            if (!failed.isError || !journal.ran(call.id)) return@firstNotNullOfOrNull null
+            if (calls.count { it.id == call.id } != 1) return@firstNotNullOfOrNull null
+            ToolFallbackPlan.forFailure(call.name, call.arguments, available)?.let { i to it }
         } ?: return results
         if (!run.claim()) return results
         val raw = try {
@@ -1295,7 +1300,7 @@ When improving: keep every other sentence, the structure, the language and the l
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // A failing public search continues on the app's own web search rather than ending the run.
-        val completed = withSearchFallback(calls, results, definitions, scopePath, searchFallback)
+        val completed = withSearchFallback(calls, results, definitions, scopePath, dispatchJournal, searchFallback)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
         calls.forEachIndexed { i, call -> completed.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
         return DispatchBatch(completed, dispatchJournal.notDispatched(calls.map { it.id }))
