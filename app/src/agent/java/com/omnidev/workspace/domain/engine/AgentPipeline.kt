@@ -682,7 +682,7 @@ When improving: keep every other sentence, the structure, the language and the l
             if (stepRecovery != null) {
                 val terminal = stepRecovery.outcome
                 if (terminal != null) {
-                    endStepRecovery(terminal)
+                    endStepRecovery(terminal, brain)
                     send(AgentEvent.Error(stepRecovery.guidance, terminal))
                     return@channelFlow
                 }
@@ -1540,7 +1540,10 @@ When improving: keep every other sentence, the structure, the language and the l
     )
 
     /** The learning record and console line for a step that could not be recovered. */
-    private fun endStepRecovery(terminal: TerminalOutcome) {
+    private fun endStepRecovery(
+        terminal: TerminalOutcome,
+        brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
+    ) {
         val outcome = if (terminal.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE)
             EpisodeOutcome.FAILURE else EpisodeOutcome.ABANDONED
         brain?.onTaskEnd(outcome, "step recovery ended the run")
