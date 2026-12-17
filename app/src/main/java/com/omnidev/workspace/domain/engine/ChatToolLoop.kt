@@ -358,6 +358,9 @@ class ChatToolLoop(
                     }
                 }
 
+                // Only a call that reached the tool can be substituted: a preflight rejection, an
+                // unavailable tool or a duplicate block never sent the query anywhere.
+                var reachedTool = false
                 var rawResult = when {
                     validationError != null -> validationError
                     call.name !in allowed -> ToolExecutionResult(
@@ -371,6 +374,7 @@ class ChatToolLoop(
                     else -> {
                         seen.add(fingerprint)
                         if (readOnly) readAttempts[fingerprint] = (readAttempts[fingerprint] ?: 0) + 1
+                        reachedTool = true
                         dispatch()
                     }
                 }
@@ -391,7 +395,7 @@ class ChatToolLoop(
                 // Still failing: try the second path (a web search for a search that is down) so the
                 // request continues with real results instead of ending on one broken service. One
                 // substitution per run: the console shows exactly what left the device in its place.
-                if (normalized.isError && !fallbackUsed) {
+                if (normalized.isError && !fallbackUsed && reachedTool) {
                     val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed, remoteNames)
                     if (plan != null) {
                         fallbackUsed = true
