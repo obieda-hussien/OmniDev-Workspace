@@ -1,7 +1,7 @@
 package com.omnidev.workspace.ui.chat
 
 import com.omnidev.workspace.data.model.ModelRole
-import com.omnidev.workspace.domain.engine.InterruptionCheckpoint
+import com.omnidev.workspace.domain.engine.RunEnding
 import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.data.routing.AutoModelRouter
 
@@ -139,8 +139,8 @@ class ChatViewModel(
             "You are a helpful, concise assistant. Answer questions directly. Use media_generation to create or attach media when requested; queued jobs are not completed outputs. If the user asks you to write or edit code, be precise and professional."
         private const val USER_STOPPED_MESSAGE = "⏹ Run stopped by user."
         private const val STATUS_USER_STOPPED = "Stopped by user"
-        private const val STATUS_INTERRUPTED = "Stopped by guard/timeout"
-        private const val STATUS_COMPLETED = "Completed"
+        private const val STATUS_INTERRUPTED = RunEnding.INTERRUPTED
+        private const val STATUS_COMPLETED = RunEnding.COMPLETED
         private const val MAX_HANDOFF_CONTEXT_CHARS = 2_000
     }
 
@@ -2013,9 +2013,11 @@ class ChatViewModel(
             }
             is AgentEvent.Error -> {
                 Log.w("OmniChat", "run ended: ${event.message}")
-                val checkpoint = buildInterruptionCheckpointMessage(event.message, _uiState.value)
+                // A known cause is a failure the runtime can explain: its sentence is the answer and
+                // no checkpoint is built. Anything else keeps the interruption account.
+                val terminal = event.terminal
+                val status = RunEnding.message(terminal, event.message, _uiState.value.streamingContent)
                 val console = _uiState.value.consoleEntries
-                val status = checkpoint ?: buildRunStatusMessage(event.message)
                 _uiState.update {
                     it.copy(
                         messages = it.messages + status,
@@ -2023,14 +2025,15 @@ class ChatViewModel(
                         else it.messageConsoleEntries + (status.timestamp to console),
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = RuntimeCopy.errorSummary(event.message),
+                        errorMessage = if (terminal != null) null else RuntimeCopy.errorSummary(event.message),
                         streamingContent = null,
-                        consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(event.message)
+                        consoleEntries = console +
+                            AgentConsoleEntry.ErrorEntry(terminal?.diagnostics() ?: event.message)
                     )
                 }
                 if (isPersistableSessionId(sessionId)) {
                     chatRepository?.saveMessage(sessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
-                    chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
+                    chatRepository?.updateSessionRunStatus(sessionId, RunEnding.status(terminal))
                 }
             }
         }
@@ -2169,10 +2172,8 @@ class ChatViewModel(
      * The conversation's own account of a run that stopped early: prose, and nothing the runtime
      * uses to talk to itself. Console steps, token counts and model instructions stay in the log.
      */
-    private fun buildInterruptionCheckpointMessage(reason: String, state: ChatUiState): ChatMessage? {
-        val content = InterruptionCheckpoint.render(reason, state.streamingContent)
-        return ChatMessage(role = MessageRole.ASSISTANT, content = content)
-    }
+    private fun buildInterruptionCheckpointMessage(reason: String, state: ChatUiState): ChatMessage? =
+        RunEnding.message(null, reason, state.streamingContent).takeIf { it.content.isNotBlank() }
 
     private fun buildRunStatusMessage(statusText: String) = ChatMessage(
         role = MessageRole.ASSISTANT,

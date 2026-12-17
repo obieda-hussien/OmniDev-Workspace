@@ -43,17 +43,6 @@ class ChatToolLoop(
         private const val TRANSIENT_RETRIES = 2
         private const val TRANSIENT_BACKOFF_MS = 400L
 
-        /** A short human detail for the failure sentence: a status or a class, never the payload. */
-        private fun failureDetail(output: String): String? {
-            Regex("""\b(?:HTTP|status|code)[ /:=]*([45]\d{2})\b""", RegexOption.IGNORE_CASE)
-                .find(output)?.groupValues?.getOrNull(1)?.let { return "HTTP $it" }
-            val cls = Regex("""class=([A-Z_]{3,40})""").find(output)?.groupValues?.getOrNull(1)
-                ?: return null
-            if (cls == ToolExecutionSemantics.TRANSIENT_CLASSIFICATION) return null
-            val words = cls.replace('_', ' ').lowercase()
-            return words.replaceFirstChar { it.uppercase() }
-        }
-
         /** Failures that prove the call did not take effect, so repeating it is safe. */
         internal fun isTransient(classification: String?): Boolean {
             if (classification == null) return false
@@ -429,7 +418,7 @@ class ChatToolLoop(
                     lastToolFailure = ToolFailureNotice.sentence(
                         toolName = call.name,
                         classification = normalized.classification,
-                        detail = failureDetail(normalized.output)
+                        detail = ToolFailureNotice.detail(normalized.output)
                     )
                 }
                 val modelSafe = normalized.copy(

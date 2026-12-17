@@ -1,5 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.ToolExecutionSemantics
+
 /**
  * What the user reads when a tool failed and no prose was produced.
  *
@@ -25,6 +27,26 @@ object ToolFailureNotice {
         "youtube", "google", "instagram", "whatsapp", "telegram", "tiktok", "twitter", "facebook",
         "spotify", "gmail", "maps", "drive", "browser",
     )
+
+    /** True when the failure is one a retry can clear: the call did not take effect. */
+    fun isTransient(classification: String?): Boolean {
+        if (classification == null) return false
+        return classification.uppercase() in TRANSIENT
+    }
+
+    /**
+     * A short human detail for the failure sentence: an HTTP status or a classification word, never
+     * a payload. Null when the output carries nothing a person needs.
+     */
+    fun detail(output: String): String? {
+        Regex("""\b(?:HTTP|status|code)[ /:=]*([45]\d{2})\b""", RegexOption.IGNORE_CASE)
+            .find(output)?.groupValues?.getOrNull(1)?.let { return "HTTP $it" }
+        val cls = Regex("""class=([A-Z_]{3,40})""").find(output)?.groupValues?.getOrNull(1)
+            ?: return null
+        if (cls == ToolExecutionSemantics.TRANSIENT_CLASSIFICATION) return null
+        val words = cls.replace('_', ' ').lowercase()
+        return words.replaceFirstChar { it.uppercase() }
+    }
 
     /** A short, human name for a tool id like `socialmediavideo.searchyoutube`. */
     fun subject(toolName: String): String {

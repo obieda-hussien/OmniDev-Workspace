@@ -677,13 +677,13 @@ When improving: keep every other sentence, the structure, the language and the l
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
                 responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
-                exhaustedSentence(stepOutcome, userMessage)
+                stepOutcome.notice, stepOutcome.earlierWorkKept, ConversationLanguage.of(userMessage)
             )
             if (stepRecovery != null) {
-                if (stepRecovery.exhausted) {
-                    brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "step recovery strategies exhausted")
-                    logExhaustedRecovery(stepRecovery.exhausted)
-                    send(AgentEvent.Error(stepRecovery.guidance))
+                val terminal = stepRecovery.outcome
+                if (terminal != null) {
+                    endStepRecovery(terminal, brain)
+                    send(AgentEvent.Error(stepRecovery.guidance, terminal))
                     return@channelFlow
                 }
                 messages += ChatMessage(MessageRole.USER, stepRecovery.guidance)
@@ -740,7 +740,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     }
                     brain?.onTaskEnd(EpisodeOutcome.FAILURE, "run ended with unresolved tool failure")
                     logUnresolvedFailure(failure)
-                    send(AgentEvent.Error(exhaustedSentence(stepOutcome, userMessage)))
+                    send(unresolvedTerminal(stepOutcome, userMessage))
                     return@channelFlow
                 }
                 val launcherFeedback = launcherEvidence.completionFeedback()
@@ -1526,7 +1526,11 @@ When improving: keep every other sentence, the structure, the language and the l
         val call = calls.zip(results).firstOrNull { it.second === failure }?.first
             ?: calls.firstOrNull { it.name != RunToolCatalog.DISCOVER.name }
             ?: return null
-        return RuntimeNotice.ToolFailure(ToolFailureNotice.subject(call.name), null, failure.retryable)
+        return RuntimeNotice.ToolFailure(
+            ToolFailureNotice.subject(call.name),
+            ToolFailureNotice.detail(failure.output),
+            ToolFailureNotice.isTransient(failure.classification),
+        )
     }
 
     /** One sentence for a run that stopped, in the language of the conversation that asked. */
@@ -1535,9 +1539,28 @@ When improving: keep every other sentence, the structure, the language and the l
         ConversationLanguage.of(userMessage),
     )
 
-    private fun logExhaustedRecovery(exhausted: Boolean) {
-        // The budget's account names the step, which is user text: log the outcome, not the text.
-        if (exhausted) Log.w(TAG, "step recovery strategies exhausted")
+    /** The learning record and console line for a step that could not be recovered. */
+    private fun endStepRecovery(
+        terminal: TerminalOutcome,
+        brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
+    ) {
+        val outcome = if (terminal.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE)
+            EpisodeOutcome.FAILURE else EpisodeOutcome.ABANDONED
+        brain?.onTaskEnd(outcome, "step recovery ended the run")
+        Log.w(TAG, terminal.diagnostics())
+    }
+
+    /**
+     * The terminal event for a run that stopped with an unresolved tool failure. A retryable
+     * failure is a known cause, so the run is recorded as a failure rather than as a stop the user
+     * has to explain; anything else keeps the interruption checkpoint it has today.
+     */
+    private fun unresolvedTerminal(outcome: StepOutcome, userMessage: String): AgentEvent.Error {
+        val sentence = exhaustedSentence(outcome, userMessage)
+        val terminal = TerminalOutcome.of(outcome.notice, sentence)
+            ?.takeIf { it.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE }
+        terminal?.let { Log.w(TAG, it.diagnostics()) }
+        return AgentEvent.Error(sentence, terminal)
     }
 
     private fun extractRoutingObjective(userMessage: String): String {
