@@ -1157,13 +1157,15 @@ When improving: keep every other sentence, the structure, the language and the l
     private suspend fun withSearchFallback(
         calls: List<ToolCall>,
         results: List<ToolExecutionResult>,
-        definitions: List<ToolDefinition>,
+        runCatalog: RunToolCatalog,
         scopePath: String,
         journal: ToolDispatchJournal,
         run: SearchFallbackRun,
     ): List<ToolExecutionResult> {
         if (run.spent) return results
-        val available = definitions.mapTo(hashSetOf()) { it.name }
+        // The catalog's permitted set, not this turn's exposed surface: a schema budget must never
+        // be the reason a query leaves the device.
+        val available = if (runCatalog.isPermitted(ToolFallbackPlan.WEB_SEARCH)) setOf(ToolFallbackPlan.WEB_SEARCH) else emptySet()
         // The failed call decides, never the batch. A policy block, a preflight rejection, a
         // dependency block or a private tool keeps its own result, and only a call that actually
         // entered the tool can be substituted: otherwise the query would reach a second provider
@@ -1379,7 +1381,7 @@ When improving: keep every other sentence, the structure, the language and the l
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // A failing public search continues on the app's own web search rather than ending the run.
-        val completed = withSearchFallback(calls, results, definitions, scopePath, dispatchJournal, runCatalog.searchFallback)
+        val completed = withSearchFallback(calls, results, runCatalog, scopePath, dispatchJournal, runCatalog.searchFallback)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
         calls.forEachIndexed { i, call -> completed.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
         return DispatchBatch(completed, dispatchJournal.notDispatched(calls.map { it.id }))

@@ -32,9 +32,9 @@ class TransientFailureTerminalTest {
             ToolParameter("query", "string", "What to search for")
         )
     )
-    private val web = ToolDefinition(
-        "web_search", "Search the public web", listOf(ToolParameter("query", "string", "What to search for"))
-    )
+    // No web_search in this run's catalog on purpose: since #547 item 3 a public search that fails
+    // continues with the app's own web search when the run exposes one, so a run without it is the
+    // case where a transient failure really is the end of the turn.
 
     /** Every call answers with a temporary remote failure, so a retry can never clear it. */
     private class FailingTools(private val definitions: List<ToolDefinition>) : ToolManager {
@@ -71,7 +71,7 @@ class TransientFailureTerminalTest {
     }
 
     @Test fun `a transient failure the model does not act on ends the run as a failure`() = runTest {
-        val tools = FailingTools(listOf(social, web))
+        val tools = FailingTools(listOf(social))
         val (events, calls) = run(englishGoal, tools)
 
         val terminal = events.filterIsInstance<AgentEvent.Error>().single().terminal
@@ -84,7 +84,7 @@ class TransientFailureTerminalTest {
     }
 
     @Test fun `the delivered sentence carries no runtime diagnostics`() = runTest {
-        val (events, _) = run(englishGoal, FailingTools(listOf(social, web)))
+        val (events, _) = run(englishGoal, FailingTools(listOf(social)))
         val error = events.filterIsInstance<AgentEvent.Error>().single()
         val content = RunEnding.message(error.terminal, error.message, "A draft the model had started").content
 
@@ -98,7 +98,7 @@ class TransientFailureTerminalTest {
     }
 
     @Test fun `the Arabic request ends in one plain sentence too`() = runTest {
-        val (events, _) = run(arabicGoal, FailingTools(listOf(social, web)))
+        val (events, _) = run(arabicGoal, FailingTools(listOf(social)))
 
         val error = events.filterIsInstance<AgentEvent.Error>().single()
         assertNotNull("a spent step is a known cause", error.terminal)
