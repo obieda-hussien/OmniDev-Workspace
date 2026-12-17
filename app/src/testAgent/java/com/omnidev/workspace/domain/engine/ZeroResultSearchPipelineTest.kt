@@ -55,8 +55,8 @@ class ZeroResultSearchPipelineTest {
         assertFalse("an empty result is not a tool failure", observed.isError)
         assertTrue(observed.output, observed.output.contains("NO_MATCHES"))
         assertTrue(
-            events.none { it is AgentEvent.Error && it.terminal != null },
-            "no typed tool-failure terminal may be reached from an empty search"
+            "no typed tool-failure terminal may be reached from an empty search",
+            events.none { it is AgentEvent.Error && it.terminal != null }
         )
     }
 }
