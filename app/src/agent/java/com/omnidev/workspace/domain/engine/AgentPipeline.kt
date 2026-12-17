@@ -12,7 +12,11 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ModelTier
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.tools.SearchFallbackRun
 import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.data.tools.ToolExecutionSemantics
+import com.omnidev.workspace.data.tools.ToolFallbackPlan
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.domain.engine.completion.FinishRuntime
 import com.omnidev.workspace.domain.engine.completion.RunIdentity
 import com.omnidev.workspace.data.tools.CompositeToolManager
@@ -26,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.min
 
 private const val TAG = "OmniAgentPipeline"
@@ -286,6 +291,8 @@ When improving: keep every other sentence, the structure, the language and the l
         val startedAt = System.currentTimeMillis()
         var revision = steeringRevision ?: 0L
         var activePhase: AgentExecutionPhase? = null
+        // One public-search substitution for this run, shared by every batch it dispatches.
+        val searchFallback = SearchFallbackRun()
 
         suspend fun phase(next: AgentExecutionPhase, detail: String? = null) {
             if (activePhase != next) {
@@ -894,7 +901,8 @@ When improving: keep every other sentence, the structure, the language and the l
                 launcherEvidence = launcherEvidence,
                 runtimeBackends = runtimeBackends,
                 recorder = evidenceLedger.fin.recorder,
-                requireRoutineReview = workerPersona != null || userMessage.contains("## Assigned Team Task")
+                requireRoutineReview = workerPersona != null || userMessage.contains("## Assigned Team Task"),
+                searchFallback = searchFallback
             )
 
             val rawResults = execution.results
@@ -1060,6 +1068,49 @@ When improving: keep every other sentence, the structure, the language and the l
 
     private data class DispatchBatch(val results: List<ToolExecutionResult>, val notDispatched: Set<String>)
 
+    /**
+     * A public search that could not reach its service continues with the app's own web search, once
+     * per run. The substituted result keeps the failed call's place in the batch and says what it
+     * replaced, so the console shows exactly what left the device and why.
+     */
+    private suspend fun withSearchFallback(
+        calls: List<ToolCall>,
+        results: List<ToolExecutionResult>,
+        definitions: List<ToolDefinition>,
+        scopePath: String,
+        run: SearchFallbackRun,
+    ): List<ToolExecutionResult> {
+        if (run.spent) return results
+        val available = definitions.mapTo(hashSetOf()) { it.name }
+        // The failed call decides, never the batch: a policy block, a preflight rejection or a
+        // private tool keeps its own result, and only an allowlisted public search is substituted.
+        val (index, plan) = calls.indices.firstNotNullOfOrNull { i ->
+            val failed = results.getOrNull(i) ?: return@firstNotNullOfOrNull null
+            if (!failed.isError) return@firstNotNullOfOrNull null
+            ToolFallbackPlan.forFailure(calls[i].name, calls[i].arguments, available)?.let { i to it }
+        } ?: return results
+        if (!run.claim()) return results
+        val raw = try {
+            withTimeoutOrNull(60_000) {
+                toolManager.executeTool(plan.name, plan.arguments, scopePath, ToolOrigin("agent_run", ""))
+            } ?: ToolExecutionResult("Fallback timed out.", true, classification = "TIMEOUT", retryable = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            ToolExecutionResult(
+                error.message ?: "Fallback failed.", true,
+                classification = "TOOL_TRANSPORT_FAILURE", retryable = true,
+            )
+        }
+        val fallback = ToolExecutionSemantics.normalize(plan.name, raw, retrySafe = true)
+        if (fallback.isError) return results
+        return results.toMutableList().also { replaced ->
+            replaced[index] = fallback.copy(
+                output = "Result from ${plan.name}, used because ${calls[index].name} failed:\n" + fallback.output
+            )
+        }
+    }
+
     private suspend fun executeToolBatch(
         calls: List<ToolCall>,
         beforeAutoToolDispatch: (suspend () -> Unit)?,
@@ -1075,7 +1126,9 @@ When improving: keep every other sentence, the structure, the language and the l
         selectedSkillNames: Set<String> = emptySet(),
         launcherEvidence: LauncherExecutionLedger? = null,
         runtimeBackends: RuntimeBackendLedger? = null,
-        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder? = null
+        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder? = null,
+        /** One substitution per run, shared by every batch of that run. */
+        searchFallback: SearchFallbackRun = SearchFallbackRun(),
     ): DispatchBatch {
         beforeAutoToolDispatch?.invoke()
         recorder?.requested(calls)
@@ -1241,9 +1294,11 @@ When improving: keep every other sentence, the structure, the language and the l
         val results = ValidatedToolBatchExecutor.execute(calls, definitions, allowParallel,
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
+        // A failing public search continues on the app's own web search rather than ending the run.
+        val completed = withSearchFallback(calls, results, definitions, scopePath, searchFallback)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
-        calls.forEachIndexed { i, call -> results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
-        return DispatchBatch(results, dispatchJournal.notDispatched(calls.map { it.id }))
+        calls.forEachIndexed { i, call -> completed.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
+        return DispatchBatch(completed, dispatchJournal.notDispatched(calls.map { it.id }))
     }
 
     private suspend fun maybeCritique(
