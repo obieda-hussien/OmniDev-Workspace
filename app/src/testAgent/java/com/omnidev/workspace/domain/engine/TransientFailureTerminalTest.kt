@@ -61,7 +61,7 @@ class TransientFailureTerminalTest {
      * The model searches once, is told the service is down, and proposes nothing after that. Every
      * response is charged a full attempt's tokens, so the progress budget would have engaged.
      */
-    private fun run(goal: String, tools: ToolManager): Pair<List<AgentEvent>, Int> {
+    private suspend fun run(goal: String, tools: ToolManager): Pair<List<AgentEvent>, Int> {
         var calls = 0
         val pipeline = AgentPipeline(tools, completionProvider = { _ ->
             if (++calls == 1) CompletionResponse("", toolCalls = listOf(searchCall()), tokensUsed = tokens())
