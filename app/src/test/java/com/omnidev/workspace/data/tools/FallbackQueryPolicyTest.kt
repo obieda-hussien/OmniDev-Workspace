@@ -25,6 +25,14 @@ class FallbackQueryPolicyTest {
         assertNotNull(FallbackQueryPolicy.rejection("what is 01012345678"))
     }
 
+    @Test fun `a phone number written with separators never leaves`() {
+        assertNotNull(FallbackQueryPolicy.rejection("who owns 202-555-0134"))
+        assertNotNull(FallbackQueryPolicy.rejection("look up (202) 555 0134"))
+        assertNotNull(FallbackQueryPolicy.rejection("find 555.555.0134 online"))
+        assertNull("a date is not a phone number", FallbackQueryPolicy.rejection("schedule for 2026-12-17"))
+        assertNull(FallbackQueryPolicy.rejection("latest 5.5-inch phone reviews"))
+    }
+
     @Test fun `a url carrying its own parameters never leaves`() {
         assertNotNull(FallbackQueryPolicy.rejection("open https://example.test/page?token=abc123"))
         assertNull(FallbackQueryPolicy.rejection("who owns example.test"))
@@ -40,6 +48,13 @@ class FallbackQueryPolicyTest {
         assertNotNull(FallbackQueryPolicy.rejection("rotate the api key for the bot"))
         assertNotNull(FallbackQueryPolicy.rejection("Bearer abcdefghijklmnop"))
         assertNotNull(FallbackQueryPolicy.rejection("my password hint"))
+    }
+
+    @Test fun `a short credential named by its label never leaves`() {
+        assertNotNull(FallbackQueryPolicy.rejection("what is token=abc123 for"))
+        assertNotNull(FallbackQueryPolicy.rejection("secret: hunter2"))
+        assertNotNull(FallbackQueryPolicy.rejection("my password = swordfish"))
+        assertNull("a plain word is not a labelled credential", FallbackQueryPolicy.rejection("crypto token price today"))
     }
 
     @Test fun `a credential-shaped token never leaves`() {
