@@ -67,6 +67,12 @@ class FinishRuntime private constructor(
         budget.onModelResponse(usedTokens, response.toolCalls, response.content, toolsAvailable)
         if (!toolsAvailable || response.toolCalls.isNotEmpty() ||
             (response.content.isNotBlank() && !UnfulfilledPromiseDetector.isUnfulfilled(response.content))) return null
+        // A retryable failure that retrying did not clear is a known end, not a stall: the model was
+        // shown the failure and proposed nothing. No strategy is spent re-deciding the same step.
+        if ((lastFailure as? RuntimeNotice.ToolFailure)?.transient == true) {
+            val sentence = RuntimeCopy.text(RuntimeNotice.Exhausted(lastFailure, earlierWorkKept), language)
+            return StepRecovery(sentence, outcome = TerminalOutcome.of(lastFailure, sentence))
+        }
         val strategy = budget.nextStrategy() ?: return null
         val step = toolSurfaceFocus()?.query ?: ledger.missingSteps(currentGoal).firstOrNull()
             ?: currentGoal.take(220)
