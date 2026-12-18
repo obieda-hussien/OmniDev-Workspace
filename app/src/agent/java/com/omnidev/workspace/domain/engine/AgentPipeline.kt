@@ -894,7 +894,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 response.toolCalls.joinToString(" ") { it.name } + " " + failedResult?.output.orEmpty()) else null
             toolDefs = if (permittedDefinitions.isEmpty()) emptyList() else runCatalog.definitions()
             val observedBatch = recordToolResults(response.toolCalls, rawResults, model.supportsVision, brain,
-                userMessage, evidenceLedger, iteration, execution.notDispatched) { send(it) }
+                userMessage, evidenceLedger, iteration, execution.notDispatched, execution.substituted) { send(it) }
             val toolResults = observedBatch.toolResults
             val modelSafeResults = observedBatch.modelSafeResults
             val routineVideoImages = observedBatch.routineVideoImages
@@ -986,15 +986,19 @@ When improving: keep every other sentence, the structure, the language and the l
 
     private suspend fun recordToolResults(calls: List<ToolCall>, rawResults: List<ToolExecutionResult>, supportsVision: Boolean,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?, userMessage: String, evidenceLedger: RunEvidenceLedger,
-        iteration: Int, notDispatched: Set<String>, onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
+        iteration: Int, notDispatched: Set<String>, substituted: Map<Int, String> = emptyMap(),
+        onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
         var lastObservation: String? = null
         val toolResults = mutableListOf<ToolCallResult>()
         val modelSafeResults = mutableListOf<ToolExecutionResult>()
         val routineVideoImages = mutableListOf<AttachmentMeta>()
-        for ((call, result) in calls.zip(rawResults)) {
+        for ((index, pair) in calls.zip(rawResults).withIndex()) {
+            val (originalCall, result) = pair
+            // A result the public-search fallback produced is reported under the tool that produced it.
+            val call = substituted[index]?.let { originalCall.copy(name = it) } ?: originalCall
             // Authentication secrets are transient by design. Do not persist them in model
             // context, Agent Brain, checkpoints, or the user-visible execution console.
-            val videoSample = if (call.name == "learned_routine" && call.arguments["action"] == "video_frame")
+            val videoSample = if (originalCall.name == "learned_routine" && originalCall.arguments["action"] == "video_frame")
                 com.omnidev.workspace.data.routines.RoutineVideoObservation.extract(result, supportsVision) else null
             videoSample?.image?.let { routineVideoImages += it }
             val observation = videoSample?.result ?: result
@@ -1147,7 +1151,16 @@ When improving: keep every other sentence, the structure, the language and the l
             extractRoutingObjective(objective) else objective
     }
 
-    private data class DispatchBatch(val results: List<ToolExecutionResult>, val notDispatched: Set<String>)
+    /**
+     * [substituted] names the tool that actually produced a result, for the calls whose failure was
+     * replaced by the public-search fallback. The console and the evidence ledger then say web_search,
+     * not the tool that failed, and the durable recorder keeps both invocations.
+     */
+    private data class DispatchBatch(
+        val results: List<ToolExecutionResult>,
+        val notDispatched: Set<String>,
+        val substituted: Map<Int, String> = emptyMap(),
+    )
 
     /**
      * A public search that could not reach its service continues with the app's own web search, once
@@ -1161,8 +1174,9 @@ When improving: keep every other sentence, the structure, the language and the l
         scopePath: String,
         journal: ToolDispatchJournal,
         run: SearchFallbackRun,
-    ): List<ToolExecutionResult> {
-        if (run.spent) return results
+        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder?,
+    ): DispatchBatch {
+        if (run.spent) return DispatchBatch(results, emptySet())
         // The catalog's permitted set, not this turn's exposed surface: a schema budget must never
         // be the reason a query leaves the device.
         val available = if (runCatalog.isPermitted(ToolFallbackPlan.WEB_SEARCH)) setOf(ToolFallbackPlan.WEB_SEARCH) else emptySet()
@@ -1173,11 +1187,19 @@ When improving: keep every other sentence, the structure, the language and the l
         val (index, plan) = calls.indices.firstNotNullOfOrNull { i ->
             val call = calls[i]
             val failed = results.getOrNull(i) ?: return@firstNotNullOfOrNull null
-            if (!failed.isError || !journal.ran(call.id)) return@firstNotNullOfOrNull null
+            // Only a failure the app itself calls retryable: a tool that refused the query on its
+            // merits never sent it, so nothing may be re-sent on its behalf.
+            if (!failed.isError || !failed.retryable || !journal.ran(call.id)) return@firstNotNullOfOrNull null
             if (calls.count { it.id == call.id } != 1) return@firstNotNullOfOrNull null
             ToolFallbackPlan.forFailure(call.name, call.arguments, available)?.let { i to it }
-        } ?: return results
-        if (!run.claim()) return results
+        } ?: return DispatchBatch(results, emptySet())
+        // The substitute passes the same authorization the original call did.
+        val denied = toolCallEligibility?.invoke(ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments))
+            ?: toolEligibility?.invoke(plan.name)
+        if (denied != null) return DispatchBatch(results, emptySet())
+        if (!run.claim()) return DispatchBatch(results, emptySet())
+        val fallbackCall = ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments)
+        recorder?.requested(listOf(fallbackCall))
         val raw = try {
             withTimeoutOrNull(60_000) {
                 toolManager.executeTool(plan.name, plan.arguments, scopePath, ToolOrigin("agent_run", ""))
@@ -1191,12 +1213,16 @@ When improving: keep every other sentence, the structure, the language and the l
             )
         }
         val fallback = ToolExecutionSemantics.normalize(plan.name, raw, retrySafe = true)
-        if (fallback.isError) return results
-        return results.toMutableList().also { replaced ->
-            replaced[index] = fallback.copy(
+        // The fallback is its own invocation: the durable record keeps the original failure and this
+        // attempt side by side instead of relabelling one as the other.
+        recorder?.completed(fallbackCall, fallback.output, fallback.isError, fallback.classification, fallback.verification)
+        if (fallback.isError) return DispatchBatch(results, emptySet())
+        val replaced = results.toMutableList().also {
+            it[index] = fallback.copy(
                 output = "Result from ${plan.name}, used because ${calls[index].name} failed:\n" + fallback.output
             )
         }
+        return DispatchBatch(replaced, emptySet(), mapOf(index to plan.name))
     }
 
     private suspend fun executeToolBatch(
@@ -1381,10 +1407,10 @@ When improving: keep every other sentence, the structure, the language and the l
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // A failing public search continues on the app's own web search rather than ending the run.
-        val completed = withSearchFallback(calls, results, runCatalog, scopePath, dispatchJournal, runCatalog.searchFallback)
+        val substituted = withSearchFallback(calls, results, runCatalog, scopePath, dispatchJournal, runCatalog.searchFallback, recorder)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
-        calls.forEachIndexed { i, call -> completed.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
-        return DispatchBatch(completed, dispatchJournal.notDispatched(calls.map { it.id }))
+        calls.forEachIndexed { i, call -> substituted.results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
+        return substituted.copy(notDispatched = dispatchJournal.notDispatched(calls.map { it.id }))
     }
 
     private suspend fun maybeCritique(

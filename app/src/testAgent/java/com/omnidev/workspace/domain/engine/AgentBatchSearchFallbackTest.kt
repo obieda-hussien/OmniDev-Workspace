@@ -115,6 +115,48 @@ class AgentBatchSearchFallbackTest {
     }
 
     @Test
+    fun `a failure the app does not call retryable is never substituted`() = runTest {
+        // The tool answered and refused the query on its merits: nothing left the device for us to
+        // repeat somewhere else.
+        val refused = ToolExecutionResult(
+            "query not supported by this service", true, classification = "TOOL_POLICY_DENIED", retryable = false
+        )
+        val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
+            if (name == "web_search") ToolExecutionResult("public results") else refused
+        }
+
+        val events = run(tools) { round, _ ->
+            if (round == 1) CompletionResponse(
+                "", toolCalls = listOf(ToolCall("c1", "social_media_video", mapOf("action" to "search_youtube", "query" to "Orion Lab launch"))),
+                tokensUsed = TokenUsage(promptTokens = 400, totalTokens = 400)
+            ) else CompletionResponse("The video service refused that search.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
+        }
+
+        assertEquals("a refusal is not a service outage", listOf("social_media_video"), tools.dispatched)
+        assertTrue(events.filterIsInstance<AgentEvent.ToolResult>().first { it.toolName == "social_media_video" }.isError)
+    }
+
+    @Test
+    fun `the substituted result is reported under the tool that produced it`() = runTest {
+        val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
+            if (name == "web_search") ToolExecutionResult("1. Orion Lab launch - https://www.youtube.com/watch?v=orionlab1")
+            else unavailable()
+        }
+
+        val events = run(tools) { round, _ ->
+            if (round == 1) CompletionResponse(
+                "", toolCalls = listOf(ToolCall("c1", "social_media_video", mapOf("action" to "search_youtube", "query" to "Orion Lab launch"))),
+                tokensUsed = TokenUsage(promptTokens = 400, totalTokens = 400)
+            ) else CompletionResponse("Found it.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
+        }
+
+        val results = events.filterIsInstance<AgentEvent.ToolResult>()
+        assertTrue("the search that answered is named", results.any { it.toolName == "web_search" && !it.isError })
+        assertTrue("the tool that failed is not relabelled as a success",
+            results.none { it.toolName == "social_media_video" && !it.isError })
+    }
+
+    @Test
     fun `a call rejected before dispatch is never substituted`() = runTest {
         val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
             if (name == "web_search") ToolExecutionResult("public results") else unavailable()
