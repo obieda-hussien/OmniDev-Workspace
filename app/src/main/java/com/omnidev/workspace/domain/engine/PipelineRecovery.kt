@@ -94,15 +94,15 @@ internal object PipelineRecovery {
         toolsAvailable: Boolean = true,
         budget: ModelActionProgressBudget? = null,
     ): RecoveryStep? {
-        // A stall loop that has spent the step ceiling gets no further attempt; the caller publishes
-        // its explicit incomplete message instead of spending more tokens on the same step.
-        if (budget?.ceilingReached() == true) return null
         val kind = when {
             content.isBlank() -> AgentRecoveryGovernor.Kind.EMPTY_RESPONSE
             toolsAvailable && UnfulfilledPromiseDetector.isUnfulfilled(content) -> AgentRecoveryGovernor.Kind.UNKEPT_PROMISE
             else -> return null
         }
-        val step = step(governor, kind, assistantText = content)
+        // A stall loop that has spent the step ceiling gets no further attempt, but a blank reply
+        // still becomes an explanation: the caller must never publish an empty answer as success.
+        val step = if (budget?.ceilingReached() == true) RecoveryStep(recovered = false)
+            else step(governor, kind, assistantText = content)
         if (step.recovered) return step
         return step.copy(
             fallbackContent = if (content.isBlank()) {

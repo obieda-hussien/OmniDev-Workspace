@@ -157,8 +157,9 @@ class AgentBatchSearchFallbackTest {
     }
 
     @Test
-    fun `a public search carrying an email never reaches the web search`() = runTest {
-        // The leak test end to end: the action is public, the query is not, so nothing leaves.
+    fun `a public search carrying an email is never handed to the web search`() = runTest {
+        // The leak test end to end: the action is public, the query is not, so the fallback refuses
+        // it. The original call still reaches the video service, which is what #556 does not change.
         val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
             if (name == "web_search") ToolExecutionResult("public results") else unavailable()
         }
@@ -172,7 +173,9 @@ class AgentBatchSearchFallbackTest {
             ) else CompletionResponse("I could not search for that.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
         }
 
-        assertEquals("a query with an email address stays on the device", listOf("social_media_video"), tools.dispatched)
+        // The original call still goes to the video service, which forwards the query itself; what
+        // this proves is that the fallback does not send it to a second provider.
+        assertEquals("the fallback adds no second provider", listOf("social_media_video"), tools.dispatched)
         assertTrue(events.filterIsInstance<AgentEvent.ToolResult>().first { it.toolName == "social_media_video" }.isError)
     }
 

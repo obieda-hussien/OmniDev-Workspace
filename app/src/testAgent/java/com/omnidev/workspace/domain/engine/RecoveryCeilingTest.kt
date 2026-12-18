@@ -103,6 +103,26 @@ class RecoveryCeilingTest {
     }
 
     @Test
+    fun `failing calls cannot spend past the ceiling either`() = runTest {
+        val tools = ProseTools(listOf(reader, video), permanentFailure())
+
+        // A different failing call every turn: no duplicate guard, no prose, only the ceiling.
+        var calls = 0
+        val pipeline = AgentPipeline(tools, completionProvider = { _ ->
+            calls++
+            CompletionResponse("", toolCalls = listOf(
+                ToolCall("c$calls", "page_reader", mapOf("url" to "https://example.test/page$calls"))
+            ), tokensUsed = TokenUsage(promptTokens = 9_000, totalTokens = 9_000))
+        }, config = AgentConfig(maxIterations = 20, enableRetry = false, enableMemoryTrimming = false))
+        val events = pipeline.execute(goal, modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+
+        assertTrue("provider calls were $calls", calls <= 5)
+        val terminal = events.filterIsInstance<AgentEvent.Error>().single().terminal
+        assertNotNull("a spent ceiling is a known cause", terminal)
+        assertEquals(RunEnding.FAILED, RunEnding.status(terminal))
+    }
+
+    @Test
     fun `the delivered sentence carries no runtime diagnostics`() = runTest {
         val tools = ProseTools(listOf(reader, video), permanentFailure())
         val (events, _) = run(tools, ToolCall("c1", "page_reader", mapOf("url" to "https://example.test/orion")))

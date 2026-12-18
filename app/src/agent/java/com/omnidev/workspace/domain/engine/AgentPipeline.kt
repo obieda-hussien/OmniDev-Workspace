@@ -701,7 +701,11 @@ When improving: keep every other sentence, the structure, the language and the l
                         continue
                     }
                     if (unresolvedToolFailure == null) {
-                        send(AgentEvent.Error("Model could not select an available tool after two automatic retrieval attempts."))
+                        val terminal = ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)
+                        send(AgentEvent.Error(
+                            terminal?.sentence ?: "Model could not select an available tool after two automatic retrieval attempts.",
+                            terminal
+                        ))
                         return@channelFlow
                     }
                 }
@@ -881,6 +885,13 @@ When improving: keep every other sentence, the structure, the language and the l
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
+                // A batch that made no progress leaves the ceiling where it was, so a model that keeps
+                // proposing failing calls is bounded by the same rule as one that keeps writing prose.
+                ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)?.let { terminal ->
+                    endStepRecovery(terminal, brain)
+                    send(AgentEvent.Error(terminal.sentence, terminal))
+                    return@channelFlow
+                }
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
             val preflightFailed = rejectedBeforeDispatch(rawResults)
