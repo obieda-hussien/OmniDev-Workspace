@@ -177,6 +177,28 @@ class AgentBatchSearchFallbackTest {
     }
 
     @Test
+    fun `a failing connected search continues as a web search`() = runTest {
+        val connectedSearch = ToolDefinition(
+            "mcp_news_search", "Search a connected news service",
+            listOf(ToolParameter("query", "string", "What to search for"))
+        )
+        val tools = ScriptedTools(listOf(connectedSearch, webSearch)) { name, _ ->
+            if (name == "web_search") ToolExecutionResult("1. Orion Lab launch - https://www.youtube.com/watch?v=orionlab1")
+            else unavailable()
+        }
+
+        val events = run(tools) { round, _ ->
+            if (round == 1) CompletionResponse(
+                "", toolCalls = listOf(ToolCall("c1", "mcp_news_search", mapOf("query" to "Orion Lab launch"))),
+                tokensUsed = TokenUsage(promptTokens = 400, totalTokens = 400)
+            ) else CompletionResponse("Found it.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
+        }
+
+        assertEquals(listOf("mcp_news_search", "web_search"), tools.dispatched)
+        assertTrue(events.none { it is AgentEvent.Error && it.terminal != null })
+    }
+
+    @Test
     fun `a failing private lookup is never handed to a public search`() = runTest {
         val tools = ScriptedTools(listOf(messages, webSearch)) { name, _ ->
             if (name == "search_messages") unavailable() else ToolExecutionResult("public results")

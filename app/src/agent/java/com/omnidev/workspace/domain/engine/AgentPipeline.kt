@@ -1180,6 +1180,9 @@ When improving: keep every other sentence, the structure, the language and the l
         // The catalog's permitted set, not this turn's exposed surface: a schema budget must never
         // be the reason a query leaves the device.
         val available = if (runCatalog.isPermitted(ToolFallbackPlan.WEB_SEARCH)) setOf(ToolFallbackPlan.WEB_SEARCH) else emptySet()
+        // A connected service is a public lookup too when its name says so, and the plan needs the
+        // names to tell a failed search from a failed private tool. Connected tools are the mcp_ ones.
+        val connected = runCatalog.inventory().mapNotNullTo(hashSetOf()) { it.name.takeIf { name -> name.startsWith("mcp_") } }
         // The failed call decides, never the batch. A policy block, a preflight rejection, a
         // dependency block or a private tool keeps its own result, and only a call that actually
         // entered the tool can be substituted: otherwise the query would reach a second provider
@@ -1191,7 +1194,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // merits never sent it, so nothing may be re-sent on its behalf.
             if (!failed.isError || !failed.retryable || !journal.ran(call.id)) return@firstNotNullOfOrNull null
             if (calls.count { it.id == call.id } != 1) return@firstNotNullOfOrNull null
-            ToolFallbackPlan.forFailure(call.name, call.arguments, available)?.let { i to it }
+            ToolFallbackPlan.forFailure(call.name, call.arguments, available, connected)?.let { i to it }
         } ?: return DispatchBatch(results, emptySet())
         // The substitute passes the same authorization the original call did.
         val denied = toolCallEligibility?.invoke(ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments))
