@@ -696,8 +696,10 @@ When improving: keep every other sentence, the structure, the language and the l
                     return@channelFlow
                 }
                 if (permittedDefinitions.isNotEmpty() && !runtimeBackends.hasBlocks() && !evidenceLedger.fin.keepsText() &&
+                    !stepOutcome.transientFailure &&
                     (unresolvedToolFailure != null || automaticRouter.unavailableToolReply(response.content))) {
-                    val feedback = automaticRouter.recovery(routingContext, unresolvedToolFailure ?: response.content)
+                    val feedback = automaticRouter.recovery(routingContext, unresolvedToolFailure ?: response.content,
+                        recoverySpent = actionProgressBudget.ceilingReached())
                     if (feedback != null) {
                         messages += ChatMessage(MessageRole.ASSISTANT, response.content)
                         messages += ChatMessage(MessageRole.USER, feedback)
@@ -711,7 +713,8 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 val failure = unresolvedToolFailure
                 if (failure != null && !evidenceLedger.fin.keepsText()) {
-                    val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.UNRESOLVED_FAILURE, failure, response.content)
+                    val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.UNRESOLVED_FAILURE, failure, response.content,
+                        budget = actionProgressBudget, transientFailure = stepOutcome.transientFailure)
                     if (step.recovered) {
                         messages += step.messages
                         pendingRecoveryNote = step.note
@@ -736,7 +739,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     continue
                 }
                 val stall = if (!runtimeBackends.hasBlocks() && !evidenceLedger.fin.hasVerdict()) {
-                    PipelineRecovery.stall(recoveryGovernor, response.content, lastToolObservation, toolDefs.isNotEmpty())
+                    PipelineRecovery.stall(recoveryGovernor, response.content, lastToolObservation, toolDefs.isNotEmpty(), actionProgressBudget)
                 } else null
                 if (stall != null) {
                     if (stall.recovered) {
@@ -749,6 +752,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
+                    // The last route out of a step that keeps producing unacceptable turns: once the
+                    // ceiling is spent, end it here instead of spending another turn on it (#547 item 5).
+                    ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)?.let { terminal ->
+                        endStepRecovery(terminal, brain)
+                        send(AgentEvent.Error(terminal.sentence, terminal))
+                        return@channelFlow
+                    }
                     messages += finalStep.append
                     continue
                 }
@@ -1654,12 +1664,32 @@ When improving: keep every other sentence, the structure, the language and the l
         var notice: RuntimeNotice? = null
         var earlierWorkKept: Boolean = false
 
+        /** True when the failure that stopped this step was a temporary remote failure. */
+        val transientFailure: Boolean get() = (notice as? RuntimeNotice.ToolFailure)?.transient == true
+
         fun observe(results: List<ToolExecutionResult>) {
             if (results.any { !it.isError }) {
                 notice = null
                 earlierWorkKept = true
             }
         }
+    }
+
+    /**
+     * The typed end for a step that has spent its whole recovery ceiling, or null while it still has
+     * room. Recovery is bounded; a turn the finish gate accepts is published before this is asked.
+     */
+    private fun ceilingTerminal(
+        budget: ModelActionProgressBudget,
+        stepOutcome: StepOutcome,
+        userMessage: String,
+    ): TerminalOutcome? {
+        if (!budget.ceilingReached()) return null
+        val notice = stepOutcome.notice
+        return TerminalOutcome.exhausted(
+            notice,
+            RuntimeCopy.text(RuntimeNotice.Exhausted(notice, stepOutcome.earlierWorkKept), ConversationLanguage.of(userMessage))
+        )
     }
 
     /** The first real tool failure in a batch: not an unresolved outcome and not a runtime backend. */
@@ -1727,9 +1757,10 @@ When improving: keep every other sentence, the structure, the language and the l
      */
     private fun unresolvedTerminal(outcome: StepOutcome, userMessage: String): AgentEvent.Error {
         val sentence = exhaustedSentence(outcome, userMessage)
-        val terminal = TerminalOutcome.of(outcome.notice, sentence)
-            ?.takeIf { it.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE }
-        terminal?.let { Log.w(TAG, it.diagnostics()) }
+        // Always typed: a step whose recovery is spent is a failed run with a reason, never an
+        // interruption checkpoint that asks the user to explain the failure back to the app.
+        val terminal = TerminalOutcome.exhausted(outcome.notice, sentence)
+        Log.w(TAG, terminal.diagnostics())
         return AgentEvent.Error(sentence, terminal)
     }
 

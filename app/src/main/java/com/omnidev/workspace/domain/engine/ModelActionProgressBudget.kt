@@ -40,9 +40,26 @@ internal class ModelActionProgressBudget(private val ceilingTokens: Int = 32_000
         return Strategy.entries[strategies++]
     }
 
+    /**
+     * Planning and retrieval turns are tokens a stalled step spends without a tool observation, so
+     * they count against the step ceiling even before focused recovery starts (#547 item 5).
+     */
     fun chargePlanning(usedTokens: Int) {
-        if (focusedRecovery) spentThisAttempt += usedTokens.coerceAtLeast(0)
+        val used = usedTokens.coerceAtLeast(0)
+        spentSinceProgress = (spentSinceProgress + used).coerceAtMost(2_000_000L)
+        if (focusedRecovery) spentThisAttempt = (spentThisAttempt + used).coerceAtMost(2_000_000L)
     }
+
+    /**
+     * True once this step has spent its whole ceiling without a tool observation. Every recovery
+     * route checks this, so no mix of prose, automatic retrieval and governor turns can carry one
+     * failed step past it. It bounds recovery, never a real answer: a turn the finish gate accepts
+     * is published before any recovery route is consulted.
+     */
+    fun ceilingReached(): Boolean = spentSinceProgress >= ceilingTokens
+
+    /** Tokens spent since the last real tool observation, for the console record. */
+    fun spentSinceProgress(): Int = spentSinceProgress.toInt()
 
     fun failureMessage(step: String): String =
         "NO_VERIFIED_PROGRESS: Focus, decomposition and alternate-path recovery reached their limit. " +

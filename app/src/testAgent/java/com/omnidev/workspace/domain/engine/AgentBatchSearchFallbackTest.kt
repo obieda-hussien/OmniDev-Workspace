@@ -157,6 +157,26 @@ class AgentBatchSearchFallbackTest {
     }
 
     @Test
+    fun `a public search carrying an email never reaches the web search`() = runTest {
+        // The leak test end to end: the action is public, the query is not, so nothing leaves.
+        val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
+            if (name == "web_search") ToolExecutionResult("public results") else unavailable()
+        }
+
+        val events = run(tools) { round, _ ->
+            if (round == 1) CompletionResponse(
+                "", toolCalls = listOf(
+                    ToolCall("c1", "social_media_video", mapOf("action" to "search_youtube", "query" to "video for sara@example.com"))
+                ),
+                tokensUsed = TokenUsage(promptTokens = 400, totalTokens = 400)
+            ) else CompletionResponse("I could not search for that.", tokensUsed = TokenUsage(promptTokens = 500, totalTokens = 500))
+        }
+
+        assertEquals("a query with an email address stays on the device", listOf("social_media_video"), tools.dispatched)
+        assertTrue(events.filterIsInstance<AgentEvent.ToolResult>().first { it.toolName == "social_media_video" }.isError)
+    }
+
+    @Test
     fun `a call rejected before dispatch is never substituted`() = runTest {
         val tools = ScriptedTools(listOf(video, webSearch)) { name, _ ->
             if (name == "web_search") ToolExecutionResult("public results") else unavailable()

@@ -8,8 +8,10 @@ import java.util.UUID
 class AutomaticToolRouter(private val catalog: RunToolCatalog) {
     private var recoveries = 0
 
-    fun recovery(objective: String, signal: String): String? {
+    fun recovery(objective: String, signal: String, recoverySpent: Boolean = false): String? {
         if (recoveries >= 2) return null
+        // Automatic retrieval is a turn without a tool observation: it may not outlive the step ceiling.
+        if (recoverySpent) return null
         recoveries++
         catalog.prepare(objective, signal)
         return "Runtime automatically retrieved tools (recovery $recoveries/2). " +
