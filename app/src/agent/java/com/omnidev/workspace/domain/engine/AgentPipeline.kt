@@ -1181,8 +1181,8 @@ When improving: keep every other sentence, the structure, the language and the l
         // be the reason a query leaves the device.
         val available = if (runCatalog.isPermitted(ToolFallbackPlan.WEB_SEARCH)) setOf(ToolFallbackPlan.WEB_SEARCH) else emptySet()
         // A connected service is a public lookup too when its name says so, and the plan needs the
-        // names to tell a failed search from a failed private tool. Connected tools are the mcp_ ones.
-        val connected = runCatalog.inventory().mapNotNullTo(hashSetOf()) { it.name.takeIf { name -> name.startsWith("mcp_") } }
+        // names to tell a failed search from a failed private tool.
+        val connected = runCatalog.connectedToolNames()
         // The failed call decides, never the batch. A policy block, a preflight rejection, a
         // dependency block or a private tool keeps its own result, and only a call that actually
         // entered the tool can be substituted: otherwise the query would reach a second provider

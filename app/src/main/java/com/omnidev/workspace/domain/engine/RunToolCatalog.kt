@@ -52,6 +52,11 @@ class RunToolCatalog(
 
     fun definitions(): List<ToolDefinition> = selection.definitions
 
+    /** The connected services this run may call, by the mcp_ prefix the batch policy already uses. */
+    fun connectedToolNames(): Set<String> = catalog.mapNotNullTo(hashSetOf()) {
+        it.name.takeIf { name -> name.startsWith("mcp_") }
+    }
+
     /** Inventory is a read of the permitted registry, independent of the prompt schema budget. */
     internal fun inventory(): List<ToolDefinition> = catalog.sortedBy { it.name }
 
