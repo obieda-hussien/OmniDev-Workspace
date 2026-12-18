@@ -15,7 +15,13 @@ class RunToolCatalog(
     private val budget: ToolSurfaceBudget = ToolSurfaceBudget(),
     private val registeredToolCount: Int? = null,
     private val mcpToolNames: Set<String> = emptySet(),
-    private val mcpCoverage: McpDiscoveryCoverage? = null
+    private val mcpCoverage: McpDiscoveryCoverage? = null,
+    /**
+     * This run's single public-search substitution. It lives here because the catalog is the one
+     * run-scoped object the tool batch already receives: a new local in the flow lambda would be
+     * spilled at every suspension point and the lambda is over the JVM method-size limit (#557).
+     */
+    internal val searchFallback: SearchFallbackRun = SearchFallbackRun(),
 ) {
     private val catalog = definitions.filter { it.name != DISCOVER.name }.distinctBy { it.name }
     private val terms = catalog.associate { tool -> tool.name to words(
@@ -45,6 +51,11 @@ class RunToolCatalog(
     }
 
     fun definitions(): List<ToolDefinition> = selection.definitions
+
+    /** The connected services this run may call, by the mcp_ prefix the batch policy already uses. */
+    fun connectedToolNames(): Set<String> = catalog.mapNotNullTo(hashSetOf()) {
+        it.name.takeIf { name -> name.startsWith("mcp_") }
+    }
 
     /** Inventory is a read of the permitted registry, independent of the prompt schema budget. */
     internal fun inventory(): List<ToolDefinition> = catalog.sortedBy { it.name }

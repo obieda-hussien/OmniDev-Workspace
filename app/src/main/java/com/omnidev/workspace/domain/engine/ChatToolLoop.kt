@@ -395,7 +395,9 @@ class ChatToolLoop(
                 // Still failing: try the second path (a web search for a search that is down) so the
                 // request continues with real results instead of ending on one broken service. One
                 // substitution per run: the console shows exactly what left the device in its place.
-                if (normalized.isError && !fallbackUsed && reachedTool) {
+                // Only a failure the app itself calls retryable: a tool that refused the query on its
+                // merits never sent it, so nothing may be re-sent on its behalf.
+                if (normalized.isError && normalized.retryable && !fallbackUsed && reachedTool) {
                     val plan = ToolFallbackPlan.forFailure(call.name, call.arguments, allowed, remoteNames)
                     if (plan != null) {
                         fallbackUsed = true

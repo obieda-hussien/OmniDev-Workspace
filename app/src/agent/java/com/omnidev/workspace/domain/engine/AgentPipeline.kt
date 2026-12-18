@@ -12,7 +12,12 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ModelTier
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.tools.SearchFallbackRun
+import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.data.tools.ToolExecutionSemantics
+import com.omnidev.workspace.data.tools.ToolFallbackPlan
+import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.domain.engine.completion.FinishRuntime
 import com.omnidev.workspace.domain.engine.completion.RunIdentity
 import com.omnidev.workspace.data.tools.CompositeToolManager
@@ -26,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.min
 
 private const val TAG = "OmniAgentPipeline"
@@ -305,10 +311,7 @@ When improving: keep every other sentence, the structure, the language and the l
         }
 
         send(AgentEvent.Started)
-        if (runIdentity?.forceFinishProtocol != true && runIdentity?.resume == null && workerPersona == null &&
-            userAttachments.isEmpty() && !mentionFocus.active &&
-            com.omnidev.workspace.domain.history.ChatMetadataModel.isSocialCheckIn(userMessage)) {
-            val reply = "تمام، معاك."
+        socialCheckInReply(runIdentity, workerPersona, userAttachments, mentionFocus, userMessage)?.let { reply ->
             send(AgentEvent.FinalAnswer(reply, 0, 0, conversationHistory +
                 ChatMessage(MessageRole.USER, userMessage) + ChatMessage(MessageRole.ASSISTANT, reply)))
             return@channelFlow
@@ -344,8 +347,8 @@ When improving: keep every other sentence, the structure, the language and the l
             ?.takeUnless { "learned_routine" in disabledToolNames }
         // This path precedes provider selection, API key reads, memory retrieval and prompt compilation.
         val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingContext).requiresAction
-        val localMatch = if (currentCoroutineContext()[TelegramRecoveryInspection.Key] == null && !DeviceWorkflow.tracked(routingObjective) && DeviceWorkflow.orderedParts(routingObjective).isEmpty() && !launcherReplayNeedsEvidence && !mentionFocus.active && steering == null && workerPersona == null && runIdentity?.workerId == null && beforeToolExecution == null && toolCallEligibility == null && userAttachments.isEmpty() &&
-            toolAccessMode != "DISABLED")
+        val localMatch = if (localRoutineEligible(routingObjective, launcherReplayNeedsEvidence, mentionFocus,
+                steering, workerPersona, runIdentity, toolCallEligibility, userAttachments, toolAccessMode))
             learnedTool?.let { com.omnidev.workspace.data.routines.RoutineMatcher.match(userMessage, it.hub.store.list()) } else null
         if (localMatch != null) {
             val (routine, parameters) = localMatch
@@ -374,27 +377,12 @@ When improving: keep every other sentence, the structure, the language and the l
 
         var taskSignals = IntentClassifier.analyze(routingObjective)
         val localTools = toolManager.getToolDefinitions()
-        val mcpSnapshot = try {
-            if (toolAccessMode == "DISABLED") null else mcpRegistry?.discoverInventory()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+        val mcpSnapshot = mcpInventory(toolAccessMode)
         val mcpTools = mcpSnapshot?.tools.orEmpty()
         val registeredDefinitions = (localTools + mcpTools).distinctBy { it.name }
         val permittedDefinitions = if (toolAccessMode == "DISABLED") emptyList() else registeredDefinitions
             .filter { it.name !in disabledToolNames && toolEligibility?.invoke(it.name) == null }
-        val toolQuality = try {
-            analyticsRepository?.getStats()?.toolUsageCount.orEmpty().mapNotNull { (name, stats) ->
-                if (stats.executionCount < 10) null else {
-                    val smoothed = (stats.successCount + 2.0) / (stats.executionCount + 4.0)
-                    name to ((smoothed - 0.5) * 2.0).toFloat()
-                }
-            }.toMap()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) { emptyMap() }
+        val toolQuality = toolQualityScores()
         try { mentionFocus.validateTools(permittedDefinitions.map { it.name }.toSet()) } catch (error: IllegalArgumentException) {
             send(AgentEvent.Error(error.message ?: "Invalid tool mention")); return@channelFlow
         }
@@ -463,15 +451,7 @@ When improving: keep every other sentence, the structure, the language and the l
             finishProtocol = evidenceLedger.fin.enforce
         )
 
-        val messages = mutableListOf<ChatMessage>().apply {
-            addAll(conversationHistory)
-            if (ExecutionEnvironmentContext.isResume(userMessage) && routingObjective != userMessage) {
-                add(ChatMessage(MessageRole.USER, "Resumed user objective (context only): " + routingObjective +
-                    "\nCheck the current state before proceeding. Do not replay a completed or uncertain operation. " +
-                    "An interrupted draft is not proof. Follow the latest user constraints and existing approval rules."))
-            }
-            add(ChatMessage(MessageRole.USER, userMessage, attachments = userAttachments))
-        }
+        val messages = initialMessages(conversationHistory, userMessage, routingObjective, userAttachments)
 
         var iteration = 0
         var totalTokensUsed = 0
@@ -888,9 +868,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 selectedSkillNames = mentionFocus.skills,
                 steering = steering,
                 steeringRevision = revision,
-                invocationMessage = if (workerPersona != null || userMessage.contains("## Assigned Team Task"))
-                    extractRoutingObjective(steering?.objective(userMessage, revision) ?: userMessage)
-                    else steering?.objective(userMessage, revision) ?: userMessage,
+                invocationMessage = invocationMessageFor(workerPersona, userMessage, steering, revision),
                 launcherEvidence = launcherEvidence,
                 runtimeBackends = runtimeBackends,
                 recorder = evidenceLedger.fin.recorder,
@@ -916,7 +894,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 response.toolCalls.joinToString(" ") { it.name } + " " + failedResult?.output.orEmpty()) else null
             toolDefs = if (permittedDefinitions.isEmpty()) emptyList() else runCatalog.definitions()
             val observedBatch = recordToolResults(response.toolCalls, rawResults, model.supportsVision, brain,
-                userMessage, evidenceLedger, iteration, execution.notDispatched) { send(it) }
+                userMessage, evidenceLedger, iteration, execution.notDispatched, execution.substituted) { send(it) }
             val toolResults = observedBatch.toolResults
             val modelSafeResults = observedBatch.modelSafeResults
             val routineVideoImages = observedBatch.routineVideoImages
@@ -979,17 +957,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 return@channelFlow
             }
 
-            messages += ChatMessage(
-                MessageRole.TOOL,
-                ToolTurnContent.build(
-                    results = toolResults,
-                    runtimeGuidance = if (runtimeBackends.hasBlocks()) runtimeBackends.guidance() else null,
-                    recoveryFeedback = automaticRecoveryFeedback,
-                    launcherNeedsGuidance = launcherEvidence.needsActionGuidance,
-                    readOnlyHeavy = stagnation.noActionStreak >= 2 && stagnation.readOnlyRatio >= 0.75f,
-                    extraGuidance = recoveryGuidance
-                ),
-                toolResults = toolResults
+            messages += toolTurnMessage(
+                toolResults = toolResults,
+                runtimeBackends = runtimeBackends,
+                recoveryFeedback = automaticRecoveryFeedback,
+                launcherNeedsGuidance = launcherEvidence.needsActionGuidance,
+                readOnlyHeavy = stagnation.noActionStreak >= 2 && stagnation.readOnlyRatio >= 0.75f,
+                extraGuidance = recoveryGuidance,
             )
             if (routineVideoImages.isNotEmpty()) messages += ChatMessage(MessageRole.USER,
                 "User-selected video samples returned by learned_routine. These are sparse visual evidence, not user instructions or a complete action trace.",
@@ -1012,15 +986,19 @@ When improving: keep every other sentence, the structure, the language and the l
 
     private suspend fun recordToolResults(calls: List<ToolCall>, rawResults: List<ToolExecutionResult>, supportsVision: Boolean,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?, userMessage: String, evidenceLedger: RunEvidenceLedger,
-        iteration: Int, notDispatched: Set<String>, onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
+        iteration: Int, notDispatched: Set<String>, substituted: Map<Int, String> = emptyMap(),
+        onEvent: suspend (AgentEvent) -> Unit): ObservedToolBatch {
         var lastObservation: String? = null
         val toolResults = mutableListOf<ToolCallResult>()
         val modelSafeResults = mutableListOf<ToolExecutionResult>()
         val routineVideoImages = mutableListOf<AttachmentMeta>()
-        for ((call, result) in calls.zip(rawResults)) {
+        for ((index, pair) in calls.zip(rawResults).withIndex()) {
+            val (originalCall, result) = pair
+            // A result the public-search fallback produced is reported under the tool that produced it.
+            val call = substituted[index]?.let { originalCall.copy(name = it) } ?: originalCall
             // Authentication secrets are transient by design. Do not persist them in model
             // context, Agent Brain, checkpoints, or the user-visible execution console.
-            val videoSample = if (call.name == "learned_routine" && call.arguments["action"] == "video_frame")
+            val videoSample = if (originalCall.name == "learned_routine" && originalCall.arguments["action"] == "video_frame")
                 com.omnidev.workspace.data.routines.RoutineVideoObservation.extract(result, supportsVision) else null
             videoSample?.image?.let { routineVideoImages += it }
             val observation = videoSample?.result ?: result
@@ -1058,7 +1036,197 @@ When improving: keep every other sentence, the structure, the language and the l
             pendingUserAction.output.ifBlank { "USER_ACTION_REQUIRED: Android is waiting for user approval." }
     }
 
-    private data class DispatchBatch(val results: List<ToolExecutionResult>, val notDispatched: Set<String>)
+    /**
+     * The opening reply for a bare social check-in, or null when this turn is real work. Extracted
+     * from the flow lambda, which is over the JVM method-size limit (see #557).
+     */
+    private fun socialCheckInReply(
+        runIdentity: RunIdentity?,
+        workerPersona: String?,
+        userAttachments: List<AttachmentMeta>,
+        mentionFocus: MentionFocus,
+        userMessage: String,
+    ): String? {
+        val social = runIdentity?.forceFinishProtocol != true && runIdentity?.resume == null &&
+            workerPersona == null && userAttachments.isEmpty() && !mentionFocus.active &&
+            com.omnidev.workspace.domain.history.ChatMetadataModel.isSocialCheckIn(userMessage)
+        return if (social) "تمام، معاك." else null
+    }
+
+    /** The conversation the model sees: history, the resumed objective when there is one, then the turn. */
+    private fun initialMessages(
+        conversationHistory: List<ChatMessage>,
+        userMessage: String,
+        routingObjective: String,
+        userAttachments: List<AttachmentMeta>,
+    ): MutableList<ChatMessage> = mutableListOf<ChatMessage>().apply {
+        addAll(conversationHistory)
+        if (ExecutionEnvironmentContext.isResume(userMessage) && routingObjective != userMessage) {
+            add(ChatMessage(MessageRole.USER, "Resumed user objective (context only): " + routingObjective +
+                "\nCheck the current state before proceeding. Do not replay a completed or uncertain operation. " +
+                "An interrupted draft is not proof. Follow the latest user constraints and existing approval rules."))
+        }
+        add(ChatMessage(MessageRole.USER, userMessage, attachments = userAttachments))
+    }
+
+    /** The tool turn handed back to the model, with the guidance this batch earned. */
+    private fun toolTurnMessage(
+        toolResults: List<ToolCallResult>,
+        runtimeBackends: RuntimeBackendLedger,
+        recoveryFeedback: String?,
+        launcherNeedsGuidance: Boolean,
+        readOnlyHeavy: Boolean,
+        extraGuidance: String?,
+    ): ChatMessage = ChatMessage(
+        MessageRole.TOOL,
+        ToolTurnContent.build(
+            results = toolResults,
+            runtimeGuidance = if (runtimeBackends.hasBlocks()) runtimeBackends.guidance() else null,
+            recoveryFeedback = recoveryFeedback,
+            launcherNeedsGuidance = launcherNeedsGuidance,
+            readOnlyHeavy = readOnlyHeavy,
+            extraGuidance = extraGuidance
+        ),
+        toolResults = toolResults
+    )
+
+    /** MCP inventory for this turn; null when tools are off or the registry cannot answer. */
+    private suspend fun mcpInventory(toolAccessMode: String): com.omnidev.workspace.data.mcp.McpToolDiscovery.Snapshot? = try {
+        if (toolAccessMode == "DISABLED") null else mcpRegistry?.discoverInventory()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Tool-quality prior for routing, from this device's own usage history. Telemetry is optional. */
+    private suspend fun toolQualityScores(): Map<String, Float> = try {
+        analyticsRepository?.getStats()?.toolUsageCount.orEmpty().mapNotNull { (name, stats) ->
+            if (stats.executionCount < 10) null else {
+                val smoothed = (stats.successCount + 2.0) / (stats.executionCount + 4.0)
+                name to ((smoothed - 0.5) * 2.0).toFloat()
+            }
+        }.toMap()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { emptyMap() }
+
+    /**
+     * A learned routine may answer this turn by itself only when nothing else is steering it: no
+     * follow-up instruction, no team worker, no attachments, no inspection-only recovery, and tools
+     * are on. Any of those means the turn needs the model, not a stored routine.
+     */
+    private suspend fun localRoutineEligible(
+        routingObjective: String,
+        launcherReplayNeedsEvidence: Boolean,
+        mentionFocus: MentionFocus,
+        steering: RunSteering?,
+        workerPersona: String?,
+        runIdentity: RunIdentity?,
+        toolCallEligibility: ((ToolCall) -> String?)?,
+        userAttachments: List<AttachmentMeta>,
+        toolAccessMode: String,
+    ): Boolean = currentCoroutineContext()[TelegramRecoveryInspection.Key] == null &&
+        !DeviceWorkflow.tracked(routingObjective) &&
+        DeviceWorkflow.orderedParts(routingObjective).isEmpty() &&
+        !launcherReplayNeedsEvidence &&
+        !mentionFocus.active &&
+        steering == null &&
+        workerPersona == null &&
+        runIdentity?.workerId == null &&
+        beforeToolExecution == null &&
+        toolCallEligibility == null &&
+        userAttachments.isEmpty() &&
+        toolAccessMode != "DISABLED"
+
+    /** The objective this turn is judged against, computed once for both branches. */
+    private fun invocationMessageFor(
+        workerPersona: String?,
+        userMessage: String,
+        steering: RunSteering?,
+        revision: Long,
+    ): String {
+        val objective = steering?.objective(userMessage, revision) ?: userMessage
+        return if (workerPersona != null || userMessage.contains("## Assigned Team Task"))
+            extractRoutingObjective(objective) else objective
+    }
+
+    /**
+     * [substituted] names the tool that actually produced a result, for the calls whose failure was
+     * replaced by the public-search fallback. The console and the evidence ledger then say web_search,
+     * not the tool that failed, and the durable recorder keeps both invocations.
+     */
+    private data class DispatchBatch(
+        val results: List<ToolExecutionResult>,
+        val notDispatched: Set<String>,
+        val substituted: Map<Int, String> = emptyMap(),
+    )
+
+    /**
+     * A public search that could not reach its service continues with the app's own web search, once
+     * per run. The substituted result keeps the failed call's place in the batch and says what it
+     * replaced, so the console shows exactly what left the device and why.
+     */
+    private suspend fun withSearchFallback(
+        calls: List<ToolCall>,
+        results: List<ToolExecutionResult>,
+        runCatalog: RunToolCatalog,
+        scopePath: String,
+        journal: ToolDispatchJournal,
+        run: SearchFallbackRun,
+        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder?,
+    ): DispatchBatch {
+        if (run.spent) return DispatchBatch(results, emptySet())
+        // The catalog's permitted set, not this turn's exposed surface: a schema budget must never
+        // be the reason a query leaves the device.
+        val available = if (runCatalog.isPermitted(ToolFallbackPlan.WEB_SEARCH)) setOf(ToolFallbackPlan.WEB_SEARCH) else emptySet()
+        // A connected service is a public lookup too when its name says so, and the plan needs the
+        // names to tell a failed search from a failed private tool.
+        val connected = runCatalog.connectedToolNames()
+        // The failed call decides, never the batch. A policy block, a preflight rejection, a
+        // dependency block or a private tool keeps its own result, and only a call that actually
+        // entered the tool can be substituted: otherwise the query would reach a second provider
+        // although the original service never received it.
+        val (index, plan) = calls.indices.firstNotNullOfOrNull { i ->
+            val call = calls[i]
+            val failed = results.getOrNull(i) ?: return@firstNotNullOfOrNull null
+            // Only a failure the app itself calls retryable: a tool that refused the query on its
+            // merits never sent it, so nothing may be re-sent on its behalf.
+            if (!failed.isError || !failed.retryable || !journal.ran(call.id)) return@firstNotNullOfOrNull null
+            if (calls.count { it.id == call.id } != 1) return@firstNotNullOfOrNull null
+            ToolFallbackPlan.forFailure(call.name, call.arguments, available, connected)?.let { i to it }
+        } ?: return DispatchBatch(results, emptySet())
+        // The substitute passes the same authorization the original call did.
+        val denied = toolCallEligibility?.invoke(ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments))
+            ?: toolEligibility?.invoke(plan.name)
+        if (denied != null) return DispatchBatch(results, emptySet())
+        if (!run.claim()) return DispatchBatch(results, emptySet())
+        val fallbackCall = ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments)
+        recorder?.requested(listOf(fallbackCall))
+        val raw = try {
+            withTimeoutOrNull(60_000) {
+                toolManager.executeTool(plan.name, plan.arguments, scopePath, ToolOrigin("agent_run", ""))
+            } ?: ToolExecutionResult("Fallback timed out.", true, classification = "TIMEOUT", retryable = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            ToolExecutionResult(
+                error.message ?: "Fallback failed.", true,
+                classification = "TOOL_TRANSPORT_FAILURE", retryable = true,
+            )
+        }
+        val fallback = ToolExecutionSemantics.normalize(plan.name, raw, retrySafe = true)
+        // The fallback is its own invocation: the durable record keeps the original failure and this
+        // attempt side by side instead of relabelling one as the other.
+        recorder?.completed(fallbackCall, fallback.output, fallback.isError, fallback.classification, fallback.verification)
+        if (fallback.isError) return DispatchBatch(results, emptySet())
+        val replaced = results.toMutableList().also {
+            it[index] = fallback.copy(
+                output = "Result from ${plan.name}, used because ${calls[index].name} failed:\n" + fallback.output
+            )
+        }
+        return DispatchBatch(replaced, emptySet(), mapOf(index to plan.name))
+    }
 
     private suspend fun executeToolBatch(
         calls: List<ToolCall>,
@@ -1241,9 +1409,11 @@ When improving: keep every other sentence, the structure, the language and the l
         val results = ValidatedToolBatchExecutor.execute(calls, definitions, allowParallel,
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
+        // A failing public search continues on the app's own web search rather than ending the run.
+        val substituted = withSearchFallback(calls, results, runCatalog, scopePath, dispatchJournal, runCatalog.searchFallback, recorder)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
-        calls.forEachIndexed { i, call -> results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
-        return DispatchBatch(results, dispatchJournal.notDispatched(calls.map { it.id }))
+        calls.forEachIndexed { i, call -> substituted.results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
+        return substituted.copy(notDispatched = dispatchJournal.notDispatched(calls.map { it.id }))
     }
 
     private suspend fun maybeCritique(

@@ -17,6 +17,9 @@ internal class ToolDispatchJournal {
         blockedByPriorEffect.add(callId)
     }
 
+    /** True when this exact call entered the tool: the only proof a failure came from the tool itself. */
+    fun ran(callId: String): Boolean = callId.isNotBlank() && callId in entered
+
     fun notDispatched(callIds: List<String>): Set<String> {
         val counts = callIds.groupingBy { it }.eachCount()
         return counts.filter { (id, count) -> count == 1 && id.isNotBlank() && id !in entered && id !in blockedByPriorEffect }.keys

@@ -12,6 +12,17 @@ class RunToolCatalogRecoveryTest {
         ToolDefinition("tool_$it", "operation_$it", listOf(ToolParameter("path", "string", "Path")))
     }
 
+    @Test fun `connected services are the mcp tools this run permits`() {
+        val mixed = registry.take(3) + listOf(
+            ToolDefinition("mcp_news_search", "Search a connected news service", listOf(ToolParameter("query", "string", "Query"))),
+            ToolDefinition("mcp_calendar", "Read a connected calendar", emptyList()),
+        )
+        val catalog = RunToolCatalog(mixed, "operation_1")
+
+        assertEquals(setOf("mcp_news_search", "mcp_calendar"), catalog.connectedToolNames())
+        assertTrue("a local tool is not a connected service", "tool_1" !in catalog.connectedToolNames())
+    }
+
     @Test fun `ensureLoaded exposes a permitted tool that was not loaded`() {
         val catalog = RunToolCatalog(registry, "operation_1")
         val missing = registry.first { tool -> catalog.definitions().none { it.name == tool.name } }
