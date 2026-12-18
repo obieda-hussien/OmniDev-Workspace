@@ -629,26 +629,16 @@ When improving: keep every other sentence, the structure, the language and the l
                 continue
             } ?: return@channelFlow
 
-            var response = if (runtimeBackends.reportOnly) nativeResponse.copy(
-                toolCalls = emptyList(), content = nativeResponse.content.ifBlank {
-                    "Execution could not finish because a required runtime capability is unavailable. Restore it and retry the remaining operation."
-                }
-            ) else if (toolDefs.isEmpty()) nativeResponse else automaticRouter.adapt(
-                TextToolCallAdapter.adapt(nativeResponse), evidenceLedger.fin.callableNames(toolDefs, runtimeBackends.reportOnly)
-            )
+            var response = adaptResponse(nativeResponse, runtimeBackends, toolDefs, evidenceLedger, automaticRouter)
 
             // Workers need the same grounded README recovery as solo agents. The narrow
             // exception is safe because it only proposes an explicit read_file call and all
             // tool policies, P3 step gates and P0 verification still apply.
-            if (!runtimeBackends.reportOnly &&
-                (workerPersona == null || ExecutionEnvironmentContext.readmeRepository(routingObjective) != null) &&
-                revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
-                !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))) {
+            if (groundingAllowed(runtimeBackends, workerPersona, routingObjective, revision, mentionFocus, userAttachments, userMessage)) {
                 response = GroundedContinuation.recover(response, routingObjective, evidenceLedger.snapshot(), runCatalog, iteration)
             }
 
-            if (response.toolCalls.isEmpty() && response.content.trimStart().startsWith("Submitted calls:", ignoreCase = true))
-                response = response.copy(content = "")
+            response = withoutSubmittedCallsEcho(response)
 
             // Usage is never allowed to disappear merely because a provider omitted metadata.
             val responseUsage = TokenAccounting.usage(request, nativeResponse)
@@ -674,10 +664,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 ?.takeIf { streamingCompletionProvider == null }
                 ?.let { send(AgentEvent.ThinkingBlock(it)) }
 
-            if (response.toolCalls.any { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) {
-                val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
-                response = response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
-            }
+            response = correctRuntimeAliases(response, toolDefs, runtimeBackends, evidenceLedger)
 
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
@@ -696,8 +683,10 @@ When improving: keep every other sentence, the structure, the language and the l
                     return@channelFlow
                 }
                 if (permittedDefinitions.isNotEmpty() && !runtimeBackends.hasBlocks() && !evidenceLedger.fin.keepsText() &&
+                    !stepOutcome.transientFailure &&
                     (unresolvedToolFailure != null || automaticRouter.unavailableToolReply(response.content))) {
-                    val feedback = automaticRouter.recovery(routingContext, unresolvedToolFailure ?: response.content)
+                    val feedback = automaticRouter.recovery(routingContext, unresolvedToolFailure ?: response.content,
+                        recoverySpent = actionProgressBudget.ceilingReached())
                     if (feedback != null) {
                         messages += ChatMessage(MessageRole.ASSISTANT, response.content)
                         messages += ChatMessage(MessageRole.USER, feedback)
@@ -705,13 +694,15 @@ When improving: keep every other sentence, the structure, the language and the l
                         continue
                     }
                     if (unresolvedToolFailure == null) {
-                        send(AgentEvent.Error("Model could not select an available tool after two automatic retrieval attempts."))
+                        // Always typed, so a ceiling-blocked retrieval is a failed run with a reason.
+                        send(unresolvedTerminal(stepOutcome, userMessage))
                         return@channelFlow
                     }
                 }
                 val failure = unresolvedToolFailure
                 if (failure != null && !evidenceLedger.fin.keepsText()) {
-                    val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.UNRESOLVED_FAILURE, failure, response.content)
+                    val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.UNRESOLVED_FAILURE, failure, response.content,
+                        budget = actionProgressBudget, transientFailure = stepOutcome.transientFailure)
                     if (step.recovered) {
                         messages += step.messages
                         pendingRecoveryNote = step.note
@@ -736,7 +727,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     continue
                 }
                 val stall = if (!runtimeBackends.hasBlocks() && !evidenceLedger.fin.hasVerdict()) {
-                    PipelineRecovery.stall(recoveryGovernor, response.content, lastToolObservation, toolDefs.isNotEmpty())
+                    PipelineRecovery.stall(recoveryGovernor, response.content, lastToolObservation, toolDefs.isNotEmpty(), actionProgressBudget)
                 } else null
                 if (stall != null) {
                     if (stall.recovered) {
@@ -837,16 +828,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // Public assistant content accompanying tool calls is a status update, not
             // provider-private reasoning. Some providers send no such text, so use a
             // factual fallback based on the previous result and selected tool names.
-            val publicNote = response.content.trim()
-                .takeUnless { it.contains("<think", ignoreCase = true) ||
-                    it.contains("chain of thought", ignoreCase = true) }
-                ?.takeIf(String::isNotBlank)
-                ?.let { SensitiveObservationRedactor.redact(it).take(900) }
-            val nextActions = response.toolCalls.joinToString(", ") { it.name }.take(180)
-            val actionUpdate = publicNote ?: buildString {
-                lastToolObservation?.let { append("Previous result: ").append(it).append(". ") }
-                append("Next action: ").append(nextActions)
-            }
+            val actionUpdate = statusUpdate(response, lastToolObservation)
             activePhase = AgentExecutionPhase.IMPLEMENT
             send(AgentEvent.PhaseChanged(AgentExecutionPhase.IMPLEMENT, actionUpdate))
 
@@ -928,6 +910,15 @@ When improving: keep every other sentence, the structure, the language and the l
                 recoveryGuidance = listOfNotNull(recoveryGuidance, step.guidance).joinToString("\n\n")
             }
 
+            // A batch that made no progress leaves the ceiling where it was, so a model that keeps
+            // proposing failing calls is bounded by the same rule as one that keeps writing prose.
+            // Ending here reuses the loop exit, so the lambda gains no suspension point. A preflight
+            // rejection is bounded by the guided recoveries above, which explain themselves better.
+            if (nonRuntimeFailure != null && actionProgressBudget.ceilingReached()) {
+                iteration = config.maxIterations
+                continue
+            }
+
             if (stagnation.shouldAbort && runtimeBackends.hasBlocks() &&
                 response.toolCalls.zip(modelSafeResults).all { (call, result) -> !result.isError || runtimeBackends.handles(call, result) }) {
                 // Finish with a useful blocker report instead of replacing the answer with an
@@ -976,9 +967,13 @@ When improving: keep every other sentence, the structure, the language and the l
             else ContextCompressor.compactHistoricalToolEvidence(messages, keepRecentToolGroups = 1)
         }
 
-        brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
-        logIterationLimit(config.maxIterations)
-        send(AgentEvent.Error(exhaustedSentence(stepOutcome, userMessage)))
+        val ceiling = ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)
+        brain?.onTaskEnd(
+            if (ceiling != null) EpisodeOutcome.FAILURE else EpisodeOutcome.ABANDONED,
+            if (ceiling != null) "step recovery ceiling reached" else "max iterations reached after ${config.maxIterations} loops"
+        )
+        if (ceiling == null) logIterationLimit(config.maxIterations) else Log.w(TAG, ceiling.diagnostics())
+        send(AgentEvent.Error(ceiling?.sentence ?: exhaustedSentence(stepOutcome, userMessage), ceiling))
     }
 
     private data class ObservedToolBatch(val toolResults: List<ToolCallResult>, val modelSafeResults: List<ToolExecutionResult>,
@@ -1654,12 +1649,94 @@ When improving: keep every other sentence, the structure, the language and the l
         var notice: RuntimeNotice? = null
         var earlierWorkKept: Boolean = false
 
+        /** True when the failure that stopped this step was a temporary remote failure. */
+        val transientFailure: Boolean get() = (notice as? RuntimeNotice.ToolFailure)?.transient == true
+
         fun observe(results: List<ToolExecutionResult>) {
             if (results.any { !it.isError }) {
                 notice = null
                 earlierWorkKept = true
             }
         }
+    }
+
+    /** The response this turn works with: report-only text, or tool calls adapted for the callable set. */
+    private fun adaptResponse(
+        native: CompletionResponse,
+        runtimeBackends: RuntimeBackendLedger,
+        toolDefs: List<ToolDefinition>,
+        evidenceLedger: RunEvidenceLedger,
+        automaticRouter: AutomaticToolRouter,
+    ): CompletionResponse = when {
+        runtimeBackends.reportOnly -> native.copy(toolCalls = emptyList(), content = native.content.ifBlank {
+            "Execution could not finish because a required runtime capability is unavailable. Restore it and retry the remaining operation."
+        })
+        toolDefs.isEmpty() -> native
+        else -> automaticRouter.adapt(
+            TextToolCallAdapter.adapt(native), evidenceLedger.fin.callableNames(toolDefs, runtimeBackends.reportOnly)
+        )
+    }
+
+    /** A provider that echoes its own submitted calls as text is not answering the user. */
+    private fun withoutSubmittedCallsEcho(response: CompletionResponse): CompletionResponse =
+        if (response.toolCalls.isEmpty() && response.content.trimStart().startsWith("Submitted calls:", ignoreCase = true))
+            response.copy(content = "") else response
+
+    /** The status line shown with a tool call: the model's own note, or a factual substitute. */
+    private fun statusUpdate(response: CompletionResponse, lastToolObservation: String?): String {
+        val publicNote = response.content.trim()
+            .takeUnless { it.contains("<think", ignoreCase = true) || it.contains("chain of thought", ignoreCase = true) }
+            ?.takeIf(String::isNotBlank)
+            ?.let { SensitiveObservationRedactor.redact(it).take(900) }
+        if (publicNote != null) return publicNote
+        val nextActions = response.toolCalls.joinToString(", ") { it.name }.take(180)
+        return buildString {
+            lastToolObservation?.let { append("Previous result: ").append(it).append(". ") }
+            append("Next action: ").append(nextActions)
+        }
+    }
+
+    /** Whether this turn may be repaired with a grounded README read before the model sees it fail. */
+    private fun groundingAllowed(
+        runtimeBackends: RuntimeBackendLedger,
+        workerPersona: String?,
+        routingObjective: String,
+        revision: Long,
+        mentionFocus: MentionFocus,
+        userAttachments: List<AttachmentMeta>,
+        userMessage: String,
+    ): Boolean = !runtimeBackends.reportOnly &&
+        (workerPersona == null || ExecutionEnvironmentContext.readmeRepository(routingObjective) != null) &&
+        revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
+        !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))
+
+    /** The documented legacy shell alias, corrected before dispatch, without touching script bytes. */
+    private fun correctRuntimeAliases(
+        response: CompletionResponse,
+        toolDefs: List<ToolDefinition>,
+        runtimeBackends: RuntimeBackendLedger,
+        evidenceLedger: RunEvidenceLedger,
+    ): CompletionResponse {
+        if (response.toolCalls.none { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) return response
+        val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
+        return response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
+    }
+
+    /**
+     * The typed end for a step that has spent its whole recovery ceiling, or null while it still has
+     * room. Recovery is bounded; a turn the finish gate accepts is published before this is asked.
+     */
+    private fun ceilingTerminal(
+        budget: ModelActionProgressBudget,
+        stepOutcome: StepOutcome,
+        userMessage: String,
+    ): TerminalOutcome? {
+        if (!budget.ceilingReached()) return null
+        val notice = stepOutcome.notice
+        return TerminalOutcome.exhausted(
+            notice,
+            RuntimeCopy.text(RuntimeNotice.Exhausted(notice, stepOutcome.earlierWorkKept), ConversationLanguage.of(userMessage))
+        )
     }
 
     /** The first real tool failure in a batch: not an unresolved outcome and not a runtime backend. */
@@ -1727,9 +1804,10 @@ When improving: keep every other sentence, the structure, the language and the l
      */
     private fun unresolvedTerminal(outcome: StepOutcome, userMessage: String): AgentEvent.Error {
         val sentence = exhaustedSentence(outcome, userMessage)
-        val terminal = TerminalOutcome.of(outcome.notice, sentence)
-            ?.takeIf { it.kind == TerminalOutcome.Kind.TRANSIENT_TOOL_FAILURE }
-        terminal?.let { Log.w(TAG, it.diagnostics()) }
+        // Always typed: a step whose recovery is spent is a failed run with a reason, never an
+        // interruption checkpoint that asks the user to explain the failure back to the app.
+        val terminal = TerminalOutcome.exhausted(outcome.notice, sentence)
+        Log.w(TAG, terminal.diagnostics())
         return AgentEvent.Error(sentence, terminal)
     }
 

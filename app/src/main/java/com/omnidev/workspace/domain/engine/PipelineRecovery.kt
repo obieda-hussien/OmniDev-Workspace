@@ -38,9 +38,16 @@ internal object PipelineRecovery {
         detail: String = "",
         assistantText: String = "",
         digest: String = "",
-        toolCalls: List<ToolCall> = emptyList()
+        toolCalls: List<ToolCall> = emptyList(),
+        budget: ModelActionProgressBudget? = null,
+        transientFailure: Boolean = false,
     ): RecoveryStep = when (val decision = governor.decide(kind, detail, digest)) {
-        is AgentRecoveryGovernor.Decision.Recover -> {
+        // #547 item 5: recovery is bounded before it starts. A transient failure the model did not
+        // act on is a known end, and a step that has spent its ceiling gets no further attempts, so
+        // the caller's give-up branch ends the run with its typed reason instead of looping.
+        is AgentRecoveryGovernor.Decision.Recover -> if (transientFailure || budget?.ceilingReached() == true) {
+            RecoveryStep(recovered = false)
+        } else {
             val messages = when {
                 kind in GUIDANCE_ONLY -> emptyList()
                 kind == AgentRecoveryGovernor.Kind.DUPLICATE_CALLS -> listOf(
@@ -84,14 +91,18 @@ internal object PipelineRecovery {
         governor: AgentRecoveryGovernor,
         content: String,
         lastObservation: String?,
-        toolsAvailable: Boolean = true
+        toolsAvailable: Boolean = true,
+        budget: ModelActionProgressBudget? = null,
     ): RecoveryStep? {
         val kind = when {
             content.isBlank() -> AgentRecoveryGovernor.Kind.EMPTY_RESPONSE
             toolsAvailable && UnfulfilledPromiseDetector.isUnfulfilled(content) -> AgentRecoveryGovernor.Kind.UNKEPT_PROMISE
             else -> return null
         }
-        val step = step(governor, kind, assistantText = content)
+        // A stall loop that has spent the step ceiling gets no further attempt, but a blank reply
+        // still becomes an explanation: the caller must never publish an empty answer as success.
+        val step = if (budget?.ceilingReached() == true) RecoveryStep(recovered = false)
+            else step(governor, kind, assistantText = content)
         if (step.recovered) return step
         return step.copy(
             fallbackContent = if (content.isBlank()) {

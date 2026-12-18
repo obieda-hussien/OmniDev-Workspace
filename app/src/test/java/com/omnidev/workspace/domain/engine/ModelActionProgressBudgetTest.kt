@@ -72,6 +72,44 @@ class ModelActionProgressBudgetTest {
         assertFalse(budget.onModelResponse(100, emptyList(), "", true))
     }
 
+    // #547 item 5: the ceiling is a separate, unconditional account of what one step may spend.
+
+    @Test fun `planning turns count against the step even before focused recovery`() {
+        val budget = ModelActionProgressBudget(30_000)
+
+        budget.chargePlanning(12_000)
+        budget.chargePlanning(12_000)
+
+        assertFalse("24,000 of 30,000 is still inside the ceiling", budget.ceilingReached())
+        assertEquals(24_000, budget.spentSinceProgress())
+        budget.chargePlanning(6_000)
+        assertTrue("30,000 of 30,000 is the ceiling", budget.ceilingReached())
+    }
+
+    @Test fun `prose the stall detector cannot classify still spends the ceiling`() {
+        val budget = ModelActionProgressBudget(30_000)
+
+        repeat(3) { budget.onModelResponse(10_000, emptyList(), "Still working through it.", true) }
+
+        assertFalse("the old stall signal never fires for prose", budget.onModelResponse(0, emptyList(), "text", true))
+        assertTrue("the ceiling does", budget.ceilingReached())
+        assertEquals(30_000, budget.spentSinceProgress())
+    }
+
+    @Test fun `a real tool observation resets the ceiling and a failure does not`() {
+        val budget = ModelActionProgressBudget(30_000)
+        val call = ToolCall("c1", "page_reader", mapOf("url" to "https://example.test"))
+        budget.onModelResponse(30_000, emptyList(), "", true)
+        assertTrue(budget.ceilingReached())
+
+        budget.onToolResults(listOf(call), listOf(ToolExecutionResult("HTTP 503", true)))
+        assertTrue("a failure is not progress", budget.ceilingReached())
+
+        budget.onToolResults(listOf(call), listOf(ToolExecutionResult("read 12 lines")))
+        assertFalse("progress starts a fresh step", budget.ceilingReached())
+        assertEquals(0, budget.spentSinceProgress())
+    }
+
     @Test fun `actual answer and tool proposals are not prematurely killed`() {
         val budget = ModelActionProgressBudget(1000)
         assertFalse(budget.onModelResponse(2000, emptyList(), "The verified result is ready.", true))
