@@ -640,10 +640,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // Workers need the same grounded README recovery as solo agents. The narrow
             // exception is safe because it only proposes an explicit read_file call and all
             // tool policies, P3 step gates and P0 verification still apply.
-            if (!runtimeBackends.reportOnly &&
-                (workerPersona == null || ExecutionEnvironmentContext.readmeRepository(routingObjective) != null) &&
-                revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
-                !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))) {
+            if (groundingAllowed(runtimeBackends, workerPersona, routingObjective, revision, mentionFocus, userAttachments, userMessage)) {
                 response = GroundedContinuation.recover(response, routingObjective, evidenceLedger.snapshot(), runCatalog, iteration)
             }
 
@@ -674,10 +671,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 ?.takeIf { streamingCompletionProvider == null }
                 ?.let { send(AgentEvent.ThinkingBlock(it)) }
 
-            if (response.toolCalls.any { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) {
-                val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
-                response = response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
-            }
+            response = correctRuntimeAliases(response, toolDefs, runtimeBackends, evidenceLedger)
 
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
@@ -847,16 +841,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // Public assistant content accompanying tool calls is a status update, not
             // provider-private reasoning. Some providers send no such text, so use a
             // factual fallback based on the previous result and selected tool names.
-            val publicNote = response.content.trim()
-                .takeUnless { it.contains("<think", ignoreCase = true) ||
-                    it.contains("chain of thought", ignoreCase = true) }
-                ?.takeIf(String::isNotBlank)
-                ?.let { SensitiveObservationRedactor.redact(it).take(900) }
-            val nextActions = response.toolCalls.joinToString(", ") { it.name }.take(180)
-            val actionUpdate = publicNote ?: buildString {
-                lastToolObservation?.let { append("Previous result: ").append(it).append(". ") }
-                append("Next action: ").append(nextActions)
-            }
+            val actionUpdate = statusUpdate(response, lastToolObservation)
             activePhase = AgentExecutionPhase.IMPLEMENT
             send(AgentEvent.PhaseChanged(AgentExecutionPhase.IMPLEMENT, actionUpdate))
 
@@ -1673,6 +1658,46 @@ When improving: keep every other sentence, the structure, the language and the l
                 earlierWorkKept = true
             }
         }
+    }
+
+    /** The status line shown with a tool call: the model's own note, or a factual substitute. */
+    private fun statusUpdate(response: CompletionResponse, lastToolObservation: String?): String {
+        val publicNote = response.content.trim()
+            .takeUnless { it.contains("<think", ignoreCase = true) || it.contains("chain of thought", ignoreCase = true) }
+            ?.takeIf(String::isNotBlank)
+            ?.let { SensitiveObservationRedactor.redact(it).take(900) }
+        if (publicNote != null) return publicNote
+        val nextActions = response.toolCalls.joinToString(", ") { it.name }.take(180)
+        return buildString {
+            lastToolObservation?.let { append("Previous result: ").append(it).append(". ") }
+            append("Next action: ").append(nextActions)
+        }
+    }
+
+    /** Whether this turn may be repaired with a grounded README read before the model sees it fail. */
+    private fun groundingAllowed(
+        runtimeBackends: RuntimeBackendLedger,
+        workerPersona: String?,
+        routingObjective: String,
+        revision: Long,
+        mentionFocus: MentionFocus,
+        userAttachments: List<AttachmentMeta>,
+        userMessage: String,
+    ): Boolean = !runtimeBackends.reportOnly &&
+        (workerPersona == null || ExecutionEnvironmentContext.readmeRepository(routingObjective) != null) &&
+        revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
+        !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))
+
+    /** The documented legacy shell alias, corrected before dispatch, without touching script bytes. */
+    private fun correctRuntimeAliases(
+        response: CompletionResponse,
+        toolDefs: List<ToolDefinition>,
+        runtimeBackends: RuntimeBackendLedger,
+        evidenceLedger: RunEvidenceLedger,
+    ): CompletionResponse {
+        if (response.toolCalls.none { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) return response
+        val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
+        return response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
     }
 
     /**
