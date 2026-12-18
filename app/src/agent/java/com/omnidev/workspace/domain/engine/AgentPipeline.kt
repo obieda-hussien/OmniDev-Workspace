@@ -868,13 +868,6 @@ When improving: keep every other sentence, the structure, the language and the l
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
-                // A batch that made no progress leaves the ceiling where it was, so a model that keeps
-                // proposing failing calls is bounded by the same rule as one that keeps writing prose.
-                // Ending here reuses the loop exit, so the lambda gains no suspension point.
-                if (actionProgressBudget.ceilingReached()) {
-                    iteration = config.maxIterations
-                    continue
-                }
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
             val preflightFailed = rejectedBeforeDispatch(rawResults)
@@ -915,6 +908,15 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 invalidBatches = 0
                 recoveryGuidance = listOfNotNull(recoveryGuidance, step.guidance).joinToString("\n\n")
+            }
+
+            // A batch that made no progress leaves the ceiling where it was, so a model that keeps
+            // proposing failing calls is bounded by the same rule as one that keeps writing prose.
+            // Ending here reuses the loop exit, so the lambda gains no suspension point. A preflight
+            // rejection is bounded by the guided recoveries above, which explain themselves better.
+            if (nonRuntimeFailure != null && actionProgressBudget.ceilingReached()) {
+                iteration = config.maxIterations
+                continue
             }
 
             if (stagnation.shouldAbort && runtimeBackends.hasBlocks() &&
