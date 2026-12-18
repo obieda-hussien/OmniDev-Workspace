@@ -629,13 +629,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 continue
             } ?: return@channelFlow
 
-            var response = if (runtimeBackends.reportOnly) nativeResponse.copy(
-                toolCalls = emptyList(), content = nativeResponse.content.ifBlank {
-                    "Execution could not finish because a required runtime capability is unavailable. Restore it and retry the remaining operation."
-                }
-            ) else if (toolDefs.isEmpty()) nativeResponse else automaticRouter.adapt(
-                TextToolCallAdapter.adapt(nativeResponse), evidenceLedger.fin.callableNames(toolDefs, runtimeBackends.reportOnly)
-            )
+            var response = adaptResponse(nativeResponse, runtimeBackends, toolDefs, evidenceLedger, automaticRouter)
 
             // Workers need the same grounded README recovery as solo agents. The narrow
             // exception is safe because it only proposes an explicit read_file call and all
@@ -644,8 +638,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 response = GroundedContinuation.recover(response, routingObjective, evidenceLedger.snapshot(), runCatalog, iteration)
             }
 
-            if (response.toolCalls.isEmpty() && response.content.trimStart().startsWith("Submitted calls:", ignoreCase = true))
-                response = response.copy(content = "")
+            response = withoutSubmittedCallsEcho(response)
 
             // Usage is never allowed to disappear merely because a provider omitted metadata.
             val responseUsage = TokenAccounting.usage(request, nativeResponse)
@@ -701,11 +694,8 @@ When improving: keep every other sentence, the structure, the language and the l
                         continue
                     }
                     if (unresolvedToolFailure == null) {
-                        val terminal = ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)
-                        send(AgentEvent.Error(
-                            terminal?.sentence ?: "Model could not select an available tool after two automatic retrieval attempts.",
-                            terminal
-                        ))
+                        // Always typed, so a ceiling-blocked retrieval is a failed run with a reason.
+                        send(unresolvedTerminal(stepOutcome, userMessage))
                         return@channelFlow
                     }
                 }
@@ -1670,6 +1660,28 @@ When improving: keep every other sentence, the structure, the language and the l
             }
         }
     }
+
+    /** The response this turn works with: report-only text, or tool calls adapted for the callable set. */
+    private fun adaptResponse(
+        native: CompletionResponse,
+        runtimeBackends: RuntimeBackendLedger,
+        toolDefs: List<ToolDefinition>,
+        evidenceLedger: RunEvidenceLedger,
+        automaticRouter: AutomaticToolRouter,
+    ): CompletionResponse = when {
+        runtimeBackends.reportOnly -> native.copy(toolCalls = emptyList(), content = native.content.ifBlank {
+            "Execution could not finish because a required runtime capability is unavailable. Restore it and retry the remaining operation."
+        })
+        toolDefs.isEmpty() -> native
+        else -> automaticRouter.adapt(
+            TextToolCallAdapter.adapt(native), evidenceLedger.fin.callableNames(toolDefs, runtimeBackends.reportOnly)
+        )
+    }
+
+    /** A provider that echoes its own submitted calls as text is not answering the user. */
+    private fun withoutSubmittedCallsEcho(response: CompletionResponse): CompletionResponse =
+        if (response.toolCalls.isEmpty() && response.content.trimStart().startsWith("Submitted calls:", ignoreCase = true))
+            response.copy(content = "") else response
 
     /** The status line shown with a tool call: the model's own note, or a factual substitute. */
     private fun statusUpdate(response: CompletionResponse, lastToolObservation: String?): String {
