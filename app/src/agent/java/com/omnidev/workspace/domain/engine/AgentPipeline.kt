@@ -740,13 +740,6 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
-                    // The last route out of a step that keeps producing unacceptable turns: once the
-                    // ceiling is spent, end it here instead of spending another turn on it (#547 item 5).
-                    ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)?.let { terminal ->
-                        endStepRecovery(terminal, brain)
-                        send(AgentEvent.Error(terminal.sentence, terminal))
-                        return@channelFlow
-                    }
                     messages += finalStep.append
                     continue
                 }
@@ -877,10 +870,10 @@ When improving: keep every other sentence, the structure, the language and the l
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
                 // A batch that made no progress leaves the ceiling where it was, so a model that keeps
                 // proposing failing calls is bounded by the same rule as one that keeps writing prose.
-                ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)?.let { terminal ->
-                    endStepRecovery(terminal, brain)
-                    send(AgentEvent.Error(terminal.sentence, terminal))
-                    return@channelFlow
+                // Ending here reuses the loop exit, so the lambda gains no suspension point.
+                if (actionProgressBudget.ceilingReached()) {
+                    iteration = config.maxIterations
+                    continue
                 }
             }
             else if (response.toolCalls.any { it.name != RunToolCatalog.DISCOVER.name }) unresolvedToolFailure = githubFailures.unresolved()
@@ -972,9 +965,13 @@ When improving: keep every other sentence, the structure, the language and the l
             else ContextCompressor.compactHistoricalToolEvidence(messages, keepRecentToolGroups = 1)
         }
 
-        brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "max iterations reached after ${config.maxIterations} loops")
-        logIterationLimit(config.maxIterations)
-        send(AgentEvent.Error(exhaustedSentence(stepOutcome, userMessage)))
+        val ceiling = ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)
+        brain?.onTaskEnd(
+            if (ceiling != null) EpisodeOutcome.FAILURE else EpisodeOutcome.ABANDONED,
+            if (ceiling != null) "step recovery ceiling reached" else "max iterations reached after ${config.maxIterations} loops"
+        )
+        if (ceiling == null) logIterationLimit(config.maxIterations) else Log.w(TAG, ceiling.diagnostics())
+        send(AgentEvent.Error(ceiling?.sentence ?: exhaustedSentence(stepOutcome, userMessage), ceiling))
     }
 
     private data class ObservedToolBatch(val toolResults: List<ToolCallResult>, val modelSafeResults: List<ToolExecutionResult>,
