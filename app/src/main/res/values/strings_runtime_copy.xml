@@ -9,6 +9,7 @@
     <string name="runtime_unavailable">A service I needed was temporarily unavailable, so I stopped there. Nothing was opened or changed.</string>
     <string name="runtime_permission">Android blocked that step because a permission it needs is missing. Nothing was opened or changed.</string>
     <string name="runtime_capability">A capability that step needs is not available on this device right now. Nothing was opened or changed.</string>
+    <string name="runtime_mode_switch">This is one task, so I can do it in a single pass instead of splitting it across a planner and separate workers. Want me to switch to a single agent and continue?</string>
     <string name="runtime_uncertain">I could not confirm whether that change went through. Check the result before repeating it.</string>
     <string name="runtime_generic">Something went wrong while I was working on that. Nothing was opened or changed.</string>
     <string name="runtime_exhausted_kept">I couldn\'t finish the last step. What already finished is kept, and I did not change anything else. Tell me to try a different way and I will.</string>

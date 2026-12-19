@@ -1,7 +1,9 @@
 package com.omnidev.workspace.ui.chat
 
 import com.omnidev.workspace.data.model.ModelRole
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.RunEnding
+import com.omnidev.workspace.domain.engine.RuntimeNotice
 import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.data.routing.AutoModelRouter
 
@@ -1899,7 +1901,12 @@ class ChatViewModel(
         )
         val proposal = ChatMessage(
             role = MessageRole.ASSISTANT,
-            content = suggestion.reason,
+            // The router's reason is provenance for the request, never the answer: it talks about
+            // planner and worker overhead, which is runtime narration (#559, #546).
+            content = RuntimeCopy.text(
+                RuntimeNotice.ModeSwitch,
+                ConversationLanguage.of(origin.userInput ?: origin.content)
+            ),
             executionRequest = request
         )
         _uiState.update {

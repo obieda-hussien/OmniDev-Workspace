@@ -35,6 +35,12 @@ sealed class RuntimeNotice {
     /** A capability the step needs is not available on this device. */
     data object Capability : RuntimeNotice()
 
+    /**
+     * The runtime proposes running the turn in a different mode. The router's own reason stays in
+     * the request for provenance; this is the sentence the person reads.
+     */
+    data object ModeSwitch : RuntimeNotice()
+
     /** A mutation may or may not have happened. */
     data object Uncertain : RuntimeNotice()
 

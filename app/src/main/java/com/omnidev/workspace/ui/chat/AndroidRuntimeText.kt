@@ -38,6 +38,7 @@ internal object AndroidRuntimeText {
             RuntimeNotice.Unavailable -> localized.getString(R.string.runtime_unavailable)
             RuntimeNotice.Permission -> localized.getString(R.string.runtime_permission)
             RuntimeNotice.Capability -> localized.getString(R.string.runtime_capability)
+            RuntimeNotice.ModeSwitch -> localized.getString(R.string.runtime_mode_switch)
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
             RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)
             RuntimeNotice.Authentication -> localized.getString(R.string.runtime_authentication)
