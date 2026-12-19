@@ -666,7 +666,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
             response = correctRuntimeAliases(
                 response, toolDefs, runtimeBackends, evidenceLedger,
-                shellExplicitlyRequested = mentionFocus.tools.any(ToolCallPreflight::isShellTool)
+                shellExplicitlyRequested = mentionFocus.tools.any { ToolCallPreflight.isShellToolName(it) }
             )
 
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).

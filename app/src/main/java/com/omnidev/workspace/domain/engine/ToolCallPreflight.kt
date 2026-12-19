@@ -46,9 +46,6 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         return if (checkExact(corrected) == null) corrected else call
     }
 
-    /** True for a tool that runs commands on a shell backend. */
-    internal fun isShellTool(name: String): Boolean = name in SHELL_TOOLS
-
     /** The single command a shell call would run, or null when it is not one simple statement. */
     private fun shellCommand(call: ToolCall): String? {
         val arguments = call.arguments
@@ -217,6 +214,9 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
 
     companion object {
         const val MAX_BATCH_SIZE = 8
+
+        /** True for a tool that runs commands on a shell backend. */
+        internal fun isShellToolName(name: String): Boolean = name in SHELL_TOOLS
         private val SHELL_TOOLS = setOf(
             "shizuku_command", "privileged_tool", "run_terminal", "advanced_terminal", "direct_terminal",
         )
