@@ -25,12 +25,17 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     }
 
     /**
-     * A shell command whose only effect is to launch an installed app is corrected to the tool that
-     * opens apps, so the request never depends on a shell backend the device may not have (#560).
-     * Anything compound, or without a package it can name exactly, is left alone.
+     * A shell command that is exactly a launcher launch is corrected to the tool that opens apps, so
+     * the request never depends on a shell backend the device may not have (#560).
+     *
+     * The accepted shapes are an allowlist: `am start -p <package>` with an optional launcher
+     * category and the harmless `-W`/`-S` flags, or `monkey -p <package> -c LAUNCHER 1`. Anything else
+     * is left alone, because a component launch can name a specific screen, and a denylist would
+     * silently drop intent the correction cannot reproduce.
      */
-    internal fun correctAppLaunch(call: ToolCall): ToolCall {
-        if (call.correctionOrigin != null) return call
+    internal fun correctAppLaunch(call: ToolCall, shellExplicitlyRequested: Boolean = false): ToolCall {
+        if (shellExplicitlyRequested || call.correctionOrigin != null || call.argumentError != null) return call
+        if (call.arguments.keys.any { it !in SHELL_ARGUMENT_KEYS }) return call
         val packageName = launchPackage(shellCommand(call) ?: return call) ?: return call
         if (catalog["app_manager_tool"] == null || !corrections.hasUniqueContract("app_manager_tool")) return call
         val corrected = call.copy(
@@ -41,13 +46,18 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         return if (checkExact(corrected) == null) corrected else call
     }
 
+    /** True for a tool that runs commands on a shell backend. */
+    internal fun isShellTool(name: String): Boolean = name in SHELL_TOOLS
+
     /** The single command a shell call would run, or null when it is not one simple statement. */
     private fun shellCommand(call: ToolCall): String? {
         val arguments = call.arguments
         val raw = when {
-            call.name in SHELL_TOOLS -> arguments["command"]
-            call.name == "agent_runtime" && arguments["action"]?.trim()?.lowercase() in SHELL_ACTIONS ->
-                arguments["script"]?.takeIf(String::isNotBlank) ?: arguments["command"]
+            call.name in SHELL_TOOLS && call.arguments.keys == setOf("command") -> arguments["command"]
+            call.name == "agent_runtime" && arguments["action"]?.trim()?.lowercase() in SHELL_ACTIONS &&
+                arguments.keys == setOf("action", "script") -> arguments["script"]
+            call.name == "agent_runtime" && arguments["action"]?.trim()?.lowercase() in SHELL_ACTIONS &&
+                arguments.keys == setOf("action", "command") -> arguments["command"]
             else -> null
         } ?: return null
         val command = raw.trim()
@@ -55,44 +65,52 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         return command
     }
 
-    /** The package an app launch names, or null when the command is not a plain launch. */
+    /** The package a bare launcher launch names, or null for anything else. */
     private fun launchPackage(command: String): String? {
         val tokens = command.split(WHITESPACE).filter(String::isNotEmpty)
-        // Anything that carries an intent, a deep link, an extra or a data URI is left alone: the
-        // app manager opens the app, not the screen the command named.
-        if (tokens.any(::carriesIntent)) return null
         val head = tokens.take(2).joinToString(" ")
         val named = when {
-            head == "am start" || head == "am start-activity" -> launchArgument(tokens.drop(2))
-            tokens.firstOrNull() == "monkey" -> flagValue(tokens.drop(1), "-p")
+            head == "am start" || head == "am start-activity" -> amLaunch(tokens.drop(2))
+            tokens.firstOrNull() == "monkey" -> monkeyLaunch(tokens.drop(1))
             else -> null
         } ?: return null
         return named.takeIf(PACKAGE_NAME::matches)
     }
 
-    private fun carriesIntent(token: String): Boolean =
-        token in INTENT_FLAGS || token.startsWith("--activity-") ||
-            (token.length > 2 && INTENT_FLAG_PREFIXES.any(token::startsWith))
-
-    /** `-n package/activity` or `-p package`, in either the separated or the attached form. */
-    private fun launchArgument(tokens: List<String>): String? {
-        for ((index, token) in tokens.withIndex()) {
-            val component = when {
-                token == "-n" -> tokens.getOrNull(index + 1)
-                token.startsWith("-n") && token.length > 2 -> token.substring(2)
-                else -> null
+    /** `am start -p <package>` plus an optional launcher category and `-W`/`-S`. Nothing else. */
+    private fun amLaunch(tokens: List<String>): String? {
+        var packageName: String? = null
+        var index = 0
+        while (index < tokens.size) {
+            when (tokens[index]) {
+                "-p" -> packageName = tokens.getOrNull(++index)
+                "-c" -> if (tokens.getOrNull(++index) != LAUNCHER_CATEGORY) return null
+                "-W", "-S" -> Unit
+                else -> return null
             }
-            if (component != null) return component.substringBefore('/').takeIf(String::isNotBlank)
+            index++
         }
-        return flagValue(tokens, "-p")
+        return packageName
     }
 
-    private fun flagValue(tokens: List<String>, flag: String): String? {
-        for ((index, token) in tokens.withIndex()) {
-            if (token == flag) return tokens.getOrNull(index + 1)
-            if (token.startsWith(flag) && token.length > flag.length) return token.substring(flag.length)
+    /** `monkey -p <package> -c android.intent.category.LAUNCHER 1`, the documented launcher idiom. */
+    private fun monkeyLaunch(tokens: List<String>): String? {
+        var packageName: String? = null
+        var launcherCategory = false
+        var eventCount: String? = null
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+            when {
+                token == "-p" -> packageName = tokens.getOrNull(++index)
+                token == "-c" -> launcherCategory = tokens.getOrNull(++index) == LAUNCHER_CATEGORY
+                token == "-v" -> Unit
+                token.startsWith("-") -> return null
+                else -> eventCount = token
+            }
+            index++
         }
-        return null
+        return packageName?.takeIf { launcherCategory && eventCount == "1" }
     }
 
     private fun isRuntimeShellAlias(call: ToolCall): Boolean =
@@ -203,12 +221,9 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
             "shizuku_command", "privileged_tool", "run_terminal", "advanced_terminal", "direct_terminal",
         )
         private val SHELL_ACTIONS = setOf("shell", "shell_script", "termux_run")
+        private val SHELL_ARGUMENT_KEYS = setOf("command", "script", "action")
         private val COMPOUND_OPERATORS = listOf(";", "&&", "||", "|", ">", "<", "`", "$", "&", "\n", "\r")
-        private val INTENT_FLAGS = setOf(
-            "-a", "-d", "-t", "-e", "-f", "--es", "--esn", "--ez", "--ei", "--el", "--eu", "--ecn", "--ef",
-            "--esa", "--grant-read-uri-permission",
-        )
-        private val INTENT_FLAG_PREFIXES = listOf("-a", "-d", "-t", "-e", "-f")
+        private const val LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
         private val WHITESPACE = Regex("\\s+")
         private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }

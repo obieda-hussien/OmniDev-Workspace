@@ -664,7 +664,10 @@ When improving: keep every other sentence, the structure, the language and the l
                 ?.takeIf { streamingCompletionProvider == null }
                 ?.let { send(AgentEvent.ThinkingBlock(it)) }
 
-            response = correctRuntimeAliases(response, toolDefs, runtimeBackends, evidenceLedger)
+            response = correctRuntimeAliases(
+                response, toolDefs, runtimeBackends, evidenceLedger,
+                shellExplicitlyRequested = mentionFocus.tools.any(ToolCallPreflight::isShellTool)
+            )
 
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
@@ -1719,10 +1722,13 @@ When improving: keep every other sentence, the structure, the language and the l
         toolDefs: List<ToolDefinition>,
         runtimeBackends: RuntimeBackendLedger,
         evidenceLedger: RunEvidenceLedger,
+        shellExplicitlyRequested: Boolean,
     ): CompletionResponse {
         if (response.toolCalls.isEmpty()) return response
         val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
-        val corrected = response.toolCalls.map { preflight.correctRuntimeAlias(preflight.correctAppLaunch(it)) }
+        val corrected = response.toolCalls.map {
+            preflight.correctRuntimeAlias(preflight.correctAppLaunch(it, shellExplicitlyRequested))
+        }
         return if (corrected == response.toolCalls) response else response.copy(toolCalls = corrected)
     }
 

@@ -61,7 +61,7 @@ class AppLaunchRoutingTest {
                 CompletionResponse(
                     "", toolCalls = listOf(
                         ToolCall("c1", "shizuku_command",
-                            mapOf("command" to "am start -n com.google.android.youtube/.Main"))
+                            mapOf("command" to "am start -p com.google.android.youtube"))
                     )
                 )
             } else CompletionResponse("YouTube is open.")
@@ -81,5 +81,35 @@ class AppLaunchRoutingTest {
             "no blocked-backend terminal",
             events.none { it is AgentEvent.Error && it.message.contains("RUNTIME_BACKEND_BLOCKED") }
         )
+    }
+
+    /**
+     * A person who names the shell tool is asking for the shell. The correction must not quietly
+     * overrule that, even when the command happens to be a launcher launch.
+     */
+    @Test
+    fun `an explicitly mentioned shell tool keeps its call`() = runTest {
+        val tools = RecordingTools(
+            listOf(appManager, shell),
+            ToolExecutionResult("Shizuku is not running", isError = true, classification = "SHIZUKU_UNAVAILABLE"),
+        )
+        var calls = 0
+        val pipeline = AgentPipeline(tools, completionProvider = { _ ->
+            calls++
+            if (calls == 1) {
+                CompletionResponse(
+                    "", toolCalls = listOf(
+                        ToolCall("c1", "shizuku_command",
+                            mapOf("command" to "am start -p com.google.android.youtube"))
+                    )
+                )
+            } else CompletionResponse("The shell is not available.")
+        }, config = AgentConfig(maxIterations = 3, enableRetry = false, enableMemoryTrimming = false))
+
+        pipeline.execute(
+            "استخدم @tool:shizuku_command عشان تفتح يوتيوب", modelId = "gpt-4o-mini", scopePath = "/tmp"
+        ).toList()
+
+        assertEquals(listOf("shizuku_command"), tools.executed)
     }
 }
