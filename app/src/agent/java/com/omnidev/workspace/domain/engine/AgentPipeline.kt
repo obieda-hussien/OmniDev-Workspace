@@ -1710,16 +1710,20 @@ When improving: keep every other sentence, the structure, the language and the l
         revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
         !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))
 
-    /** The documented legacy shell alias, corrected before dispatch, without touching script bytes. */
+    /**
+     * Calls corrected before dispatch: an app launch moved to the tool that opens apps (#560), and
+     * the documented legacy shell alias, without touching script bytes.
+     */
     private fun correctRuntimeAliases(
         response: CompletionResponse,
         toolDefs: List<ToolDefinition>,
         runtimeBackends: RuntimeBackendLedger,
         evidenceLedger: RunEvidenceLedger,
     ): CompletionResponse {
-        if (response.toolCalls.none { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) return response
+        if (response.toolCalls.isEmpty()) return response
         val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
-        return response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
+        val corrected = response.toolCalls.map { preflight.correctRuntimeAlias(preflight.correctAppLaunch(it)) }
+        return if (corrected == response.toolCalls) response else response.copy(toolCalls = corrected)
     }
 
     /**
