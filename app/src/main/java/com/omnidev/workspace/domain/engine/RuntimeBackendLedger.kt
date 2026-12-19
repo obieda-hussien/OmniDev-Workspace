@@ -82,8 +82,10 @@ class RuntimeBackendLedger {
      * blocked. The cause is already known here; without this the run ended saying only that it
      * could not finish (#561).
      */
-    @Synchronized fun terminalNotice(): RuntimeNotice.BackendUnavailable? {
-        val domain = observedDomains.firstOrNull { blocked[it] != null } ?: return null
+    @Synchronized fun noticeFor(result: ToolExecutionResult): RuntimeNotice.BackendUnavailable? {
+        val domain = result.backend?.takeIf { it in observedDomains }
+            ?: observedDomains.firstOrNull { blocked[it] != null }
+            ?: return null
         return RuntimeNotice.BackendUnavailable(domain)
     }
 

@@ -27,6 +27,11 @@ class RuntimeCopyTest {
         assertTrue(shell, shell.contains("app manager"))
         assertFalse(shell, shell == generic)
         assertTrue(termux, termux.contains("Termux"))
+        assertFalse("the copy must not claim which setting is missing", termux.contains("is missing"))
+        assertFalse(
+            "an unknown backend is not described as Shizuku",
+            RuntimeCopy.text(RuntimeNotice.BackendUnavailable("something-new")).contains("Shizuku")
+        )
         for (sentence in listOf(shell, termux)) {
             assertFalse(sentence, RuntimeCopy.looksMachine(sentence))
             assertFalse(sentence, sentence.contains("Nothing was opened or changed") && sentence.length < 80)

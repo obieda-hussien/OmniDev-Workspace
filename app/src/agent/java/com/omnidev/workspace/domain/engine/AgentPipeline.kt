@@ -1660,7 +1660,7 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             // A missing backend is not a failed tool, so the tool notice stays unset; without this
             // the terminal could only say it did not finish, with the cause already known (#561).
-            if (results.any(backends::isBackendFailure)) notice = backends.terminalNotice()
+            results.firstOrNull(backends::isBackendFailure)?.let { notice = backends.noticeFor(it) }
         }
     }
 

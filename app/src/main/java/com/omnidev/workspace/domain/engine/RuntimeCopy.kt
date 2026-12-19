@@ -38,8 +38,12 @@ object RuntimeCopy {
         "That step needed the privileged shell, and it is not available on this device, so it did not run " +
             "and nothing was opened or changed. Start Shizuku and give OmniDev access, then tell me to continue."
     private const val BACKEND_TERMUX =
-        "That step needed Termux, and its RunCommandService permission or allow-external-apps opt-in is " +
-            "missing, so it did not run and nothing was opened or changed. Enable both in Termux, then tell me to continue."
+        "That step needed Termux, and OmniDev could not use it on this device, so it did not run and nothing " +
+            "was opened or changed. Check that Termux is installed and that its RunCommandService permission and " +
+            "allow-external-apps opt-in are granted, then tell me to continue."
+    private const val BACKEND_OTHER =
+        "That step needed a shell capability this device does not have, so it did not run and nothing was " +
+            "opened or changed. Check the setup for that capability, then tell me to continue."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 
@@ -76,6 +80,7 @@ object RuntimeCopy {
             RuntimeNotice.BackendUnavailable.Backend.RISH -> BACKEND_RISH
             RuntimeNotice.BackendUnavailable.Backend.TERMUX -> BACKEND_TERMUX
             RuntimeNotice.BackendUnavailable.Backend.ANDROID_SHELL -> BACKEND_ANDROID_SHELL
+            RuntimeNotice.BackendUnavailable.Backend.OTHER -> BACKEND_OTHER
         }
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.UserAction -> USER_ACTION

@@ -40,12 +40,13 @@ sealed class RuntimeNotice {
      * blocked, so the sentence can name the concrete cause and the one thing the user can do (#561).
      */
     data class BackendUnavailable(val backend: String) : RuntimeNotice() {
-        enum class Backend { ANDROID_SHELL, RISH, TERMUX }
+        enum class Backend { ANDROID_SHELL, RISH, TERMUX, OTHER }
 
         val kind: Backend get() = when (backend) {
+            "android-shell" -> Backend.ANDROID_SHELL
             "rish" -> Backend.RISH
             "termux" -> Backend.TERMUX
-            else -> Backend.ANDROID_SHELL
+            else -> Backend.OTHER
         }
     }
 
