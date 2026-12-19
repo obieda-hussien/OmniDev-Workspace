@@ -35,6 +35,16 @@ sealed class RuntimeNotice {
     /** A capability the step needs is not available on this device. */
     data object Capability : RuntimeNotice()
 
+    /**
+     * The runtime proposes running the turn in a different mode. The router's own reason stays in
+     * the request for provenance; this is the sentence the person reads.
+     *
+     * [toTeam] is the direction of the switch, because a proposal that asks for a single agent while
+     * offering a multi-agent run contradicts its own card. [automatic] is true when the permission
+     * store will apply the switch without asking, so the sentence must not ask.
+     */
+    data class ModeSwitch(val toTeam: Boolean, val automatic: Boolean = false) : RuntimeNotice()
+
     /** A mutation may or may not have happened. */
     data object Uncertain : RuntimeNotice()
 
