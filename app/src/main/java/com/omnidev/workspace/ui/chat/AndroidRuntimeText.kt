@@ -38,6 +38,14 @@ internal object AndroidRuntimeText {
             RuntimeNotice.Unavailable -> localized.getString(R.string.runtime_unavailable)
             RuntimeNotice.Permission -> localized.getString(R.string.runtime_permission)
             RuntimeNotice.Capability -> localized.getString(R.string.runtime_capability)
+            is RuntimeNotice.ModeSwitch -> localized.getString(
+                when {
+                    notice.toTeam && notice.automatic -> R.string.runtime_mode_switch_auto_team
+                    notice.toTeam -> R.string.runtime_mode_switch_ask_team
+                    notice.automatic -> R.string.runtime_mode_switch_auto_agent
+                    else -> R.string.runtime_mode_switch_ask_agent
+                }
+            )
             is RuntimeNotice.BackendUnavailable -> localized.getString(
                 when (notice.kind) {
                     RuntimeNotice.BackendUnavailable.Backend.RISH -> R.string.runtime_backend_rish
