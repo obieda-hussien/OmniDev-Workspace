@@ -30,9 +30,16 @@ object RuntimeCopy {
             "Nothing else was changed, and no credential needs to be sent in chat."
     private const val AUTHENTICATION =
         "GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed."
-    private const val MODE_SWITCH =
+    private const val MODE_SWITCH_ASK_AGENT =
         "I can do this in a single pass instead of splitting it across several agents. " +
             "Want me to switch to a single agent and continue?"
+    private const val MODE_SWITCH_AUTO_AGENT =
+        "I can do this in a single pass, so I am switching to a single agent and continuing."
+    private const val MODE_SWITCH_ASK_TEAM =
+        "This has several steps that can run side by side. " +
+            "Want me to switch to a multi-agent run and continue?"
+    private const val MODE_SWITCH_AUTO_TEAM =
+        "This has several steps that can run side by side, so I am switching to a multi-agent run and continuing."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 
@@ -65,7 +72,12 @@ object RuntimeCopy {
         RuntimeNotice.Unavailable -> UNAVAILABLE
         RuntimeNotice.Permission -> PERMISSION
         RuntimeNotice.Capability -> CAPABILITY
-        RuntimeNotice.ModeSwitch -> MODE_SWITCH
+        is RuntimeNotice.ModeSwitch -> when {
+            notice.toTeam && notice.automatic -> MODE_SWITCH_AUTO_TEAM
+            notice.toTeam -> MODE_SWITCH_ASK_TEAM
+            notice.automatic -> MODE_SWITCH_AUTO_AGENT
+            else -> MODE_SWITCH_ASK_AGENT
+        }
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.UserAction -> USER_ACTION
         RuntimeNotice.Authentication -> AUTHENTICATION

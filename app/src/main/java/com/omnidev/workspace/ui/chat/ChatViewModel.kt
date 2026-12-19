@@ -1899,12 +1899,14 @@ class ChatViewModel(
             confidence = suggestion.confidence,
             trigger = suggestion.trigger.name
         )
+        // The sentence depends on where the switch goes and whether it will happen without asking.
+        val automatic = modePermissionStore.canAutoSwitch(suggestion.from, suggestion.to, sessionId)
         val proposal = ChatMessage(
             role = MessageRole.ASSISTANT,
             // The router's reason is provenance for the request, never the answer: it talks about
             // planner and worker overhead, which is runtime narration (#559, #546).
             content = RuntimeCopy.text(
-                RuntimeNotice.ModeSwitch,
+                RuntimeNotice.ModeSwitch(toTeam = suggestion.to == OmniMode.SWARM, automatic = automatic),
                 ConversationLanguage.of(origin.userInput?.takeIf { it.isNotBlank() } ?: origin.content)
             ),
             executionRequest = request
@@ -1920,7 +1922,7 @@ class ChatViewModel(
         }
         chatRepository?.saveMessage(sessionId, proposal)
 
-        if (modePermissionStore.canAutoSwitch(suggestion.from, suggestion.to, sessionId)) {
+        if (automatic) {
             val accepted = proposal.copy(executionRequest = request.copy(status = "accepted_auto"))
             _uiState.update { state ->
                 state.copy(messages = state.messages.map { if (it.messageId == proposal.messageId) accepted else it })
