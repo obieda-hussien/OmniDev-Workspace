@@ -30,6 +30,20 @@ object RuntimeCopy {
             "Nothing else was changed, and no credential needs to be sent in chat."
     private const val AUTHENTICATION =
         "GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed."
+    private const val BACKEND_ANDROID_SHELL =
+        "That step needed the Android shell, and Shizuku is not running or OmniDev has no access to it, " +
+            "so it did not run and nothing was opened or changed. Start Shizuku and give OmniDev access, " +
+            "then tell me to continue, or tell me to open the app through the app manager instead."
+    private const val BACKEND_RISH =
+        "That step needed the privileged shell, and it is not available on this device, so it did not run " +
+            "and nothing was opened or changed. Restart the Shizuku setup and give OmniDev access, then tell me to continue."
+    private const val BACKEND_TERMUX =
+        "That step needed Termux, and OmniDev could not use it on this device, so it did not run and nothing " +
+            "was opened or changed. Check that Termux is installed and that its RunCommandService permission and " +
+            "allow-external-apps opt-in are granted, then tell me to continue."
+    private const val BACKEND_OTHER =
+        "That step needed a device capability OmniDev does not have here, so it did not run and nothing was " +
+            "opened or changed. Check the device setup for it, then tell me to continue."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 
@@ -62,6 +76,12 @@ object RuntimeCopy {
         RuntimeNotice.Unavailable -> UNAVAILABLE
         RuntimeNotice.Permission -> PERMISSION
         RuntimeNotice.Capability -> CAPABILITY
+        is RuntimeNotice.BackendUnavailable -> when (notice.kind) {
+            RuntimeNotice.BackendUnavailable.Backend.RISH -> BACKEND_RISH
+            RuntimeNotice.BackendUnavailable.Backend.TERMUX -> BACKEND_TERMUX
+            RuntimeNotice.BackendUnavailable.Backend.ANDROID_SHELL -> BACKEND_ANDROID_SHELL
+            RuntimeNotice.BackendUnavailable.Backend.OTHER -> BACKEND_OTHER
+        }
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.UserAction -> USER_ACTION
         RuntimeNotice.Authentication -> AUTHENTICATION
