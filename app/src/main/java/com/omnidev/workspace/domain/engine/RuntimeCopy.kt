@@ -36,7 +36,7 @@ object RuntimeCopy {
             "then tell me to continue, or tell me to open the app through the app manager instead."
     private const val BACKEND_RISH =
         "That step needed the privileged shell, and it is not available on this device, so it did not run " +
-            "and nothing was opened or changed. Start Shizuku and give OmniDev access, then tell me to continue."
+            "and nothing was opened or changed. Restart the Shizuku setup and give OmniDev access, then tell me to continue."
     private const val BACKEND_TERMUX =
         "That step needed Termux, and OmniDev could not use it on this device, so it did not run and nothing " +
             "was opened or changed. Check that Termux is installed and that its RunCommandService permission and " +
