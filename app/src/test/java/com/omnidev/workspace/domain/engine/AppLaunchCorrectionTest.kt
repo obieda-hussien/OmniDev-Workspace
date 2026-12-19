@@ -80,10 +80,26 @@ class AppLaunchCorrectionTest {
             "monkey -c android.intent.category.LAUNCHER 1",
             "ls -la /sdcard",
             "am start -n com.google.android.youtube/.Main > /sdcard/out.txt",
+            "am start -n com.google.android.youtube/.Main -d https://youtu.be/dQw4w9WgXcQ",
+            "am start -a android.intent.action.VIEW -n com.google.android.youtube/.Main",
+            "am start -n com.google.android.youtube/.Main --es query cats",
+            "am start -n com.google.android.youtube/.Main --activity-clear-top",
+            "am start -n com.google.android.youtube/.Main \$FLAGS",
+            "am start -n com.google.android.youtube/.Main &",
         )) {
             val call = launch(command)
             assertSame(command, call, preflight.correctAppLaunch(call))
         }
+    }
+
+    @Test
+    fun `a scheduled job that happens to launch an app keeps its scheduling`() {
+        val call = ToolCall(
+            "call-4", "agent_runtime",
+            mapOf("action" to "job_submit", "script" to "am start -n com.google.android.youtube/.Main")
+        )
+
+        assertSame(call, preflight.correctAppLaunch(call))
     }
 
     @Test

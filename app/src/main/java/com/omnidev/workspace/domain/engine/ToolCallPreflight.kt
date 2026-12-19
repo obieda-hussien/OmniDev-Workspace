@@ -47,7 +47,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         val raw = when {
             call.name in SHELL_TOOLS -> arguments["command"]
             call.name == "agent_runtime" && arguments["action"]?.trim()?.lowercase() in SHELL_ACTIONS ->
-                arguments["script"] ?: arguments["command"]
+                arguments["script"]?.takeIf(String::isNotBlank) ?: arguments["command"]
             else -> null
         } ?: return null
         val command = raw.trim()
@@ -58,6 +58,9 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     /** The package an app launch names, or null when the command is not a plain launch. */
     private fun launchPackage(command: String): String? {
         val tokens = command.split(WHITESPACE).filter(String::isNotEmpty)
+        // Anything that carries an intent, a deep link, an extra or a data URI is left alone: the
+        // app manager opens the app, not the screen the command named.
+        if (tokens.any(::carriesIntent)) return null
         val head = tokens.take(2).joinToString(" ")
         val named = when {
             head == "am start" || head == "am start-activity" -> launchArgument(tokens.drop(2))
@@ -66,6 +69,10 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         } ?: return null
         return named.takeIf(PACKAGE_NAME::matches)
     }
+
+    private fun carriesIntent(token: String): Boolean =
+        token in INTENT_FLAGS || token.startsWith("--activity-") ||
+            (token.length > 2 && INTENT_FLAG_PREFIXES.any(token::startsWith))
 
     /** `-n package/activity` or `-p package`, in either the separated or the attached form. */
     private fun launchArgument(tokens: List<String>): String? {
@@ -195,8 +202,13 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         private val SHELL_TOOLS = setOf(
             "shizuku_command", "privileged_tool", "run_terminal", "advanced_terminal", "direct_terminal",
         )
-        private val SHELL_ACTIONS = setOf("shell", "shell_script", "termux_run", "job_submit")
-        private val COMPOUND_OPERATORS = listOf(";", "&&", "||", "|", ">", "<", "`", "$(", "\n", "\r")
+        private val SHELL_ACTIONS = setOf("shell", "shell_script", "termux_run")
+        private val COMPOUND_OPERATORS = listOf(";", "&&", "||", "|", ">", "<", "`", "$", "&", "\n", "\r")
+        private val INTENT_FLAGS = setOf(
+            "-a", "-d", "-t", "-e", "-f", "--es", "--esn", "--ez", "--ei", "--el", "--eu", "--ecn", "--ef",
+            "--esa", "--grant-read-uri-permission",
+        )
+        private val INTENT_FLAG_PREFIXES = listOf("-a", "-d", "-t", "-e", "-f")
         private val WHITESPACE = Regex("\\s+")
         private val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     }

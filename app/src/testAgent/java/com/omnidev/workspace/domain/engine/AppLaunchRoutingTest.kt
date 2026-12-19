@@ -36,11 +36,13 @@ class AppLaunchRoutingTest {
         private val shellResult: ToolExecutionResult,
     ) : ToolManager {
         val executed = mutableListOf<String>()
+        val arguments = mutableListOf<Map<String, String>>()
         override fun getToolDefinitions() = definitions
         override suspend fun executeTool(
             name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?
         ): ToolExecutionResult {
             executed += name
+            this.arguments += arguments
             return if (name == "shizuku_command") shellResult
             else ToolExecutionResult("com.google.android.youtube opened", isError = false)
         }
@@ -70,6 +72,11 @@ class AppLaunchRoutingTest {
         ).toList()
 
         assertEquals(listOf("app_manager_tool"), tools.executed)
+        assertEquals(
+            "the corrected call names the package the command named",
+            mapOf("action" to "launch_app", "packageName" to "com.google.android.youtube"),
+            tools.arguments.single()
+        )
         assertTrue(
             "no blocked-backend terminal",
             events.none { it is AgentEvent.Error && it.message.contains("RUNTIME_BACKEND_BLOCKED") }
