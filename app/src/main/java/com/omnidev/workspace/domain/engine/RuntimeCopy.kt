@@ -42,8 +42,8 @@ object RuntimeCopy {
             "was opened or changed. Check that Termux is installed and that its RunCommandService permission and " +
             "allow-external-apps opt-in are granted, then tell me to continue."
     private const val BACKEND_OTHER =
-        "That step needed a shell capability this device does not have, so it did not run and nothing was " +
-            "opened or changed. Check the setup for that capability, then tell me to continue."
+        "That step needed a device capability OmniDev does not have here, so it did not run and nothing was " +
+            "opened or changed. Check the device setup for it, then tell me to continue."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
 

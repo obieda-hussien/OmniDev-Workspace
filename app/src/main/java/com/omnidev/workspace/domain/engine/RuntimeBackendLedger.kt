@@ -83,7 +83,9 @@ class RuntimeBackendLedger {
      * could not finish (#561).
      */
     @Synchronized fun noticeFor(result: ToolExecutionResult): RuntimeNotice.BackendUnavailable? {
-        val domain = result.backend?.takeIf { it in observedDomains }
+        // Only a domain this run actually blocked can be the cause; a backend name on a result that
+        // the ledger never blocked would send the user to fix something that is not broken.
+        val domain = result.backend?.takeIf { blocked[it] != null }
             ?: observedDomains.firstOrNull { blocked[it] != null }
             ?: return null
         return RuntimeNotice.BackendUnavailable(domain)

@@ -1660,7 +1660,12 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             // A missing backend is not a failed tool, so the tool notice stays unset; without this
             // the terminal could only say it did not finish, with the cause already known (#561).
-            results.firstOrNull(backends::isBackendFailure)?.let { notice = backends.noticeFor(it) }
+            // A known, more specific cause already in the notice wins: an uncertain mutation must not
+            // be downgraded to "nothing was opened or changed".
+            val current = notice
+            if (current == null || current is RuntimeNotice.BackendUnavailable) {
+                results.firstOrNull(backends::isBackendFailure)?.let { notice = backends.noticeFor(it) }
+            }
         }
     }
 
