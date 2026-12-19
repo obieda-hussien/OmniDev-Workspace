@@ -46,6 +46,14 @@ internal object AndroidRuntimeText {
                     else -> R.string.runtime_mode_switch_ask_agent
                 }
             )
+            is RuntimeNotice.BackendUnavailable -> localized.getString(
+                when (notice.kind) {
+                    RuntimeNotice.BackendUnavailable.Backend.RISH -> R.string.runtime_backend_rish
+                    RuntimeNotice.BackendUnavailable.Backend.TERMUX -> R.string.runtime_backend_termux
+                    RuntimeNotice.BackendUnavailable.Backend.ANDROID_SHELL -> R.string.runtime_backend_android_shell
+                    RuntimeNotice.BackendUnavailable.Backend.OTHER -> R.string.runtime_backend_other
+                }
+            )
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
             RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)
             RuntimeNotice.Authentication -> localized.getString(R.string.runtime_authentication)

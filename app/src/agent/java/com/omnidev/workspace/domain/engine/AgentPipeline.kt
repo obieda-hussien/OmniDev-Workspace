@@ -664,7 +664,10 @@ When improving: keep every other sentence, the structure, the language and the l
                 ?.takeIf { streamingCompletionProvider == null }
                 ?.let { send(AgentEvent.ThinkingBlock(it)) }
 
-            response = correctRuntimeAliases(response, toolDefs, runtimeBackends, evidenceLedger)
+            response = correctRuntimeAliases(
+                response, toolDefs, runtimeBackends, evidenceLedger,
+                shellExplicitlyRequested = mentionFocus.tools.any { ToolCallPreflight.isShellToolName(it) }
+            )
 
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
@@ -864,7 +867,7 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             val failedResult = rawResults.firstOrNull { it.isError }
             val nonRuntimeFailure = firstNonRuntimeFailure(response.toolCalls, rawResults, runtimeBackends)
-            stepOutcome.observe(rawResults)
+            stepOutcome.observe(rawResults, runtimeBackends)
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
@@ -1652,10 +1655,19 @@ When improving: keep every other sentence, the structure, the language and the l
         /** True when the failure that stopped this step was a temporary remote failure. */
         val transientFailure: Boolean get() = (notice as? RuntimeNotice.ToolFailure)?.transient == true
 
-        fun observe(results: List<ToolExecutionResult>) {
+        fun observe(results: List<ToolExecutionResult>, backends: RuntimeBackendLedger) {
             if (results.any { !it.isError }) {
                 notice = null
                 earlierWorkKept = true
+                return
+            }
+            // A missing backend is not a failed tool, so the tool notice stays unset; without this
+            // the terminal could only say it did not finish, with the cause already known (#561).
+            // A known, more specific cause already in the notice wins: an uncertain mutation must not
+            // be downgraded to "nothing was opened or changed".
+            val current = notice
+            if (current == null || current is RuntimeNotice.BackendUnavailable) {
+                results.firstOrNull(backends::isBackendFailure)?.let { notice = backends.noticeFor(it) }
             }
         }
     }
@@ -1710,16 +1722,23 @@ When improving: keep every other sentence, the structure, the language and the l
         revision == 0L && !mentionFocus.active && userAttachments.isEmpty() &&
         !(ExecutionEnvironmentContext.isResume(userMessage) && DeviceWorkflow.needsAlarm(routingObjective))
 
-    /** The documented legacy shell alias, corrected before dispatch, without touching script bytes. */
+    /**
+     * Calls corrected before dispatch: an app launch moved to the tool that opens apps (#560), and
+     * the documented legacy shell alias, without touching script bytes.
+     */
     private fun correctRuntimeAliases(
         response: CompletionResponse,
         toolDefs: List<ToolDefinition>,
         runtimeBackends: RuntimeBackendLedger,
         evidenceLedger: RunEvidenceLedger,
+        shellExplicitlyRequested: Boolean,
     ): CompletionResponse {
-        if (response.toolCalls.none { it.name == "agent_runtime" && it.arguments["action"] == "shell" }) return response
+        if (response.toolCalls.isEmpty()) return response
         val preflight = ToolCallPreflight(evidenceLedger.fin.exposed(toolDefs, runtimeBackends.reportOnly))
-        return response.copy(toolCalls = response.toolCalls.map(preflight::correctRuntimeAlias))
+        val corrected = response.toolCalls.map {
+            preflight.correctRuntimeAlias(preflight.correctAppLaunch(it, shellExplicitlyRequested))
+        }
+        return if (corrected == response.toolCalls) response else response.copy(toolCalls = corrected)
     }
 
     /**

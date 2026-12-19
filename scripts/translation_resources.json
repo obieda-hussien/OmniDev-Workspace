@@ -1,6 +1,6 @@
 {
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
-    "sha256": "225f9df05c19335e08ea672f64e67a70f6039eb5738361df16243589612c39f4",
+    "sha256": "d96a8a8888abb96c5ec3667ec768a66eea9137de20c174199140e2d824a3eace",
     "purpose": "Arabic translation of the runtime sentences the user reads when a step fails."
   }
 }
