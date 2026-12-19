@@ -31,7 +31,7 @@ object RuntimeCopy {
     private const val AUTHENTICATION =
         "GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed."
     private const val MODE_SWITCH =
-        "This is one task, so I can do it in a single pass instead of splitting it up. " +
+        "I can do this in a single pass instead of splitting it across several agents. " +
             "Want me to switch to a single agent and continue?"
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."

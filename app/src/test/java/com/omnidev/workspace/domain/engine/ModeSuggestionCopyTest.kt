@@ -36,9 +36,12 @@ class ModeSuggestionCopyTest {
     }
 
     @Test
-    fun `the published copy offers the switch instead of narrating overhead`() {
+    fun `the published copy offers the switch and fits both branches`() {
         val copy = RuntimeCopy.text(RuntimeNotice.ModeSwitch)
         assertTrue(copy, copy.contains("single agent"))
         assertTrue(copy, copy.contains("Want me to switch"))
+        // The same sentence serves the atomic branch and the two-serialized-task branch, so it may
+        // not claim the plan is a single task (agy read the diff and caught that).
+        assertFalse(copy, copy.contains("one task"))
     }
 }

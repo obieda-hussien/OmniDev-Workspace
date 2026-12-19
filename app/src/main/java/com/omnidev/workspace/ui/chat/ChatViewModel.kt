@@ -1905,7 +1905,7 @@ class ChatViewModel(
             // planner and worker overhead, which is runtime narration (#559, #546).
             content = RuntimeCopy.text(
                 RuntimeNotice.ModeSwitch,
-                ConversationLanguage.of(origin.userInput ?: origin.content)
+                ConversationLanguage.of(origin.userInput?.takeIf { it.isNotBlank() } ?: origin.content)
             ),
             executionRequest = request
         )
