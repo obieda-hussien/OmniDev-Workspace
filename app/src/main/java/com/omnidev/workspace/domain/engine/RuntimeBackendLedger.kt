@@ -77,6 +77,16 @@ class RuntimeBackendLedger {
         "TERMUX_RUN_COMMAND_UNAVAILABLE", "TERMUX_EXTERNAL_APPS_DISABLED", "RUNTIME_BACKEND_BLOCKED"
     )
 
+    /**
+     * The blocked backend as a notice the terminal sentence can name, or null when nothing is
+     * blocked. The cause is already known here; without this the run ended saying only that it
+     * could not finish (#561).
+     */
+    @Synchronized fun terminalNotice(): RuntimeNotice.BackendUnavailable? {
+        val domain = observedDomains.firstOrNull { blocked[it] != null } ?: return null
+        return RuntimeNotice.BackendUnavailable(domain)
+    }
+
     /** Describe evidence already recorded in this run without triggering a probe. */
     @Synchronized internal fun availabilitySummary(): String? {
         if (observedReadiness.isEmpty()) return null

@@ -864,7 +864,7 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             val failedResult = rawResults.firstOrNull { it.isError }
             val nonRuntimeFailure = firstNonRuntimeFailure(response.toolCalls, rawResults, runtimeBackends)
-            stepOutcome.observe(rawResults)
+            stepOutcome.observe(rawResults, runtimeBackends)
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
@@ -1652,11 +1652,15 @@ When improving: keep every other sentence, the structure, the language and the l
         /** True when the failure that stopped this step was a temporary remote failure. */
         val transientFailure: Boolean get() = (notice as? RuntimeNotice.ToolFailure)?.transient == true
 
-        fun observe(results: List<ToolExecutionResult>) {
+        fun observe(results: List<ToolExecutionResult>, backends: RuntimeBackendLedger) {
             if (results.any { !it.isError }) {
                 notice = null
                 earlierWorkKept = true
+                return
             }
+            // A missing backend is not a failed tool, so the tool notice stays unset; without this
+            // the terminal could only say it did not finish, with the cause already known (#561).
+            if (results.any(backends::isBackendFailure)) notice = backends.terminalNotice()
         }
     }
 

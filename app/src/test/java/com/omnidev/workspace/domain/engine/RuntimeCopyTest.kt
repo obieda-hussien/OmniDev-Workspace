@@ -18,6 +18,22 @@ class RuntimeCopyTest {
     }
 
     @Test
+    fun `a blocked backend names the cause and one action instead of the generic sentence`() {
+        val generic = RuntimeCopy.text(RuntimeNotice.Exhausted(null, earlierWorkKept = false))
+        val shell = RuntimeCopy.text(RuntimeNotice.BackendUnavailable("android-shell"))
+        val termux = RuntimeCopy.text(RuntimeNotice.BackendUnavailable("termux"))
+
+        assertTrue(shell, shell.contains("Shizuku"))
+        assertTrue(shell, shell.contains("app manager"))
+        assertFalse(shell, shell == generic)
+        assertTrue(termux, termux.contains("Termux"))
+        for (sentence in listOf(shell, termux)) {
+            assertFalse(sentence, RuntimeCopy.looksMachine(sentence))
+            assertFalse(sentence, sentence.contains("Nothing was opened or changed") && sentence.length < 80)
+        }
+    }
+
+    @Test
     fun `an exhausted budget reuses the failing tool's sentence`() {
         val failure = ToolFailureNotice.sentence("social_media_video", "TOOL_TRANSIENT_FAILURE", "HTTP 502")
 
