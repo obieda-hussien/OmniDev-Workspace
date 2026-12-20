@@ -7,10 +7,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextDirection
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import com.omnidev.workspace.ui.text.baseTextDirection
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
@@ -29,7 +35,8 @@ internal fun LazyListScope.conversationItems(
     onBrowser: (() -> Unit)? = null,
     actionsEnabled: Boolean = !state.isProcessing && !state.isImportingAttachments,
     leadingContent: (@Composable () -> Unit)? = null,
-    welcomeSuggestions: List<Pair<String, String>>? = null
+    welcomeSuggestions: List<Pair<String, String>>? = null,
+    agentStatusLabelFlow: StateFlow<String?>? = null
 ) {
     val byId = state.messages.associateBy { it.messageId }
     val lastTurn = LastChatTurn.from(state.messages)
@@ -61,8 +68,7 @@ internal fun LazyListScope.conversationItems(
         else item(key = "working", contentType = "status") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.MoreHoriz, null, tint = MaterialTheme.colorScheme.primary)
-                Text(state.agentStatus ?: "Omni is thinking…", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                AgentWorkingStatus(agentStatusLabelFlow, state.agentStatus)
             }
         }
     }
@@ -71,4 +77,17 @@ internal fun LazyListScope.conversationItems(
             onRegenerate = if (message.messageId == lastTurn?.lastAssistantId) ({ onRegenerateLast(message.messageId) }) else null,
             actionsEnabled = actionsEnabled, richResponses = state.personalization.richResponses)
     }
+}
+
+@Composable
+private fun AgentWorkingStatus(statusFlow: StateFlow<String?>?, fallback: String?) {
+    val flow = statusFlow ?: remember(fallback) { MutableStateFlow(fallback) }
+    val label = flow.collectAsStateWithLifecycle().value ?: fallback ?: "Omni is thinking…"
+    Text(
+        label,
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(label)),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }
