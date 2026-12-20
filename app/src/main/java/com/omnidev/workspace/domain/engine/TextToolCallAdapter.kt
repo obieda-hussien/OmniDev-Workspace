@@ -37,8 +37,6 @@ object TextToolCallAdapter {
             root[envelopeKey] as? JsonObject ?: return malformed()
         } else if (root.keys == setOf("name", "arguments") && !tagged) {
             root
-        } else if (!tagged && ("name" in root || "arguments" in root)) {
-            return malformed()
         } else {
             if (tagged) return malformed()
             return response
