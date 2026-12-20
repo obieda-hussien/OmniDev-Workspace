@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ending shown beside a conversation title; translated in values-ar/strings_run_status.xml. -->
+<resources>
+    <string name="session_run_status_completed">Completed</string>
+    <string name="session_run_status_stopped">Stopped</string>
+    <string name="session_run_status_failed">Failed</string>
+</resources>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Arabic labels for the run status shown beside a conversation title. -->
+<!-- Arabic labels for the ending shown beside a conversation title. -->
 <resources>
     <string name="session_run_status_completed">خلصت</string>
     <string name="session_run_status_stopped">اتوقفت</string>
