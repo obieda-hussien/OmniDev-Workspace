@@ -74,7 +74,7 @@ class DeviceActionCompletionPipelineTest {
         }
     }
 
-    private val goal = "Turn on Wi-Fi in Settings"
+    private val goal = "Change the Wi-Fi setting in Settings and verify it is on"
 
     /** No explicit task kind: the run has to derive implementation work from the request itself. */
     private val identity = RunIdentity(forceFinishProtocol = true)
