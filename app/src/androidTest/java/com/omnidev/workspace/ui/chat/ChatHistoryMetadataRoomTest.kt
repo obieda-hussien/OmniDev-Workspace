@@ -150,7 +150,8 @@ class ChatHistoryMetadataRoomTest {
             repo.updateSessionRunStatus(id, "Interrupted")
             assertTrue(repo.replaceLastTurn(id, user.messageId, user.copy(content = "Android brightness")))
             assertEquals("device", db.chatSessionDao().historyMetadata(id)!!.topic)
-            assertEquals("Android brightness • Status: Interrupted", db.chatSessionDao().getById(id)!!.title)
+            assertEquals("Android brightness", db.chatSessionDao().getById(id)!!.title)
+            assertEquals("Interrupted", db.chatSessionDao().getById(id)!!.runStatus)
         } finally { db.close() }
     }
 
@@ -183,7 +184,7 @@ class ChatHistoryMetadataRoomTest {
     }
 
     @Test fun realMigrationChainFromEverySupportedLegacyVersionPreservesChats() = runBlocking {
-        for (legacy in 1..21) {
+        for (legacy in 1..24) {
             val name = "history-from-$legacy.db"
             context.deleteDatabase(name)
             val helper = FrameworkSQLiteOpenHelperFactory().create(SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -195,6 +196,7 @@ class ChatHistoryMetadataRoomTest {
                         db.execSQL("CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, timestamp INTEGER NOT NULL, FOREIGN KEY(sessionId) REFERENCES chat_sessions(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
                         db.execSQL("CREATE INDEX index_chat_messages_sessionId ON chat_messages(sessionId)")
                         db.execSQL("INSERT INTO chat_sessions VALUES (1, 'Legacy chosen title', 1, 1)")
+                        db.execSQL("INSERT INTO chat_sessions VALUES (2, 'احمد اسماعيل • Status: Interrupted', 1, 1)")
                         db.execSQL("INSERT INTO chat_messages VALUES (1, 1, 'USER', 'Fix Gradle tests', 1)")
                         for (version in 1 until legacy) OmniDevDatabase.ALL_MIGRATIONS.single { it.startVersion == version }.migrate(db)
                     }
@@ -205,12 +207,26 @@ class ChatHistoryMetadataRoomTest {
             val db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
             try {
                 assertEquals(OmniDevDatabase.ALL_MIGRATIONS.maxOf { it.endVersion }, db.openHelper.readableDatabase.version)
+                // v17, v18 and v19 are the versions the task-state tests start from: 24 -> 25 must add runStatus
+                // to each of them exactly once, never on a table that already carries it.
+                assertEquals(1, chatSessionColumns(db).count { it == "runStatus" })
                 assertEquals("Fix Gradle tests", db.chatMessageDao().getBySession(1).single().content)
                 assertEquals("Legacy chosen title", db.chatSessionDao().getById(1)!!.title)
+                val migratedStatus = db.chatSessionDao().getById(2)!!
+                assertEquals("احمد اسماعيل", migratedStatus.title)
+                assertEquals("Interrupted", migratedStatus.runStatus)
                 db.chatSessionDao().refreshHistoryMetadata(1)
                 assertEquals("Legacy chosen title", db.chatSessionDao().getById(1)!!.title)
                 assertEquals("development", db.chatSessionDao().historyMetadata(1)!!.topic)
             } finally { db.close(); context.deleteDatabase(name) }
         }
+    }
+
+    private fun chatSessionColumns(db: OmniDevDatabase): List<String> {
+        val columns = mutableListOf<String>()
+        db.openHelper.readableDatabase.query("PRAGMA table_info(chat_sessions)").use { cursor ->
+            while (cursor.moveToNext()) columns += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+        }
+        return columns
     }
 }

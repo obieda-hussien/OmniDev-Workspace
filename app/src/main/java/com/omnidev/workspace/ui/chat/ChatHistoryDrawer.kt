@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,7 +55,7 @@ internal fun ChatHistoryDrawer(
     sessions: List<ChatSessionEntity>, currentSessionId: Long?, onNewSession: () -> Unit,
     onSessionClick: (Long) -> Unit, onTogglePin: (Long) -> Unit, onRenameSession: (Long, String) -> Unit,
     onDeleteSession: (Long) -> Unit, onDeleteAllSessions: () -> Unit, onDeleteSelectedSessions: (Set<Long>) -> Unit,
-    onCloseDrawer: () -> Unit, isOpen: Boolean = true,
+    onCloseDrawer: () -> Unit, isOpen: Boolean = true, isProcessing: Boolean = false,
     metadata: Map<Long, ChatHistoryMetadataEntity> = emptyMap(), onRefreshMetadata: () -> Unit = {},
     onSetTopic: (Long, String?) -> Unit = { _, _ -> }, onSettings: () -> Unit = {}, onBrowser: () -> Unit = {},
     onExportSession: (Long) -> Unit = {}
@@ -85,10 +86,12 @@ internal fun ChatHistoryDrawer(
     LaunchedEffect(isOpen) { if (isOpen) onRefreshMetadata(); if (!isOpen) { selection = false; selectedIds = emptyList() } }
     BackHandler(isOpen && selection) { selection = false; selectedIds = emptyList() }
     val locale = Locale.getDefault()
-    val visible = remember(sessions, metadata, query, filter, topicFilter, serviceFilter, sort, locale) {
+    val context = LocalContext.current
+    val visible = remember(sessions, metadata, query, filter, topicFilter, serviceFilter, sort, locale, context) {
         sessions.filter {
             val info = metadata[it.id]
-            ChatMetadataModel.matches(query, it.title + " " + info?.generatedTitle.orEmpty(), sessionSourceLabel(it), info?.topic ?: "uncategorized", info?.serviceTags.orEmpty()) &&
+            ChatMetadataModel.matches(query, it.title + " " + info?.generatedTitle.orEmpty() + " " + runStatusSearchText(context, it.runStatus),
+                sessionSourceLabel(it), info?.topic ?: "uncategorized", info?.serviceTags.orEmpty()) &&
                 (topicFilter == null || (info?.topic ?: "uncategorized") == topicFilter) &&
                 (serviceFilter == null || ChatMetadataModel.hasService(info?.serviceTags.orEmpty(), serviceFilter)) && when (filter) {
                 HistoryFilter.ALL -> true
@@ -234,7 +237,8 @@ internal fun ChatHistoryDrawer(
                     HistorySessionItem(session, session.id == currentSessionId, selection, session.id in selectedIds,
                         onClick = { if (selection) toggle(session.id) else { onSessionClick(session.id); onCloseDrawer() } },
                         onLongClick = { selection = true; if (session.id !in selectedIds) selectedIds = selectedIds + session.id },
-                        onPin = { onTogglePin(session.id) }, onRename = { renameText = session.title; renameId = session.id },
+                        onPin = { onTogglePin(session.id) }, runInProgress = isProcessing && session.id == currentSessionId,
+                        onRename = { renameText = session.title; renameId = session.id },
                         onDelete = { deleteId = session.id }, onExport = { onExportSession(session.id) }, info = metadata[session.id], onCategory = { topicSession = session.id }, onUseSuggestion = { metadata[session.id]?.generatedTitle?.takeIf { it.isNotBlank() }?.let { onRenameSession(session.id, it) } }, modifier = if (motion.reduced || motion.compact) Modifier else Modifier.animateItem(
                             fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(motion.responseMillis, easing = OmniEasing)))
                 }
@@ -252,6 +256,7 @@ internal fun ChatHistoryDrawer(
 @Composable
 private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, selection: Boolean, checked: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+    runInProgress: Boolean = false,
     onExport: () -> Unit = {}, info: ChatHistoryMetadataEntity? = null, onCategory: () -> Unit = {}, onUseSuggestion: () -> Unit = {}, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -271,7 +276,7 @@ private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, sele
             if (session.source != ChatSessionEntity.SOURCE_APP && !info?.generatedTitle.isNullOrBlank() && info?.generatedTitle != session.title) {
                 Text(info?.generatedTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            Text(listOfNotNull(sessionSourceLabel(session), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
+            Text(listOfNotNull(sessionSourceLabel(session), SessionRunStatus.label(session.runStatus, runInProgress), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!selection) Box {
@@ -288,6 +293,10 @@ private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, sele
         }
     }
 }
+
+/** The run status as search text: its label in the device language, plus the stored token as written. */
+private fun runStatusSearchText(context: android.content.Context, status: String): String =
+    listOfNotNull(SessionRunStatus.labelRes(status)?.let { context.getString(it) }, status.trim()).joinToString(" ")
 
 private fun sessionSourceLabel(session: ChatSessionEntity): String = when (session.source) {
     ChatSessionEntity.SOURCE_TELEGRAM -> "Telegram"

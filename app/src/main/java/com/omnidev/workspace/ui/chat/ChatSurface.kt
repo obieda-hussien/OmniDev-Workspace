@@ -79,7 +79,7 @@ private fun ModeIcon(mode: OmniMode, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModeSelector(activeMode: OmniMode, onModeSelected: (OmniMode) -> Unit, enabled: Boolean = true,
-    isProcessing: Boolean = false, conversationTitle: String = "Omni") {
+    isProcessing: Boolean = false, conversationTitle: String = "Omni", conversationStatus: String = "") {
     var open by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val focus = LocalFocusManager.current
@@ -88,8 +88,15 @@ internal fun ModeSelector(activeMode: OmniMode, onModeSelected: (OmniMode) -> Un
         color = MaterialTheme.colorScheme.surface, modifier = Modifier.heightIn(min = 48.dp)
             .semantics { contentDescription = "Choose conversation mode" }) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text(conversationTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The title stays the title; a past run's ending is its own label beside it.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(conversationTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (conversationStatus.isNotBlank()) {
+                    Text(conversationStatus, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
             ChatControlTransition(activeMode, "conversation mode") { mode ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(modeTitle(mode), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

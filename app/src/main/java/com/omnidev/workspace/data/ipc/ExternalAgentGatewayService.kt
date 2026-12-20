@@ -69,7 +69,6 @@ class ExternalAgentGatewayService : Service() {
         private const val MAX_HISTORY_BINDER_CHARS = 420_000
         private const val MAX_HISTORY_MESSAGE_CHARS = 80_000
         private const val MAX_HISTORY_CONSOLE_CHARS = 80_000
-        private const val SESSION_STATUS_SEPARATOR = " • Status: "
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1132,21 +1131,16 @@ class ExternalAgentGatewayService : Service() {
         }
     }
 
-    private fun conversationSummary(session: ChatSessionEntity): AgentConversationSummary {
-        val baseTitle = session.title.substringBefore(SESSION_STATUS_SEPARATOR).trim()
-        val status = session.title.substringAfter(SESSION_STATUS_SEPARATOR, "")
-            .trim()
-            .takeIf(String::isNotEmpty)
-        return AgentConversationSummary(
+    private fun conversationSummary(session: ChatSessionEntity): AgentConversationSummary =
+        AgentConversationSummary(
             clientConversationId = session.externalConversationId,
             workspaceSessionId = session.id,
-            title = baseTitle.ifBlank { "Connected app conversation" },
+            title = session.title.ifBlank { "Connected app conversation" },
             sourceAppPackage = session.sourceAppPackage,
             sourceAppName = session.sourceAppName,
             lastUpdated = session.lastUpdated,
-            status = status
+            status = session.runStatus.takeIf(String::isNotBlank)
         )
-    }
 
     private fun historyError(code: String): String =
         """{"error":"$code"}"""

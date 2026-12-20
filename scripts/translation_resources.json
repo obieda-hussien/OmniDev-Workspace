@@ -2,5 +2,9 @@
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
     "sha256": "d96a8a8888abb96c5ec3667ec768a66eea9137de20c174199140e2d824a3eace",
     "purpose": "Arabic translation of the runtime sentences the user reads when a step fails."
+  },
+  "app/src/main/res/values-ar/strings_run_status.xml": {
+    "sha256": "ba13548c96ef84a00517c3ad33c66f4f01ad242cdd9c10328c99f9a17d400f14",
+    "purpose": "Arabic labels for the run ending shown beside a conversation title in the history drawer and the thread header."
   }
 }

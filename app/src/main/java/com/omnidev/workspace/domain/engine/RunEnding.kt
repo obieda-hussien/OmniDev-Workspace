@@ -14,6 +14,8 @@ object RunEnding {
     const val COMPLETED = "Completed"
     const val FAILED = "Failed"
     const val INTERRUPTED = "Stopped by guard/timeout"
+    /** The run stopped because the person stopped it. */
+    const val STOPPED_BY_USER = "Stopped by user"
 
     /** The session's run-status label for a run that stopped. */
     fun status(terminal: TerminalOutcome?): String = if (terminal != null) FAILED else INTERRUPTED

@@ -2,6 +2,7 @@ package com.omnidev.workspace.taskstate.persistence
 
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omnidev.workspace.data.db.LegacyDatabaseFixture
 import com.omnidev.workspace.data.db.OmniDevDatabase
 import com.omnidev.workspace.data.repository.roomTaskStateStore
 import com.omnidev.workspace.domain.planning.*
@@ -42,36 +43,40 @@ class StructuredPlanRoomTest {
     }
     @Test fun revisionAndSchedulerSurviveReopeningAndV18Upgrade() = runBlocking {
         val name = "p3-upgrade-test.db"
+        val legacyName = "p3-upgrade-v18.db"
         context.deleteDatabase(name)
         var db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).build()
+        val expected = scenario(roomTaskStateStore(db))
+        db.close()
+        db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).build()
+        val reopened = roomTaskStateStore(db).snapshot("task")!!
+        assertEquals(expected, reopened)
+        val metadata = checkNotNull(PlanCodec.metadata(reopened.latestPlan!!.metadataJson))
+        val restored = PlanCodec.restore(metadata, reopened.currentSteps)
+        assertEquals(plan().objective, restored.objective)
+        assertEquals(listOf("S1", "S2", "S3"), restored.steps.map { it.key })
+        db.close()
+
+        // A real v18 database: agent_task_plans has no metadataJson column yet. The rows are the ones the
+        // production store just wrote, copied in with the columns the v18 table actually has.
+        LegacyDatabaseFixture.create(context, legacyName, 18)
+        LegacyDatabaseFixture.copyFrom(context, legacyName, name, listOf(
+            "INSERT INTO agent_tasks SELECT * FROM fixture_source.agent_tasks",
+            "INSERT INTO agent_task_plans (planId, taskId, revision, reason, createdAt, supersededAt) SELECT planId, taskId, revision, reason, createdAt, supersededAt FROM fixture_source.agent_task_plans",
+            "INSERT INTO agent_task_steps SELECT * FROM fixture_source.agent_task_steps",
+            "INSERT INTO agent_task_cycles SELECT * FROM fixture_source.agent_task_cycles",
+            "INSERT INTO agent_task_invocations SELECT * FROM fixture_source.agent_task_invocations",
+            "INSERT INTO agent_task_events SELECT * FROM fixture_source.agent_task_events"
+        ))
+        db = Room.databaseBuilder(context, OmniDevDatabase::class.java, legacyName).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
         try {
-            val expected = scenario(roomTaskStateStore(db))
-            db.close()
-            db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).build()
-            val reopened = roomTaskStateStore(db).snapshot("task")!!
-            assertEquals(expected, reopened)
-            val metadata = checkNotNull(PlanCodec.metadata(reopened.latestPlan!!.metadataJson))
-            val restored = PlanCodec.restore(metadata, reopened.currentSteps)
-            assertEquals(plan().objective, restored.objective)
-            assertEquals(listOf("S1", "S2", "S3"), restored.steps.map { it.key })
-            // Reconstruct just the v18 plan table. User data and invocation evidence remain intact.
-            val raw = db.openHelper.writableDatabase
-            raw.execSQL("ALTER TABLE agent_task_plans RENAME TO old_plans")
-            raw.execSQL("DROP INDEX index_agent_task_plans_taskId_revision")
-            raw.execSQL("CREATE TABLE agent_task_plans (planId TEXT NOT NULL PRIMARY KEY, taskId TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL, createdAt INTEGER NOT NULL, supersededAt INTEGER)")
-            raw.execSQL("INSERT INTO agent_task_plans SELECT planId,taskId,revision,reason,createdAt,supersededAt FROM old_plans")
-            raw.execSQL("DROP TABLE old_plans")
-            raw.execSQL("CREATE UNIQUE INDEX index_agent_task_plans_taskId_revision ON agent_task_plans(taskId,revision)")
-            raw.execSQL("PRAGMA user_version = 18")
-            db.close()
-            db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
             val migrated = roomTaskStateStore(db).snapshot("task")!!
             assertEquals(expected.task.originalRequest, migrated.task.originalRequest)
             assertEquals(expected.invocations, migrated.invocations)
             assertTrue(migrated.plans.all { it.metadataJson == "" })
             assertEquals(expected.currentSteps, migrated.currentSteps)
             assertEquals("S2", TaskExecutionScheduler.schedule(migrated.currentSteps).next!!.key)
-        } finally { db.close(); context.deleteDatabase(name) }
+        } finally { db.close(); context.deleteDatabase(legacyName); context.deleteDatabase(name) }
     }
     @Test fun interruptedCycleRestoresItsStepAndResumeAdvancesOnlyTheCycle() = runBlocking {
         val name = "p3-cycle-restart.db"

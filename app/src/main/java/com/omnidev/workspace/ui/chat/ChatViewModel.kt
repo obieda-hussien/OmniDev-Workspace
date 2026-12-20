@@ -142,7 +142,7 @@ class ChatViewModel(
         private const val CHAT_SYSTEM_PROMPT =
             "You are a helpful, concise assistant. Answer questions directly. Use media_generation to create or attach media when requested; queued jobs are not completed outputs. If the user asks you to write or edit code, be precise and professional."
         private const val USER_STOPPED_MESSAGE = "⏹ Run stopped by user."
-        private const val STATUS_USER_STOPPED = "Stopped by user"
+        private const val STATUS_USER_STOPPED = RunEnding.STOPPED_BY_USER
         private const val STATUS_INTERRUPTED = RunEnding.INTERRUPTED
         private const val STATUS_COMPLETED = RunEnding.COMPLETED
         private const val MAX_HANDOFF_CONTEXT_CHARS = 2_000
