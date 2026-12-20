@@ -2004,9 +2004,9 @@ class ChatViewModel(
                 val completed = event.completion?.let {
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
-                val cleanedContent = FinalAnswerSanitizer.clean(event.content)
-                val protocolOnly = event.content.isNotBlank() && cleanedContent.isBlank()
-                val message = if (cleanedContent.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, cleanedContent, titleReplyComplete = completed) else null
+                val finalDisplay = FinalAnswerSanitizer.prepare(event.content)
+                val protocolOnly = finalDisplay.protocolOnly
+                val message = if (finalDisplay.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, finalDisplay.content, titleReplyComplete = completed) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
                     AgentConsoleEntry.ResultEntry("text_tool_protocol", "Protocol-only output suppressed; no user reply was created.", true, event.content, 0L)
                 ) else emptyList()
@@ -2019,7 +2019,7 @@ class ChatViewModel(
                         messageConsoleEntries = if (message == null || console.isEmpty()) it.messageConsoleEntries
                         else it.messageConsoleEntries + (message.timestamp to console),
                         isProcessing = false, canSteer = false,
-                        agentStatus = if (protocolOnly) "Tool output was malformed; no action or reply was produced." else null,
+                        agentStatus = finalDisplay.failureReason,
                         streamingContent = null,
                         consoleEntries = console + if (protocolOnly) emptyList() else listOf(AgentConsoleEntry.ReplyEntry())
                     )
