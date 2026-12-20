@@ -112,7 +112,7 @@ object FinalAnswerSanitizer {
             val afterBreaks = Regex("\\r?\\n").findAll(match.groupValues[2]).count()
             if (beforeBreaks >= 2 || afterBreaks >= 2) "\\n\\n" else " "
         }.replace(Regex("[ \\t]{2,}"), " ")
-            .replace(Regex("""\\n{3,}"""), "\\n\\n")
+            .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
     }
 
