@@ -109,6 +109,33 @@ class AgentPipelineRecoveryTest {
         assertTrue(tools.executed.isEmpty())
     }
 
+
+    @Test fun `three minute iteration timeout ends with the pipeline timeout sentence`() = runTest {
+        val pipeline = AgentPipeline(
+            FakeTools(),
+            completionProvider = {
+                kotlinx.coroutines.delay(200_000L)
+                CompletionResponse("This response arrives too late.")
+            },
+            config = AgentConfig(
+                maxIterations = 2,
+                enableRetry = false,
+                enableMemoryTrimming = false,
+                maxIterationTimeMs = 180_000L
+            )
+        )
+
+        val events = pipeline.execute(
+            "Read the file",
+            modelId = "gpt-4o-mini",
+            scopePath = "/tmp"
+        ).toList()
+
+        val timeout = events.filterIsInstance<AgentEvent.Error>().single()
+        assertTrue(timeout.message.contains("LLM call timed out after 180s at iteration 1."))
+        assertTrue(events.filterIsInstance<AgentEvent.FinalAnswer>().isEmpty())
+    }
+
     @Test fun `a repeated identical call is blocked and the run continues instead of being cancelled`() = runTest {
         val tools = FakeTools()
         var round = 0
