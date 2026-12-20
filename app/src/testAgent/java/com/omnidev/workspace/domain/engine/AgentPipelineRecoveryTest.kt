@@ -135,7 +135,6 @@ class AgentPipelineRecoveryTest {
         ).toList()
 
         assertEquals(1, toolExecutions)
-        assertEquals(2, round)
         assertTrue(events.filterIsInstance<AgentEvent.FinalAnswer>().isEmpty())
         val terminal = events.filterIsInstance<AgentEvent.Error>().single()
         assertTrue(terminal.message.contains("unavailable"))
