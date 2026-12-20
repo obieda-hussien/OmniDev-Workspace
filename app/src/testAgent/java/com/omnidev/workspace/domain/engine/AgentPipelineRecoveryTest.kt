@@ -31,6 +31,7 @@ class AgentPipelineRecoveryTest {
         val events = pipeline.execute("Explain this Hebrew sentence: שלום", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         val final = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
         assertTrue(final.content.contains("שלום"))
+        assertEquals(final.content, final.conversationHistory.last().content)
         assertFalse(final.protocolOnly)
     }
 
@@ -50,6 +51,7 @@ class AgentPipelineRecoveryTest {
         val events = pipeline.execute("Read notes.txt and explain its contents", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         val final = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
         assertTrue(final.content.contains("文件内容"))
+        assertEquals(final.content, final.conversationHistory.last().content)
         assertFalse(final.protocolOnly)
     }
 
