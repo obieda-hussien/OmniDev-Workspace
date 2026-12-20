@@ -20,8 +20,14 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("before") && clean.contains("after"))
     }
 
+    @Test fun `protocol-only output is empty after the display guard`() {
+        assertEquals("", FinalAnswerSanitizer.clean("""{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}"""))
+        assertEquals("", FinalAnswerSanitizer.clean("""{"omni_call": }"""))
+    }
+
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
-        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}}\nSubmitted calls:
+        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}}
+Submitted calls:
 {"name":"semanticui","arguments":{"query":"chat"}}
 After"""
         val clean = FinalAnswerSanitizer.clean(raw)
