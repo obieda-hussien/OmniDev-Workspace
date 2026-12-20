@@ -159,6 +159,8 @@ class ChatViewModel(
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+    private val _agentStatusLabel = MutableStateFlow<String?>(null)
+    val agentStatusLabel: StateFlow<String?> = _agentStatusLabel.asStateFlow()
     private val activeRunId = AtomicLong(0L)
     internal data class WhatsAppWatchSetup(val sessionId: Long, val request: WhatsAppWatchCommand)
     private val _whatsAppWatchSetup = MutableStateFlow<WhatsAppWatchSetup?>(null)
@@ -283,9 +285,7 @@ class ChatViewModel(
                     append(" · run ").append(formatAgentElapsed(runElapsed))
                     if (statusWaitingForModel && stepElapsed >= 60_000L) append(" · Still waiting on model")
                 }
-                _uiState.update { state ->
-                    if (state.isProcessing && runId == activeRunId.get()) state.copy(agentStatus = rendered) else state
-                }
+                if (runId == activeRunId.get()) _agentStatusLabel.value = rendered
                 delay(1_000L)
             }
         }
@@ -297,6 +297,7 @@ class ChatViewModel(
         if (resetStep) statusStepStartedAtMs = System.currentTimeMillis()
         val now = System.currentTimeMillis()
         val rendered = "$label · step ${formatAgentElapsed(now - statusStepStartedAtMs)} · run ${formatAgentElapsed(now - statusRunStartedAtMs)}"
+        _agentStatusLabel.value = rendered
         _uiState.update { if (it.isProcessing) it.copy(agentStatus = rendered) else it }
     }
 
