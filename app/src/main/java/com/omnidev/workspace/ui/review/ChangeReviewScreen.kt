@@ -79,7 +79,11 @@ fun PendingChangesPill(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (pending.isEmpty()) "Run in progress" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed",
+                    when {
+                        isProcessing && pending.isNotEmpty() -> "Run in progress · ${pending.size} file${if (pending.size == 1) "" else "s"} changed"
+                        isProcessing -> "Run in progress"
+                        else -> "${pending.size} file${if (pending.size == 1) "" else "s"} changed"
+                    },
                     style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
                     fontWeight = FontWeight.SemiBold
                 )
