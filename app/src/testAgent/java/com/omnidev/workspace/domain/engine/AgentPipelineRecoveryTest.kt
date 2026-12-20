@@ -111,13 +111,15 @@ class AgentPipelineRecoveryTest {
 
 
     @Test fun `a refused WhatsApp UI action ends as not performed rather than a promise`() = runTest {
+        var toolExecutions = 0
         val tools = object : ToolManager {
             override fun getToolDefinitions() = WhatsAppTool.getToolDefinitions()
             override suspend fun executeTool(
                 name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?
-            ): ToolExecutionResult = WhatsAppTool.execute(
-                null, null, null, null, arguments, scopePath
-            )
+            ): ToolExecutionResult {
+                toolExecutions++
+                return WhatsAppTool.execute(null, null, null, null, arguments, scopePath)
+            }
         }
         var round = 0
         val pipeline = AgentPipeline(tools, completionProvider = {
@@ -132,11 +134,12 @@ class AgentPipelineRecoveryTest {
             scopePath = "/tmp"
         ).toList()
 
+        assertEquals(1, toolExecutions)
+        assertEquals(2, round)
         assertTrue(events.filterIsInstance<AgentEvent.FinalAnswer>().isEmpty())
         val terminal = events.filterIsInstance<AgentEvent.Error>().single()
-        assertTrue(terminal.message.contains("Nothing was opened or changed") ||
-            terminal.message.contains("did not happen") ||
-            terminal.message.contains("unavailable"))
+        assertTrue(terminal.message.contains("unavailable"))
+        assertTrue(terminal.message.contains("Nothing was opened or changed"))
         assertFalse(terminal.message.contains("I'll open WhatsApp"))
     }
 
