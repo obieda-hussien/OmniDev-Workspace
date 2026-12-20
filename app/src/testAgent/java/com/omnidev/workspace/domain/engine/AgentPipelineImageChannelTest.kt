@@ -118,4 +118,77 @@ class AgentPipelineImageChannelTest {
         assertTrue(toolImages(requests[1]).isNotEmpty())
         assertTrue(toolImages(requests[2]).isEmpty())
     }
+
+    @Test fun `a video frame from an earlier round is not re-sent either`() = runTest {
+        registerVisionModel("OPENAI::vision-test")
+        val requests = mutableListOf<CompletionRequest>()
+        val tools = object : ToolManager {
+            override fun getToolDefinitions(): List<ToolDefinition> = listOf(
+                ToolDefinition("learned_routine", "learned_routine", listOf(ToolParameter("action", "string", "Action", false)))
+            )
+
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) =
+                ToolExecutionResult("Video sample only.", images = listOf(ToolImage("image/jpeg", jpeg, "video-sample.jpg")))
+        }
+        val pipeline = AgentPipeline(
+            tools,
+            completionProvider = { request ->
+                requests += request
+                when (requests.size) {
+                    1 -> CompletionResponse("", listOf(ToolCall("call-1", "learned_routine", mapOf("action" to "video_frame"))))
+                    2 -> CompletionResponse("", listOf(toolCall("call-2")))
+                    else -> CompletionResponse("Done")
+                }
+            },
+            config = AgentConfig(maxIterations = 4, enableRetry = false, enableMemoryTrimming = false)
+        )
+
+        pipeline.execute("Sample the routine video", modelId = "OPENAI::vision-test", scopePath = "/tmp").toList()
+
+        // The frame the extractor stamps as routine-video: must reach the model once and then be dropped.
+        assertTrue(toolImages(requests[1]).size == 1)
+        assertTrue(toolImages(requests[1]).single().uri.startsWith("routine-video:"))
+        assertTrue(toolImages(requests[2]).isEmpty())
+    }
+
+    @Test fun `a fresh image replaces the previous one instead of joining it`() = runTest {
+        registerVisionModel("OPENAI::vision-test")
+        val requests = mutableListOf<CompletionRequest>()
+        var call = 0
+        val tools = object : ToolManager {
+            override fun getToolDefinitions(): List<ToolDefinition> = listOf(
+                ToolDefinition("read_file", "read_file", listOf(ToolParameter("path", "string", "Path", false)))
+            )
+
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
+                call++
+                return ToolExecutionResult("Captured", images = listOf(ToolImage("image/jpeg", if (call == 1) "FIRST" else "SECOND", "shot-$call.jpg")))
+            }
+        }
+        val pipeline = AgentPipeline(
+            tools,
+            completionProvider = { request ->
+                requests += request
+                when (requests.size) {
+                    1 -> CompletionResponse("", listOf(toolCall("call-1")))
+                    2 -> CompletionResponse("", listOf(toolCall("call-2")))
+                    else -> CompletionResponse("Done")
+                }
+            },
+            config = AgentConfig(maxIterations = 4, enableRetry = false, enableMemoryTrimming = false)
+        )
+
+        pipeline.execute("Look twice", modelId = "OPENAI::vision-test", scopePath = "/tmp").toList()
+
+        // Two images in the third request would mean the first one leaked alongside the new one.
+        val images = toolImages(requests[2])
+        assertTrue(images.size == 1)
+        assertTrue(images.single().base64Data == "SECOND")
+    }
+
+    @Test fun `both evidence schemes are recognised as a tool image`() {
+        assertTrue(AgentPipeline.isToolImageUri("tool-image:read_file"))
+        assertTrue(AgentPipeline.isToolImageUri("routine-video:sample"))
+        assertFalse(AgentPipeline.isToolImageUri("file:///tmp/photo.jpg"))
+    }
 }
