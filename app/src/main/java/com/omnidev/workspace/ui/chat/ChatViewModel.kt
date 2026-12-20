@@ -1542,13 +1542,12 @@ class ChatViewModel(
             )
             // Nothing the runtime printed for its own use reaches the chat as the answer: tool
             // envelopes, run-log lines and tool calls written as JSON are stripped here.
-            val raw = result.content
-            val answer = if (com.omnidev.workspace.domain.engine.FinalAnswerSanitizer.stripToolCallObjects(raw).trim() == raw.trim()) raw
-                else com.omnidev.workspace.domain.engine.FinalAnswerSanitizer.clean(raw)
-            val delivered = answer.ifBlank { "I could not produce an answer for that. Try again, or rephrase it." }
-            savedMessage = savedMessage.copy(content = delivered, executionRequest = result.request, titleReplyComplete = result.request == null)
+            // ChatToolLoop owns final-answer sanitation because it still has the original
+            // request and this run's tool evidence. Do not run a second, source-blind pass here.
             runEntries = runEntries + AgentConsoleEntry.ReplyEntry()
-            chatRepository?.updateRun(rowId, savedMessage, runEntries, titleSessionId = sessionId)
+            savedMessage = persistQueuedRunAnswer(result, savedMessage) { delivered ->
+                chatRepository?.updateRun(rowId, delivered, runEntries, titleSessionId = sessionId)
+            }
             chatRepository?.updateSessionRunStatus(sessionId, STATUS_COMPLETED)
 
             if (runId == activeRunId.get()) {
