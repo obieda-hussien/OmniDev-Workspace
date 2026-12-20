@@ -39,12 +39,14 @@ object ToolTextProtocol {
                     toolResults = emptyList(), toolCalls = emptyList()
                 )
                 message.toolCalls.isNotEmpty() && (!textCallsOnly || message.toolCalls.any { it.textProtocol }) -> message.copy(
-                    content = message.content + "\nSubmitted calls:\n" + message.toolCalls.joinToString("\n") { call ->
+                    content = (message.content + "\n" + message.toolCalls.joinToString("\n") { call ->
                         buildJsonObject {
-                            put("name", call.name)
-                            putJsonObject("arguments") { call.arguments.forEach { (key, value) -> put(key, value) } }
+                            putJsonObject("omni_tool_call") {
+                                put("name", call.name)
+                                putJsonObject("arguments") { call.arguments.forEach { (key, value) -> put(key, value) } }
+                            }
                         }.toString()
-                    }, toolCalls = emptyList()
+                    }).trim(), toolCalls = emptyList()
                 )
                 message.role == MessageRole.TOOL && !textCallsOnly -> message.copy(role = MessageRole.USER)
                 else -> message
