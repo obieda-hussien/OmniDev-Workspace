@@ -67,6 +67,10 @@ data class ToolParameter(
  * failures from transport failures instead of treating "process exit 0" as
  * proof that the requested operation succeeded.
  */
+/** What a tool result says when the run's model cannot receive an image at all. */
+const val TOOL_IMAGE_UNSUPPORTED =
+    "Selected model cannot view images. Use a vision model or review samples locally."
+
 /**
  * An image a tool captured, carried beside its text instead of inside it.
  *

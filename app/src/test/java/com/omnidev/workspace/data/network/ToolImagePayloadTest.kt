@@ -63,6 +63,8 @@ class ToolImagePayloadTest {
             "data:image/jpeg;base64,$base64",
             imageTurn[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
         )
+        // The turn names its images, so two tools in one round stay distinguishable.
+        assertTrue(imageTurn[0].jsonObject["text"]!!.jsonPrimitive.content.contains("screenshot.jpg"))
     }
 
     @Test fun theToolTurnKeepsOnlyTheMarkerAndNeverTheBytes() {
@@ -91,5 +93,18 @@ class ToolImagePayloadTest {
 
         assertTrue(candidates.isNotEmpty())
         assertTrue(candidates.all { it.supportsVision })
+    }
+
+    @Test fun anthropicPutsTheToolResultBeforeTheImage() {
+        val messages = CompletionService().anthropicMessages(requestWithToolImage())
+
+        val turn = messages.last()
+        val blocks = turn.content as JsonArray
+        assertEquals("user", turn.role)
+        // Anthropic rejects a turn whose tool_result does not lead it.
+        assertEquals("tool_result", blocks[0].jsonObject["type"]!!.jsonPrimitive.content)
+        val imageIndex = blocks.indexOfFirst { it.jsonObject["type"]!!.jsonPrimitive.content == "image" }
+        assertTrue(imageIndex > 0)
+        assertEquals(base64, blocks[imageIndex].jsonObject["source"]!!.jsonObject["data"]!!.jsonPrimitive.content)
     }
 }

@@ -1,7 +1,5 @@
 package com.omnidev.workspace.domain.engine
 
-import com.omnidev.workspace.data.model.AttachmentMediaType
-import com.omnidev.workspace.data.model.AttachmentMeta
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.CompletionResponse
@@ -15,7 +13,6 @@ import com.omnidev.workspace.data.tools.ToolManager
 import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.tools.ToolParameter
 import com.omnidev.workspace.data.tools.ToolFallbackPlan
-import com.omnidev.workspace.registry.ModelRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,13 +42,6 @@ class ChatToolLoop(
         /** A temporary remote failure is retried this many times before it is reported. */
         private const val TRANSIENT_RETRIES = 2
         private const val TRANSIENT_BACKOFF_MS = 400L
-
-        /** What the model is told when a tool image travels beside its text. */
-        private const val TOOL_IMAGE_MARKER = "image attached for model inspection"
-
-        /** What the model is told when it cannot receive the image at all. */
-        internal const val TOOL_IMAGE_UNSUPPORTED =
-            "Selected model cannot view images. Use a vision model or review samples locally."
 
         /** Failures that prove the call did not take effect, so repeating it is safe. */
         internal fun isTransient(classification: String?): Boolean {
@@ -92,10 +82,6 @@ class ChatToolLoop(
             ?: base.messages.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty())
     ): Result {
         val userRequest = base.messages.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty()
-        // A tool image is only worth carrying when this run's model can see one.
-        val visionCapable = runCatching {
-            (ModelRegistry.findModelById(base.modelId) ?: ModelRegistry.getModelById(base.modelId)).supportsVision
-        }.getOrDefault(false)
         val startedAt = System.currentTimeMillis()
         var roundsObserved = 0
         var calls = 0
@@ -341,7 +327,6 @@ class ChatToolLoop(
                     trigger = AdaptiveModeRouter.Trigger.CHAT_CAPABILITY_GAP.name))
             }
             var madeProgress = false
-            val roundImages = mutableListOf<AttachmentMeta>()
             for ((callIndex, call) in response.toolCalls.withIndex()) {
                 event(AgentEvent.ToolExecution(call.name, call.arguments, round))
                 val validationError = batchErrors[callIndex]
@@ -462,26 +447,7 @@ class ChatToolLoop(
                     }
                 } else madeProgress = true
                 evidence += modelSafe.output.take(12_000)
-                val carried = modelSafe.images.takeIf { visionCapable }.orEmpty()
-                roundImages += carried.map { image ->
-                    AttachmentMeta(
-                        uri = "tool-image:${call.name}",
-                        mimeType = image.mimeType,
-                        fileName = image.label,
-                        sizeBytes = image.base64.length * 3L / 4L,
-                        mediaType = AttachmentMediaType.IMAGE,
-                        base64Data = image.base64
-                    )
-                }
-                val output = buildString {
-                    append(modelSafe.output.take(12_000))
-                    if (modelSafe.images.isNotEmpty()) {
-                        // The bytes never become text; the model gets the image itself, or the reason it cannot.
-                        append('\n')
-                        append(if (carried.isEmpty()) TOOL_IMAGE_UNSUPPORTED
-                        else "[${carried.size} $TOOL_IMAGE_MARKER]")
-                    }
-                }
+                val output = modelSafe.output.take(12_000)
                 event(AgentEvent.ToolResult(call.name, output, modelSafe.isError, round))
                 results += ToolCallResult(
                     call.id,
@@ -499,8 +465,7 @@ class ChatToolLoop(
                 MessageRole.TOOL,
                 results.joinToString("\n") { it.output } +
                     if (!madeProgress) "\nNo verified progress in this batch. Correct the schema or choose a different permitted route. Retry only safe reads, and verify uncertain mutations before any replay. Continue independent steps." else "",
-                toolResults = results,
-                attachments = roundImages
+                toolResults = results
             )
         }
 
