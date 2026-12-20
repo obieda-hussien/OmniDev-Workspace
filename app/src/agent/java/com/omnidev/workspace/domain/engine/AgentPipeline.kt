@@ -238,7 +238,7 @@ When improving: keep every other sentence, the structure, the language and the l
         messages: List<ChatMessage>,
         onUsage: suspend (Int) -> Unit,
         onReflecting: suspend (Int) -> Unit
-    ): String {
+    ): FinalAnswerDisplay {
         suspend fun critique() = maybeCritique(
             draft = response.content,
             originalUserMessage = steering?.objective(userMessage, revision) ?: userMessage,
@@ -257,15 +257,15 @@ When improving: keep every other sentence, the structure, the language and the l
         }
         // Only observed tool outcomes can support a claim of files or completion.
         val toolResults = messages.filter { it.role == MessageRole.TOOL }.flatMap { it.toolResults }
-        val cleaned = FinalAnswerSanitizer.clean(
+        val display = FinalAnswerSanitizer.prepare(
             critiquedContent,
             sequenceOf(userMessage, steering?.objective(userMessage, revision) ?: userMessage) +
                 toolResults.asSequence().map { it.output }
         )
         val groundingNote = if (runtimeBackends.hasBlocks()) "" else evidenceLedger.groundingNote(
-            cleaned, toolResults.takeLast(256)
+            display.content, toolResults.takeLast(256)
         )
-        return if (groundingNote.isBlank()) cleaned else cleaned + "\n\n" + groundingNote
+        return if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
     }
 
     fun execute(
@@ -754,7 +754,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     thinkingContent = response.thinkingContent
                 )
 
-                val finalContent = try {
+                val finalDisplay = try {
                     renderVerifiedFinalContent(
                         response = response, userMessage = userMessage,
                         steering = steering, revision = revision,
@@ -787,6 +787,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     send(AgentEvent.PhaseChanged(AgentExecutionPhase.REPORT,
                         "Learned a draft: ${draft.name}. Review it in Agent Skills to enable local replay."))
                 }
+                val finalContent = finalDisplay.content
                 if (finalContent != messages.last().content) messages[messages.lastIndex] = messages.last().copy(content = finalContent)
                 phase(AgentExecutionPhase.REPORT, evidenceLedger.fin.reportDetail(runtimeBackends.hasBlocks()))
                 val finalOutcome = evidenceLedger.fin.episodeOutcome(runtimeBackends.hasBlocks())
@@ -797,7 +798,9 @@ When improving: keep every other sentence, the structure, the language and the l
                         totalIterations = iteration,
                         totalTokensUsed = totalTokensUsed,
                         conversationHistory = messages.toList(),
-                        completion = evidenceLedger.fin.report()
+                        completion = evidenceLedger.fin.report(),
+                        protocolOnly = finalDisplay.protocolOnly,
+                        failureReason = finalDisplay.failureReason
                     )
                 )
                 return@channelFlow
