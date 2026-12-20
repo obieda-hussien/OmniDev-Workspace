@@ -25,7 +25,7 @@ class FinalAnswerSanitizerTest {
             """{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}""",
             """{"omni_call": }"""
         )) {
-            val display = FinalAnswerSanitizer.prepare(raw)
+            val display = FinalAnswerSanitizer.prepare(raw, emptySequence())
             assertEquals("", display.content)
             assertTrue(display.protocolOnly)
             assertNotNull(display.failureReason)
@@ -33,7 +33,7 @@ class FinalAnswerSanitizerTest {
     }
 
     @Test fun `prose surrounding a protocol envelope remains a user answer`() {
-        val display = FinalAnswerSanitizer.prepare("""Opening chat now. {"tool_call":{"name":"semanticui","arguments":{}}}""")
+        val display = FinalAnswerSanitizer.prepare("""Opening chat now. {"tool_call":{"name":"semanticui","arguments":{}}}""", emptySequence())
         assertEquals("Opening chat now.", display.content)
         assertFalse(display.protocolOnly)
         assertNull(display.failureReason)
