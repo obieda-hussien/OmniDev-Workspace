@@ -41,12 +41,12 @@ class FinalAnswerSanitizerTest {
 
     @Test fun `removing tool objects preserves authored paragraph breaks`() {
         val raw = "First paragraph.\n\n{\"tool_call\":{\"name\":\"read_file\",\"arguments\":{}}}\n\nSecond paragraph."
-        assertEquals("First paragraph.\n\nSecond paragraph.", FinalAnswerSanitizer.clean(raw))
+        assertEquals("First paragraph.\n\nSecond paragraph.", FinalAnswerSanitizer.clean(raw, emptySequence()))
     }
 
     @Test fun `inline protocol fragments leave one separating space`() {
         val raw = """Before {"omni_tool_call":{"name":"lookup","arguments":{}}} middle"""
-        val clean = FinalAnswerSanitizer.clean(raw)
+        val clean = FinalAnswerSanitizer.clean(raw, emptySequence())
         assertEquals("Before middle", clean)
         assertFalse(clean.contains("\n"))
     }
@@ -55,8 +55,8 @@ class FinalAnswerSanitizerTest {
         val envelope = """{"tool_call":{"name":"lookup","arguments":{}}}"""
         val code = "    val answer = 42\n    println(answer)"
         val raw = "First paragraph.\n\n$envelope\n\n$code"
-        assertEquals("First paragraph.\n\n$code", FinalAnswerSanitizer.clean(raw))
-        assertTrue(FinalAnswerSanitizer.clean(raw).contains("    val answer = 42\n    println(answer)"))
+        assertEquals("First paragraph.\n\n$code", FinalAnswerSanitizer.clean(raw, emptySequence()))
+        assertTrue(FinalAnswerSanitizer.clean(raw, emptySequence()).contains("    val answer = 42\n    println(answer)"))
     }
 
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
@@ -64,7 +64,7 @@ class FinalAnswerSanitizerTest {
 Submitted calls:
 {"name":"semanticui","arguments":{"query":"chat"}}
 After"""
-        val clean = FinalAnswerSanitizer.clean(raw)
+        val clean = FinalAnswerSanitizer.clean(raw, emptySequence())
         assertEquals("Before middle\nAfter", clean)
         assertFalse(clean.contains("Submitted calls"))
         assertFalse(clean.contains("arguments"))
@@ -115,12 +115,12 @@ After"""
     @Test fun protocolCleanupPreservesIndentedCodeAndDoesNotRespacePlainAnswers() {
         val code = "    val answer = 42\n    println(answer)"
         val answerWithEnvelope = "Intro.\n\n{\"tool_call\":{\"name\":\"lookup\",\"arguments\":{}}}\n\nCode:\n$code\n\nDone."
-        val cleaned = FinalAnswerSanitizer.clean(answerWithEnvelope)
+        val cleaned = FinalAnswerSanitizer.clean(answerWithEnvelope, emptySequence())
         assertTrue(cleaned.contains(code))
         assertEquals("Intro.\n\nCode:\n$code\n\nDone.", cleaned)
 
         val indentedWithoutEnvelope = "Intro.\n\nCode:\n$code\n\nDone."
-        assertEquals(indentedWithoutEnvelope, FinalAnswerSanitizer.clean(indentedWithoutEnvelope))
+        assertEquals(indentedWithoutEnvelope, FinalAnswerSanitizer.clean(indentedWithoutEnvelope, emptySequence()))
     }
 
     @Test fun activeObjectStripperRemovesTaggedBareWrappersAndBraceMatchedNestedCalls() {
