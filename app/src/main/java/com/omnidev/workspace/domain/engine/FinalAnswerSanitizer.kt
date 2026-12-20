@@ -148,7 +148,7 @@ object FinalAnswerSanitizer {
 
     /** Removes `{"omni_tool_call": ...}` objects by brace matching (strings and escapes respected). */
     private fun stripBareEnvelopes(text: String): String {
-        val key = Regex("\\{\\s*\"omni_tool_call\"")
+        val key = Regex("\\{\\s*\"(?:omni_tool_call|omni_call|omnitool/call|tool_call)\"")
         var out = text
         while (true) {
             val start = key.find(out)?.range?.first ?: return out
