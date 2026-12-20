@@ -41,7 +41,7 @@ class FinalAnswerSanitizerTest {
 
     @Test fun `removing tool objects preserves authored paragraph breaks`() {
         val raw = "First paragraph.\n\n{\"tool_call\":{\"name\":\"read_file\",\"arguments\":{}}}\n\nSecond paragraph."
-        assertEquals("First paragraph.\\n\\nSecond paragraph.", FinalAnswerSanitizer.clean(raw))
+        assertEquals("First paragraph.\n\nSecond paragraph.", FinalAnswerSanitizer.clean(raw))
     }
 
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
