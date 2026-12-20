@@ -193,7 +193,6 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
 @Composable
 internal fun ChatConversation(
     state: ChatUiState,
-    agentStatusLabelFlow: StateFlow<String?>? = null,
     onInputChanged: (String) -> Unit = {}, onSend: () -> Unit = {}, onStop: () -> Unit = {},
     onModeSelected: (OmniMode) -> Unit = {}, onOpenConversations: () -> Unit = {}, onNewConversation: () -> Unit = {},
     onExportConversation: () -> Unit = {},
@@ -215,7 +214,8 @@ internal fun ChatConversation(
     onReconcileTeam: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRefreshTeams: () -> Unit = {},
     onReviewTeamIntervention: (String, String) -> Unit = { _, _ -> },
-    onChoosePhoto: (() -> Unit)? = null
+    onChoosePhoto: (() -> Unit)? = null,
+    agentStatusLabelFlow: StateFlow<String?>? = null
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
