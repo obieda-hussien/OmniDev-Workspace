@@ -1547,6 +1547,7 @@ class ChatViewModel(
             runEntries = runEntries + AgentConsoleEntry.ReplyEntry()
             savedMessage = persistQueuedRunAnswer(result, savedMessage) { delivered ->
                 chatRepository?.updateRun(rowId, delivered, runEntries, titleSessionId = sessionId)
+                Unit
             }
             chatRepository?.updateSessionRunStatus(sessionId, STATUS_COMPLETED)
 
