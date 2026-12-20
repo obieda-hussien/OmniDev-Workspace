@@ -46,7 +46,7 @@ object ToolTextProtocol {
                                 putJsonObject("arguments") { call.arguments.forEach { (key, value) -> put(key, value) } }
                             }
                         }.toString()
-                    }).trim(), toolCalls = emptyList() toolCalls = emptyList()
+                    }).trim(), toolCalls = emptyList()
                 )
                 message.role == MessageRole.TOOL && !textCallsOnly -> message.copy(role = MessageRole.USER)
                 else -> message
