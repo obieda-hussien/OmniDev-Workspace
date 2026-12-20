@@ -14,6 +14,8 @@ internal object ToolFailurePivot {
             when {
                 classification == "MUTATION_OUTCOME_UNKNOWN" ->
                     hints += "A mutation may already have happened. Inspect its actual state using a read-only tool; do not resend it through another tool or format without verification."
+                classification == com.omnidev.workspace.domain.engine.RunEvidenceLedger.POSTCONDITION_FAILED ->
+                    hints += "The action ran but the goal it declared was not observed. Inspect the current state before deciding: the action may have missed, the target may still be loading, or the goal needs a different route. Do not repeat the same action blindly."
                 classification in setOf("USER_ACTION_REQUIRED", "CONFIRMATION_REQUIRED", "PERMISSION_DENIED", "TOOL_POLICY_DENIED", "ANDROID_PERMISSION_DENIED", "TIER_DENIED", "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED") ->
                     hints += "Respect the authorization boundary. Do not bypass it with a shell, another account or an alternate integration. Continue only permitted independent steps."
                 AndroidCommandFailurePolicy.shouldStop(call.name, result) ->

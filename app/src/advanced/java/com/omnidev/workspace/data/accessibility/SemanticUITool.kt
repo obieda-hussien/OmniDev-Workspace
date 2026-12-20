@@ -2,10 +2,17 @@ package com.omnidev.workspace.data.accessibility
 
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import com.omnidev.workspace.data.tools.ActionPostcondition
+import com.omnidev.workspace.data.tools.ParseOutcome
+import com.omnidev.workspace.data.tools.PostconditionVerdict
+import com.omnidev.workspace.data.tools.PostconditionWaiter
 import com.omnidev.workspace.data.tools.ShizukuCommandTool
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolParameter
+import com.omnidev.workspace.data.tools.UiSnapshot
+import com.omnidev.workspace.data.tools.evaluate
+import com.omnidev.workspace.data.tools.nodeStateHolds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -32,7 +39,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Improvements to existing actions:
  * ─────────────────────────────────────────────────────────────────────────────
- * • Each `click` checks whether the UI changed afterward
+ * • `click`, `force_click` and `tap_xy` declare what the screen must show afterwards, and the runtime
+ *   checks that goal against a fresh parse. "Something changed" is never accepted as success
  * • `type` supports clear_first to remove existing text
  * • `dump_tree` returns a summary, detected forms and navigation elements
  */
@@ -40,7 +48,9 @@ object SemanticUITool {
 
     private const val ACCESSIBILITY_SERVICE_MAX_WAIT_MS = 7_000L
     private const val DEFAULT_WAIT_TIMEOUT_MS = 10_000L
-    private const val POST_ACTION_VERIFY_MS = 700L
+    /** How long a declared goal gets to appear before the action is reported as not having reached it. */
+    private const val POSTCONDITION_TIMEOUT_MS = PostconditionWaiter.DEFAULT_TIMEOUT_MS
+    private const val POSTCONDITION_POLL_MS = PostconditionWaiter.DEFAULT_POLL_MS
 
     @Volatile
     private var lastParseResult: SemanticTreeParser.ParseResult? = null
@@ -65,8 +75,9 @@ Available actions:
 • describe     — Describe an element semantically
 • verify       — Check an element's state
 
-⚡ Interaction:
+⚡ Interaction (postcondition required, see below):
 • click / long_click — Click or long-click by node_id
+  click, force_click and tap_xy must say what the screen will show afterwards
 • type          — Type text in an input field
 • scroll        — Scroll a node
 • smart_fill    — Fill a form using a {nodeId: text} map
@@ -100,8 +111,16 @@ Available actions:
                     "Timeout in milliseconds for wait_for (default: 10000)"),
                 ToolParameter("clear_first", "string",
                     "true to clear the field before type"),
-                ToolParameter("verify_change", "string",
-                    "false to disable the post-click UI change check"),
+                ToolParameter("postcondition", "object",
+                    "What must be true after this action, checked by the runtime against the screen. " +
+                        "Required for click, force_click and tap_xy. Exactly one key: " +
+                        "{\"appears\":\"Wi-Fi\"} text that must now be on screen; " +
+                        "{\"disappears\":\"Loading\"} text that must now be gone; " +
+                        "{\"node_state\":{\"node_id\":\"N3\",\"state\":\"checked\"}} state the same node must now " +
+                        "have (checked/unchecked/focused/enabled/disabled/visible/clickable/editable). " +
+                        "Name the state you expect AFTER the action; a goal that already holds is refused.",
+                    required = false,
+                    requiredForActions = listOf("click", "force_click", "tap_xy")),
                 ToolParameter("form_data", "string",
                     "JSON: {\"N1\":\"text1\",\"N2\":\"text2\"} for smart_fill"),
                 ToolParameter("chain_steps", "string",
@@ -145,7 +164,7 @@ Available actions:
             when (action.lowercase()) {
                 "dump_tree"    -> dumpTree()
                 "get_summary"  -> getSummary()
-                "click"        -> clickNode(params["node_id"], params["verify_change"] != "false")
+                "click"        -> clickNode(params["node_id"], params["postcondition"])
                 "long_click"   -> longClickNode(params["node_id"])
                 "type"         -> typeText(params["node_id"], params["text"], params["clear_first"] == "true")
                 "scroll"       -> scrollNode(params["node_id"], params["direction"])
@@ -161,8 +180,8 @@ Available actions:
                 "home"         -> pressHome()
                 "recents"      -> pressRecents()
                 "swipe"        -> swipe(params["direction"], params["duration_ms"], params["distance_ratio"], params["node_id"])
-                "tap_xy"       -> tapXY(params["x"], params["y"])
-                "force_click"      -> forceClick(params["node_id"])
+                "tap_xy"       -> tapXY(params["x"], params["y"], params["postcondition"])
+                "force_click"      -> forceClick(params["node_id"], params["postcondition"])
                 "force_long_click" -> forceLongClick(params["node_id"])
                 "force_type"       -> forceType(params["text"], params["node_id"])
                 "record_start"     -> startRecording(params["macro_name"])
@@ -403,24 +422,8 @@ Available actions:
         if (node.isPassword || node.viewIdResourceName?.substringAfterLast('/') in setOf("pinEntry", "passwordEntry"))
             return ToolExecutionResult("Protected input: value unavailable.", true)
 
-        val exists = true
-        val stateMatch = when (expectedState?.lowercase()) {
-            "checked"  -> node.isChecked
-            "unchecked"-> !node.isChecked
-            "focused"  -> node.isFocused
-            "enabled"  -> node.isEnabled
-            "disabled" -> !node.isEnabled
-            "visible"  -> node.isVisibleToUser
-            "clickable"-> node.isClickable
-            "editable" -> node.isEditable
-            null       -> true
-            else       -> {
-                val text = node.text?.toString() ?: ""
-                val desc = node.contentDescription?.toString() ?: ""
-                text.contains(expectedState, ignoreCase = true) ||
-                        desc.contains(expectedState, ignoreCase = true)
-            }
-        }
+        val stateMatch = if (expectedState.isNullOrBlank()) true
+        else nodeStateHolds(node.toUiNode(nodeId), expectedState)
 
         return ToolExecutionResult(
             if (stateMatch) "✅ [$nodeId] Verification passed${expectedState?.let { ": $it" } ?: ""}"
@@ -462,28 +465,22 @@ Available actions:
 
     // ── Enhanced basic actions ──────────────────────────────────────────
 
-    private suspend fun clickNode(nodeId: String?, verifyChange: Boolean = true): ToolExecutionResult {
+    private suspend fun clickNode(nodeId: String?, postconditionRaw: String?): ToolExecutionResult {
         if (nodeId.isNullOrBlank()) return ToolExecutionResult("Provide 'node_id'.", isError = true)
+        val postcondition = when (val parsed = ActionPostcondition.parse(postconditionRaw)) {
+            is ParseOutcome.Invalid -> return invalidPostcondition(parsed.reason)
+            is ParseOutcome.Parsed -> parsed.postcondition
+        }
+        // Resolved against the tree the model actually looked at, so a click never silently retargets.
         val node = resolveNode(nodeId) ?: return ToolExecutionResult(
             "[$nodeId] Not found. Use dump_tree to refresh the tree.", isError = true)
+        alreadyTrue(postcondition)?.let { return it }
 
-        val preTime = AccessibilityStateManager.lastUpdateTime.value
         val service = OmniAccessibilityService.instance
             ?: return ToolExecutionResult("Accessibility service is inactive.", isError = true)
 
-        val success = service.clickNode(node)
-        if (!success) return ToolExecutionResult("❌ Failed to click [$nodeId].", isError = true)
-
-        if (verifyChange) {
-            delay(POST_ACTION_VERIFY_MS.toLong())
-            val postTime = AccessibilityStateManager.lastUpdateTime.value
-            val changed = postTime > preTime
-            return ToolExecutionResult(
-                if (changed) "✅ Clicked [$nodeId]; the UI changed"
-                else "✅ Clicked [$nodeId]; the UI did not change, which may be expected"
-            )
-        }
-        return ToolExecutionResult("✅ Clicked [$nodeId]")
+        if (!service.clickNode(node)) return ToolExecutionResult("❌ Failed to click [$nodeId].", isError = true)
+        return awaitPostcondition("clicked [$nodeId]", postcondition)
     }
 
     private fun longClickNode(nodeId: String?): ToolExecutionResult {
@@ -563,13 +560,18 @@ Available actions:
         else ToolExecutionResult("❌ $name failed.", isError = true)
     }
 
-    private fun tapXY(x: String?, y: String?): ToolExecutionResult {
+    private suspend fun tapXY(x: String?, y: String?, postconditionRaw: String?): ToolExecutionResult {
         val xVal = x?.toFloatOrNull() ?: return ToolExecutionResult("Invalid x coordinate.", isError = true)
         val yVal = y?.toFloatOrNull() ?: return ToolExecutionResult("Invalid y coordinate.", isError = true)
+        val postcondition = when (val parsed = ActionPostcondition.parse(postconditionRaw)) {
+            is ParseOutcome.Invalid -> return invalidPostcondition(parsed.reason)
+            is ParseOutcome.Parsed -> parsed.postcondition
+        }
         val service = OmniAccessibilityService.instance
             ?: return ToolExecutionResult("Accessibility service is inactive.", isError = true)
-        return if (service.tapAtCoordinates(xVal, yVal)) ToolExecutionResult("✅ Tapped at ($xVal, $yVal)")
-        else ToolExecutionResult("❌ Tap failed.", isError = true)
+        alreadyTrue(postcondition)?.let { return it }
+        if (!service.tapAtCoordinates(xVal, yVal)) return ToolExecutionResult("❌ Tap failed.", isError = true)
+        return awaitPostcondition("tapped at ($xVal, $yVal)", postcondition)
     }
 
     private fun swipe(direction: String?, durationMs: String?, distanceRatio: String?, nodeId: String?): ToolExecutionResult {
@@ -609,11 +611,18 @@ Available actions:
         return ToolExecutionResult(result, isError = result.startsWith("❌"))
     }
 
-    private suspend fun forceClick(nodeId: String?): ToolExecutionResult {
+    private suspend fun forceClick(nodeId: String?, postconditionRaw: String?): ToolExecutionResult {
         if (nodeId.isNullOrBlank()) return ToolExecutionResult("Provide 'node_id'.", isError = true)
+        val postcondition = when (val parsed = ActionPostcondition.parse(postconditionRaw)) {
+            is ParseOutcome.Invalid -> return invalidPostcondition(parsed.reason)
+            is ParseOutcome.Parsed -> parsed.postcondition
+        }
         val node = resolveNode(nodeId) ?: return ToolExecutionResult("[$nodeId] Not found.", isError = true)
-        val result = withContext(Dispatchers.IO) { GodModeAccessibility.hybridTap(node) }
-        return ToolExecutionResult(result, isError = result.startsWith("❌"))
+        alreadyTrue(postcondition)?.let { return it }
+        // The tap no longer guesses success from a timestamp; the declared goal decides.
+        val result = withContext(Dispatchers.IO) { GodModeAccessibility.hybridTap(node, verifyChange = false) }
+        if (result.startsWith("❌")) return ToolExecutionResult(result, isError = true)
+        return awaitPostcondition("force-clicked [$nodeId]", postcondition)
     }
 
     private suspend fun forceLongClick(nodeId: String?): ToolExecutionResult {
@@ -657,6 +666,72 @@ Available actions:
 
     private fun resolveNode(nodeId: String): AccessibilityNodeInfo? =
         lastParseResult?.nodeMap?.get(nodeId.uppercase())
+
+    private fun invalidPostcondition(reason: String) = ToolExecutionResult(
+        "INVALID_TOOL_ARGUMENTS: $reason No action executed.",
+        isError = true,
+        classification = "INVALID_TOOL_ARGUMENTS",
+        retryable = false
+    )
+
+    /**
+     * A goal the screen already satisfies cannot prove that this action did anything, so it is refused
+     * before the action runs. This is the line that stops "any animation passes" from returning as
+     * "the text was already there".
+     */
+    private fun alreadyTrue(postcondition: ActionPostcondition): ToolExecutionResult? {
+        // The tree the model looked at when it exists; a fresh one when it never dumped, so a goal that
+        // was already true cannot be "confirmed" by an action that changed nothing.
+        val snapshot = lastParseResult?.toSnapshot(AccessibilityStateManager.activePackage.value)
+            ?: refreshSnapshot()
+        val verdict = postcondition.evaluate(snapshot)
+        if (verdict !is PostconditionVerdict.Held) return null
+        return ToolExecutionResult(
+            "INVALID_TOOL_ARGUMENTS: the declared goal (${postcondition.expected}) already holds before " +
+                "the action (${verdict.evidence}), so it cannot prove the action worked. Name the state you " +
+                "expect after it. No action executed.",
+            isError = true,
+            classification = "INVALID_TOOL_ARGUMENTS",
+            retryable = false
+        )
+    }
+
+    /** Waits for the declared goal and reports the comparison, never a change. */
+    private suspend fun awaitPostcondition(action: String, postcondition: ActionPostcondition): ToolExecutionResult {
+        val outcome = PostconditionWaiter.await(
+            postcondition = postcondition,
+            timeoutMs = POSTCONDITION_TIMEOUT_MS,
+            pollMs = POSTCONDITION_POLL_MS,
+            snapshot = { refreshSnapshot() }
+        )
+        return when (val verdict = outcome.verdict) {
+            is PostconditionVerdict.Held -> ToolExecutionResult(
+                "✅ $action; goal confirmed: ${verdict.evidence} after ${outcome.elapsedMs}ms",
+                verification = "postcondition held: ${postcondition.label} after ${outcome.elapsedMs}ms"
+            )
+            is PostconditionVerdict.Failed -> ToolExecutionResult(
+                "POSTCONDITION_FAILED: $action expecting ${verdict.expected}; " +
+                    "after ${outcome.elapsedMs}ms ${verdict.observed}",
+                isError = true,
+                classification = "POSTCONDITION_FAILED",
+                retryable = false,
+                verification = "postcondition failed: expected ${verdict.expected}; ${verdict.observed}"
+            )
+        }
+    }
+
+    /** Fresh parse of the current screen; it also refreshes the node map the read actions use. */
+    private fun refreshSnapshot(): UiSnapshot {
+        val packageName = AccessibilityStateManager.activePackage.value
+        val root = AccessibilityStateManager.rootNode.value ?: return UiSnapshot(packageName, emptyList())
+        val parsed = try {
+            SemanticTreeParser.parse(root, packageName, AccessibilityStateManager.activeActivity.value)
+        } catch (_: Exception) {
+            return UiSnapshot(packageName, emptyList())
+        }
+        lastParseResult = parsed
+        return parsed.toSnapshot(packageName)
+    }
 
     private suspend fun waitForAccessibilityConnection() {
         if (AccessibilityStateManager.isServiceConnected.value) return

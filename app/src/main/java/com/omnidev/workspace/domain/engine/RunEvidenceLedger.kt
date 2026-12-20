@@ -2,6 +2,8 @@ package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.tools.ActionPostcondition
+import com.omnidev.workspace.data.tools.ParseOutcome
 import com.omnidev.workspace.domain.engine.completion.EvidenceKinds
 import com.omnidev.workspace.domain.engine.completion.EvidenceRef
 import com.omnidev.workspace.domain.engine.completion.ReadContentEvidence
@@ -36,7 +38,9 @@ class RunEvidenceLedger(
         // Added for the finish protocol. Defaults keep every existing constructor call valid.
         val callId: String = "",
         val kind: EvidenceKinds.Kind = EvidenceKinds.Kind.OTHER,
-        val correctionOrigin: String? = null
+        val correctionOrigin: String? = null,
+        /** The action ran, but the goal it declared was not observed on the screen. */
+        val postconditionFailed: Boolean = false
     )
 
     private var video: VideoProgress? = null
@@ -112,7 +116,8 @@ class RunEvidenceLedger(
             evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
             callId = call.id,
             kind = kind,
-            correctionOrigin = call.correctionOrigin
+            correctionOrigin = call.correctionOrigin,
+            postconditionFailed = classification == POSTCONDITION_FAILED
         )
         if (outcome == Outcome.OK && kind == EvidenceKinds.Kind.READ) {
             extractReadContentEvidence(call.name, call.arguments, target, output, call.id.ifBlank { "#$seq" })
@@ -259,6 +264,34 @@ class RunEvidenceLedger(
         }.take(8)
     }
 
+    /**
+     * Goals a mutating action declared and did not reach, still open because no later success reached
+     * them. The finish gate reads this so a run cannot claim completion on top of an action that ran
+     * and did not achieve what it said it would.
+     */
+    @Synchronized
+    fun unresolvedPostconditionSteps(): List<String> = entries.filterIndexed { index, entry ->
+        entry.postconditionFailed && entries.drop(index + 1).none { later -> reachesGoal(entry, later) }
+    }.map { entry ->
+        "The last ${entry.tool} ${entry.target} ran but did not reach the goal it declared " +
+            "(${entry.evidence.take(160)}). Inspect the current state: the action may have missed, the target " +
+            "may still be loading, or the goal needs a different route. Do not repeat the same action blindly."
+    }
+
+    /**
+     * A later success closes the failure only when it reaches the same goal: the same call, or the same
+     * node with the same declared goal. Another action on the same node that promised something else
+     * does not prove this goal was reached.
+     */
+    private fun reachesGoal(failed: Entry, later: Entry): Boolean {
+        if (later.outcome != Outcome.OK) return false
+        if (later.tool == failed.tool && later.target == failed.target) return true
+        val node = NODE_TOKEN.find(failed.target)?.groupValues?.get(1) ?: return false
+        val goal = GOAL_TOKEN.find(failed.target)?.groupValues?.get(1) ?: return false
+        return NODE_TOKEN.find(later.target)?.groupValues?.get(1) == node &&
+            GOAL_TOKEN.find(later.target)?.groupValues?.get(1) == goal
+    }
+
     /** User-visible note appended to the final answer only when something deserves a warning. */
     @Synchronized
     fun groundingNote(
@@ -305,6 +338,10 @@ class RunEvidenceLedger(
     }
 
     companion object {
+        /** The classification a tool returns when its action ran but its declared goal did not hold. */
+        const val POSTCONDITION_FAILED = "POSTCONDITION_FAILED"
+        private val NODE_TOKEN = Regex("""node=(\S+)""")
+        private val GOAL_TOKEN = Regex("""expect=(.+)$""")
         private val nextPage = Regex("""\[Partial file; next start_line=(\d+)]$""")
         private val fileRevision = Regex("""^File SHA-256: ([0-9a-f]{64})$""", RegexOption.MULTILINE)
         internal fun githubPageReceipt(arguments: Map<String, String>, output: String): String {
@@ -332,6 +369,8 @@ class RunEvidenceLedger(
             val metadataKeys = when (toolName) {
                 "read_notifications" -> listOf("operation")
                 "app_manager_tool" -> listOf("action", "packageName")
+                // A UI action is only identifiable by the node it targeted; without it two clicks look alike.
+                "semantic_ui" -> listOf("action", "node_id")
                 else -> listOf("action", "repo", "name_pattern", "name")
             }
             val metadata = metadataKeys.mapNotNull { key ->
@@ -344,10 +383,21 @@ class RunEvidenceLedger(
                     "$key=${SensitiveObservationRedactor.redact(it.replace('\n', ' ')).take(80)}"
                 }
             }
-            val target = (listOfNotNull(path) + metadata).take(4).joinToString(" ")
+            val goal = if (toolName == "semantic_ui") {
+                arguments["postcondition"]?.let { postconditionDigest(it) }
+            } else null
+            val target = (listOfNotNull(path) + metadata + listOfNotNull(goal?.let { "expect=$it" }))
+                .take(5).joinToString(" ")
             return if (normalizedRead && successfulOutput != null) {
                 target + githubPageReceipt(arguments, successfulOutput.trim())
             } else target
+        }
+
+        /** Compact form of a declared goal, so a failure and the call that resolves it share one token. */
+        internal fun postconditionDigest(raw: String): String? = when (val parsed = ActionPostcondition.parse(raw)) {
+            is ParseOutcome.Parsed ->
+                SensitiveObservationRedactor.redact(parsed.postcondition.label).replace(Regex("\\s+"), " ").take(60)
+            is ParseOutcome.Invalid -> null
         }
 
         internal fun extractReadContentEvidence(
