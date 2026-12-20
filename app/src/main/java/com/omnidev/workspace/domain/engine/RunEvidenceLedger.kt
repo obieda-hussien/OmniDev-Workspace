@@ -274,8 +274,15 @@ class RunEvidenceLedger(
                     unverified.joinToString(", ") { "`$it`" })
             }
             if (weak.isNotEmpty()) {
-                val summary = weak.groupingBy { "${it.tool}:${it.outcome.name.lowercase()}" }.eachCount().entries
-                    .joinToString(", ") { "${it.key}×${it.value}" }
+                val summary = weak.groupBy { "${it.tool}:${it.outcome.name.lowercase()}" }.entries
+                    .joinToString(", ") { (key, group) ->
+                        val evidence = group.asSequence()
+                            .map { it.evidence }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString(" | ")
+                        "$key×${group.size}" + evidence.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()
+                    }
                 append("Tool calls with empty output or errors in this run: $summary")
             }
         }.trimEnd()
