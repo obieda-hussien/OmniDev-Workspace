@@ -74,16 +74,31 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
             onDismissRequest = { viewModel.actionConfirmation.resolve(request, false) },
             title = { val title = "Approve ${request.kind.name.lowercase().replace('_', ' ')}?"; Text(title, style = MaterialTheme.typography.titleLarge.copy(textDirection = baseTextDirection(title))) },
             text = {
+                val preview = request.preview
+                var remainderStart = 0
+                repeat(40) {
+                    if (remainderStart < preview.length) {
+                        val newline = preview.indexOf('\n', remainderStart)
+                        remainderStart = if (newline >= 0) newline + 1 else preview.length
+                    }
+                }
+                val visibleLines = preview.substring(0, remainderStart).lineSequence().take(40)
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    request.preview.lines().forEach { line ->
+                    visibleLines.forEach { line ->
                         val separator = listOf(": ", " = ").firstOrNull { it in line }
                         if (separator != null) {
                             val parts = line.split(separator, limit = 2)
+                            val label = parts[0] + separator
+                            val value = parts.getOrElse(1) { "" }
                             Row(Modifier.fillMaxWidth()) {
-                                Text(parts[0] + separator, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(parts[0] + separator)))
-                                Text(parts.getOrElse(1) { "" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(parts.getOrElse(1) { "" })))
+                                Text(label, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(label)))
+                                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(value)))
                             }
                         } else Text(line, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(line)))
+                    }
+                    if (remainderStart < preview.length) {
+                        val remainder = preview.substring(remainderStart)
+                        Text(remainder, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(remainder)))
                     }
                 }
             },
