@@ -268,6 +268,56 @@ When improving: keep every other sentence, the structure, the language and the l
         return if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
     }
 
+    /**
+     * Ends a run whose model output consists only of an unsupported text-tool proposal or
+     * protocol artifacts. Kept outside execute()'s channelFlow state machine to limit its bytecode.
+     */
+    private suspend fun finishProtocolOnlyProposal(
+        response: CompletionResponse,
+        nativeResponse: CompletionResponse,
+        toolDefinitions: List<ToolDefinition>,
+        iteration: Int,
+        totalTokensUsed: Int,
+        messages: List<ChatMessage>,
+        userMessage: String,
+        evidenceLedger: RunEvidenceLedger,
+        brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
+        send: suspend (AgentEvent) -> Unit,
+    ): Boolean {
+        // A text envelope can be parsed into a proposal before the pipeline reaches its
+        // text-only ending. An unavailable tool is still protocol output, not an executable action.
+        val unsupportedProtocolOnlyProposal = response.toolCalls.isNotEmpty() &&
+            response.toolCalls.all { it.textProtocol } &&
+            response.toolCalls.all { call -> toolDefinitions.none { it.name == call.name } } &&
+            FinalAnswerSanitizer.containsOnlyProtocolArtifacts(nativeResponse.content)
+        if (response.toolCalls.isNotEmpty() && !unsupportedProtocolOnlyProposal) return false
+
+        val protocolText = if (unsupportedProtocolOnlyProposal) nativeResponse.content else response.content
+        if (!FinalAnswerSanitizer.containsOnlyProtocolArtifacts(protocolText)) return false
+
+        val display = FinalAnswerSanitizer.prepare(
+            protocolText,
+            sequenceOf(userMessage) + messages.asSequence().map { it.content }
+        )
+        if (!display.protocolOnly) return false
+
+        val reason = display.failureReason
+            ?: "Tool output was malformed; no action or reply was produced."
+        brain?.onTaskEnd(EpisodeOutcome.FAILURE, reason)
+        send(
+            AgentEvent.FinalAnswer(
+                content = "",
+                totalIterations = iteration,
+                totalTokensUsed = totalTokensUsed,
+                conversationHistory = messages.toList(),
+                completion = evidenceLedger.fin.report(),
+                protocolOnly = true,
+                failureReason = reason
+            )
+        )
+        return true
+    }
+
     fun execute(
         userMessage: String,
         conversationHistory: List<ChatMessage> = emptyList(),
@@ -677,40 +727,18 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             response = modelStep.response
 
-            // A text envelope can be parsed into a proposal before the pipeline reaches its
-            // text-only ending. If that proposal names no tool exposed to this run, the envelope
-            // itself is still protocol output, not a user-facing answer or an executable action.
-            val unsupportedProtocolOnlyProposal = response.toolCalls.isNotEmpty() &&
-                response.toolCalls.all { it.textProtocol } &&
-                response.toolCalls.all { call -> toolDefs.none { it.name == call.name } } &&
-                FinalAnswerSanitizer.containsOnlyProtocolArtifacts(nativeResponse.content)
-            if (response.toolCalls.isEmpty() || unsupportedProtocolOnlyProposal) {
-                // Carry the sanitizer verdict through the actual terminal path, including text
-                // proposals that were parsed but cannot be dispatched in this build/run.
-                val protocolText = if (unsupportedProtocolOnlyProposal) nativeResponse.content else response.content
-                if (FinalAnswerSanitizer.containsOnlyProtocolArtifacts(protocolText)) {
-                    val display = FinalAnswerSanitizer.prepare(
-                        protocolText,
-                        sequenceOf(userMessage) + messages.asSequence().map { it.content }
-                    )
-                    if (display.protocolOnly) {
-                        val reason = display.failureReason
-                            ?: "Tool output was malformed; no action or reply was produced."
-                        brain?.onTaskEnd(EpisodeOutcome.FAILURE, reason)
-                        send(
-                            AgentEvent.FinalAnswer(
-                                content = "",
-                                totalIterations = iteration,
-                                totalTokensUsed = totalTokensUsed,
-                                conversationHistory = messages.toList(),
-                                completion = evidenceLedger.fin.report(),
-                                protocolOnly = true,
-                                failureReason = reason
-                            )
-                        )
-                        return@channelFlow
-                    }
-                }
+            if (finishProtocolOnlyProposal(
+                    response = response,
+                    nativeResponse = nativeResponse,
+                    toolDefinitions = toolDefs,
+                    iteration = iteration,
+                    totalTokensUsed = totalTokensUsed,
+                    messages = messages,
+                    userMessage = userMessage,
+                    evidenceLedger = evidenceLedger,
+                    brain = brain,
+                    send = { event -> send(event) }
+                )) return@channelFlow
                 if (runtimeBackends.hasBlocks() && (workerPersona != null || userMessage.contains("## Assigned Team Task"))) {
                     // A useful user-facing limitation report is not successful worker execution.
                     // Keep coordinator dependency gates closed for an unfinished assigned task.
