@@ -12,7 +12,7 @@ class PendingChangesPillTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `pill follows active run state when no changes are pending`() {
+    fun pillFollowsActiveRunStateWhenNoChangesArePending() {
         val processing = mutableStateOf(false)
         compose.setContent {
             MaterialTheme {
