@@ -25,7 +25,7 @@ object FinalAnswerSanitizer {
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
     private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"(?:omni_tool_call|omni_call|omnitool/call|tool_call)\".*?```\\s*")
-    private val submittedCallsHeader = Regex("(?im)^\\s*Submitted calls:\\s*$\\n?")
+    private val submittedCallsHeader = Regex("(?im)^[ \\t]*Submitted calls:[ \\t]*(?:\\r?\\n|$)")
     private val tagStart = Regex("""(?i)(\x60\x60\x60[a-z]*\s*)?<omni_tool_call\b[^>]*(?:>|\z)""")
     private val tagEnd = Regex("""(?i)</omni_tool_call\s*>""")
     private val fenceEnd = Regex("""\s*\x60\x60\x60\s*""")
@@ -43,12 +43,21 @@ object FinalAnswerSanitizer {
         """(?ms)```.*?(?:```|\z)|^[ \t]*>[^\r\n]*|(`+)[^\r\n]*?\1|\x22[^\x22\r\n]*\x22|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb|(?<![\p{L}\p{N}])'[^'\r\n]*'(?![\p{L}\p{N}])"""
     )
 
+    /** Fast terminal-path check; true only when removing protocol/log artifacts leaves no prose. */
+    internal fun containsOnlyProtocolArtifacts(text: String): Boolean {
+        if (text.isBlank()) return false
+        var remaining = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
+        remaining = remaining.replace(submittedCallsHeader, "")
+        remaining = stripToolCallObjects(remaining)
+        remaining = remaining.replace(logLine, "")
+        return remaining.isBlank()
+    }
+
     fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
         if (text.isBlank()) return text
         var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
-        out = stripBareEnvelopes(out)
-        out = stripToolCallObjects(out)
         out = out.replace(submittedCallsHeader, "")
+        out = stripToolCallObjects(out)
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
         var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
@@ -92,13 +101,18 @@ object FinalAnswerSanitizer {
                 break
             }
             index = end + 1
-            // Leave a separator so surrounding sentences do not run together.
-            if (out.isNotEmpty() && !out.last().isWhitespace()) out.append(' ')
+            // Mark the removed span so only whitespace it leaves behind is normalized.
+            out.append('\u0000')
         }
         // A line that holds only a brace is left alone: it may be the end of a code example the
         // user asked for. The balanced scan above already removed the call object itself.
-        return out.toString()
-            .replace(Regex("""\n{3,}"""), "\n\n")
+        val boundary = Regex("([ \\t]*(?:\\r?\\n[ \\t]*)*)\\u0000([ \\t]*(?:\\r?\\n[ \\t]*)*)")
+        return boundary.replace(out.toString()) { match ->
+            val beforeBreaks = Regex("\\r?\\n").findAll(match.groupValues[1]).count()
+            val afterBreaks = Regex("\\r?\\n").findAll(match.groupValues[2]).count()
+            if (beforeBreaks >= 2 || afterBreaks >= 2) "\\n\\n" else " "
+        }.replace(Regex("[ \\t]{2,}"), " ")
+            .replace(Regex("""\\n{3,}"""), "\\n\\n")
             .trim()
     }
 
