@@ -91,6 +91,30 @@ After"""
         assertTrue(cleaned.contains("\n}\n"))
     }
 
+    @Test fun `protocol cleanup leaves indented code byte identical and does not re-space plain answers`() {
+        val code = "    val answer = 42\\n    println(answer)"
+        val answerWithEnvelope = "Intro.\\n\\n{\\"tool_call\\":{\\"name\\":\\"lookup\\",\\"arguments\\":{}}}\\n\\nCode:\\n$code\\n\\nDone."
+        val cleaned = FinalAnswerSanitizer.clean(answerWithEnvelope)
+        assertTrue(cleaned.contains(code))
+        assertEquals("Intro.\\n\\nCode:\\n$code\\n\\nDone.", cleaned)
+
+        val indentedWithoutEnvelope = "Intro.\\n\\nCode:\\n$code\\n\\nDone."
+        assertEquals(indentedWithoutEnvelope, FinalAnswerSanitizer.clean(indentedWithoutEnvelope))
+    }
+
+    @Test fun `active object stripper removes tagged bare wrappers and brace matched nested calls`() {
+        val wrappers = listOf("omni_tool_call", "omni_call", "omnitool/call", "tool_call")
+        for (wrapper in wrappers) {
+            val call = """{"$wrapper":{"name":"inspect","arguments":{"script":"print(\\"}\\")","nested":{"value":"}"}}}}"""
+            val cleaned = FinalAnswerSanitizer.stripToolCallObjects("Before $call After")
+            assertEquals("Before After", cleaned)
+            assertFalse(cleaned.contains(wrapper))
+        }
+
+        val bareCall = """{"name":"inspect","arguments":{"script":"print(\\"}\\")","nested":{"value":"}"}}}"""
+        assertEquals("Before After", FinalAnswerSanitizer.stripToolCallObjects("Before $bareCall After"))
+    }
+
     @Test fun `a tool call object is removed without eating the prose around it`() {
         val answer = "Checking that now. {\"name\": \"search\", \"arguments\": {\"query\": \"x\"}} The rest is prose."
         val cleaned = FinalAnswerSanitizer.clean(answer)
