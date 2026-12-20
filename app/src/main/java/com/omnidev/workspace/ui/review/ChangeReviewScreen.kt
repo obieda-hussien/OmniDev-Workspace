@@ -191,7 +191,8 @@ private fun ListPage(
                 if (tab == ReviewTab.PENDING) item {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleAll).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(selected.size == pending.size && pending.isNotEmpty(), { onToggleAll() })
-                        Text(if (selected.isEmpty()) "Select all" else "${selected.size} selected", style = MaterialTheme.typography.labelLarge)
+                        val selectionLabel = if (selected.isEmpty()) "Select all" else "${selected.size} selected"
+                        Text(selectionLabel, style = MaterialTheme.typography.labelLarge.copy(textDirection = baseTextDirection(selectionLabel)))
                     }
                 } else item {
                     TextButton(onClick = onClearHistory) { Text("Clear history") }
@@ -235,10 +236,11 @@ private fun ChangeRow(c: TrackedChange, checked: Boolean, selectable: Boolean, o
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(c.fileName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(buildString {
+                val editSummary = buildString {
                     if (c.parentDir.isNotEmpty()) append(c.parentDir).append(" · ")
                     append(c.editCount).append(if (c.editCount == 1) " edit" else " edits")
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(editSummary, style = MaterialTheme.typography.bodySmall.copy(textDirection = if (c.parentDir.isEmpty()) TextDirection.Ltr else baseTextDirection(editSummary)), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (c.status == ChangeStatus.PENDING) {
                 IconButton(onClick = onRevert) { Icon(Icons.Filled.Undo, "Revert ${c.fileName}", tint = OmniError) }
