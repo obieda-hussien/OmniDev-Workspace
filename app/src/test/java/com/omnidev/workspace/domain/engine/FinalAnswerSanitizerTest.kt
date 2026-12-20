@@ -39,6 +39,11 @@ class FinalAnswerSanitizerTest {
         assertNull(display.failureReason)
     }
 
+    @Test fun `removing tool objects preserves authored paragraph breaks`() {
+        val raw = "First paragraph.\\n\\n{\\"tool_call\\":{\\"name\\":\\"read_file\\",\\"arguments\\":{}}}\\n\\nSecond paragraph."
+        assertEquals("First paragraph.\\n\\nSecond paragraph.", FinalAnswerSanitizer.clean(raw))
+    }
+
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
         val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}}
 Submitted calls:
