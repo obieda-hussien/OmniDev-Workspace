@@ -1,6 +1,7 @@
 package com.omnidev.workspace.ui.chat
 
 import com.omnidev.workspace.ui.components.OmniMark
+import com.omnidev.workspace.ui.text.baseTextDirection
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -358,8 +359,8 @@ private fun ChatToolRow(title: String, description: String, icon: androidx.compo
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(textDirection = baseTextDirection(title)))
+                Text(description, style = MaterialTheme.typography.bodySmall.copy(textDirection = baseTextDirection(description)), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -373,12 +374,12 @@ internal fun EmptyStateContent(mode: OmniMode, onSuggestion: (String) -> Unit,
             OmniMark(Modifier.size(36.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("A little help.\nA lot of possibilities.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("A little help.\nA lot of possibilities.", style = MaterialTheme.typography.headlineMedium.copy(textDirection = baseTextDirection("A little help.\nA lot of possibilities.")), fontWeight = FontWeight.SemiBold)
             Text(when (mode) {
                 OmniMode.AGENT -> "Give Omni a task. It will plan the steps and get to work."
                 OmniMode.SWARM -> "Bring a bigger idea. Let a team work through it together."
                 else -> "Ask a question, work through a problem, or start with an idea."
-            }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }, style = MaterialTheme.typography.bodyLarge.copy(textDirection = baseTextDirection(when (mode) { OmniMode.AGENT -> "Give Omni a task. It will plan the steps and get to work."; OmniMode.SWARM -> "Bring a bigger idea. Let a team work through it together."; else -> "Ask a question, work through a problem, or start with an idea." })), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val suggestions = if (!suggestedPrompts) emptyList() else customSuggestions ?: when (mode) {
             OmniMode.AGENT -> listOf("Review my project" to "Review the selected project and suggest the most useful improvements.",
@@ -391,7 +392,7 @@ internal fun EmptyStateContent(mode: OmniMode, onSuggestion: (String) -> Unit,
             suggestions.forEach { (title, prompt) ->
                 Surface(onClick = { onSuggestion(prompt) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(title)))
                         Icon(Icons.Default.NorthEast, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
