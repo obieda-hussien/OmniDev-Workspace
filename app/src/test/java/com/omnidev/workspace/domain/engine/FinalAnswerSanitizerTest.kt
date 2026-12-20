@@ -20,9 +20,23 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("before") && clean.contains("after"))
     }
 
-    @Test fun `protocol-only output is empty after the display guard`() {
-        assertEquals("", FinalAnswerSanitizer.clean("""{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}"""))
-        assertEquals("", FinalAnswerSanitizer.clean("""{"omni_call": }"""))
+    @Test fun `protocol-only output creates no bubble and carries a failure reason`() {
+        for (raw in listOf(
+            """{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}""",
+            """{"omni_call": }"""
+        )) {
+            val display = FinalAnswerSanitizer.prepare(raw)
+            assertEquals("", display.content)
+            assertTrue(display.protocolOnly)
+            assertNotNull(display.failureReason)
+        }
+    }
+
+    @Test fun `prose surrounding a protocol envelope remains a user answer`() {
+        val display = FinalAnswerSanitizer.prepare("""Opening chat now. {"tool_call":{"name":"semanticui","arguments":{}}}""")
+        assertEquals("Opening chat now.", display.content)
+        assertFalse(display.protocolOnly)
+        assertNull(display.failureReason)
     }
 
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
