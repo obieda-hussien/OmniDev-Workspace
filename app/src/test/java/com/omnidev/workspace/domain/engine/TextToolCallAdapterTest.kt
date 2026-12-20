@@ -19,7 +19,7 @@ class TextToolCallAdapterTest {
         assertNull(call.argumentError)
         assertTrue(call.textProtocol)
         assertEquals("", adapted.content)
-        assertEquals("Before After", FinalAnswerSanitizer.clean("Before ${loggedCall}After"))
+        assertEquals("Before After", FinalAnswerSanitizer.clean("Before ${loggedCall}After", emptySequence()))
     }
 
     @Test fun `nested tagged envelope uses the existing validation`() {
@@ -33,7 +33,7 @@ class TextToolCallAdapterTest {
         val broken = loggedCall.removeSuffix("</omni_tool_call>")
         val call = TextToolCallAdapter.adapt(CompletionResponse(broken)).toolCalls.single()
         assertEquals(TextToolCallAdapter.MALFORMED_ENVELOPE, call.argumentError)
-        assertEquals("", FinalAnswerSanitizer.clean(broken))
+        assertEquals("", FinalAnswerSanitizer.clean(broken, emptySequence()))
         for (prose in listOf("The omni_tool_call word is reserved.", "Example: $loggedCall", "$loggedCall is an example.")) {
             assertTrue(TextToolCallAdapter.adapt(CompletionResponse(prose)).toolCalls.isEmpty())
         }
