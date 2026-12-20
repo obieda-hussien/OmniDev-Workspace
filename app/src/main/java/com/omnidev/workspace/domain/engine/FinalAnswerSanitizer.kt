@@ -113,12 +113,19 @@ object FinalAnswerSanitizer {
     private fun normalizeRemovedArtifactWhitespace(text: String): String {
         val boundary = Regex("([ \\t]*(?:\\r?\\n[ \\t]*)*)\\u0000(?:[ \\t]*(?:\\r?\\n[ \\t]*)*\\u0000)*([ \\t]*(?:\\r?\\n[ \\t]*)*)")
         return boundary.replace(text) { match ->
-            val beforeBreaks = Regex("\\r?\\n").findAll(match.groupValues[1]).count()
-            val afterBreaks = Regex("\\r?\\n").findAll(match.groupValues[2]).count()
-            if (beforeBreaks >= 2 || afterBreaks >= 2) "\n\n" else " "
-        }.replace(Regex("[ \\t]{2,}"), " ")
-            .replace(Regex("""\n{3,}"""), "\n\n")
-            .trim()
+            val before = match.groupValues[1]
+            val after = match.groupValues[2]
+            val newlineCount = Regex("\\r?\\n").findAll(before + after).count()
+            if (newlineCount == 0) {
+                // Collapse only horizontal whitespace adjacent to the removed fragment.
+                " "
+            } else {
+                // Preserve indentation after the final newline exactly. A removed fragment
+                // can be immediately followed by an indented code line.
+                val indentation = after.substringAfterLast('\\n').takeWhile { it == ' ' || it == '\\t' }
+                "\\n".repeat(newlineCount.coerceAtMost(2)) + indentation
+            }
+        }.trim()
     }
 
     /** End index of the JSON object starting at [start], or null when it never closes. */
@@ -182,27 +189,4 @@ object FinalAnswerSanitizer {
         }
     }
 
-    /** Removes `{"omni_tool_call": ...}` objects by brace matching (strings and escapes respected). */
-    private fun stripBareEnvelopes(text: String): String {
-        val key = Regex("\\{\\s*\"(?:omni_tool_call|omni_call|omnitool/call|tool_call)\"")
-        var out = text
-        while (true) {
-            val start = key.find(out)?.range?.first ?: return out
-            var depth = 0
-            var inString = false
-            var escaped = false
-            var end = -1
-            for (i in start until out.length) {
-                val c = out[i]
-                if (inString) {
-                    if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false
-                } else when (c) {
-                    '"' -> inString = true
-                    '{' -> depth++
-                    '}' -> { depth--; if (depth == 0) { end = i; break } }
-                }
-            }
-            out = if (end < 0) out.substring(0, start) else out.removeRange(start, end + 1)
-        }
-    }
 }
