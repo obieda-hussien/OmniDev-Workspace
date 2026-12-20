@@ -33,6 +33,7 @@ import com.omnidev.workspace.data.review.ChangeStatus
 import com.omnidev.workspace.data.review.TrackedChange
 import com.omnidev.workspace.ui.review.ChangeReviewDialog
 import com.omnidev.workspace.ui.review.PendingChangesPill
+import com.omnidev.workspace.ui.review.ReviewTab
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
