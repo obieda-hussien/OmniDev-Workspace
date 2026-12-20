@@ -103,7 +103,7 @@ object ToolFailureNotice {
         action: String? = null,
     ): String {
         val subject = subject(toolName, action)
-        val note = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        val note = detail?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
         return if (classification != null && classification.uppercase() in TRANSIENT) {
             buildString {
                 append("I couldn't reach $subject")

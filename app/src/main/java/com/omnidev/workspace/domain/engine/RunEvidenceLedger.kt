@@ -109,7 +109,7 @@ class RunEvidenceLedger(
             tool = call.name,
             target = target,
             outcome = outcome,
-            evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(140),
+            evidence = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(160),
             callId = call.id,
             kind = kind,
             correctionOrigin = call.correctionOrigin
@@ -274,8 +274,14 @@ class RunEvidenceLedger(
                     unverified.joinToString(", ") { "`$it`" })
             }
             if (weak.isNotEmpty()) {
-                val summary = weak.groupingBy { "${it.tool}:${it.outcome.name.lowercase()}" }.eachCount().entries
-                    .joinToString(", ") { "${it.key}×${it.value}" }
+                val summary = weak.groupBy { "${it.tool}:${it.outcome.name.lowercase()}" }.entries
+                    .joinToString(", ") { (key, grouped) ->
+                        val messages = grouped.map { it.evidence.trim() }.filter(String::isNotBlank).distinct()
+                        buildString {
+                            append("$key×${grouped.size}")
+                            if (messages.isNotEmpty()) append(" — ").append(messages.joinToString(" | "))
+                        }
+                    }
                 append("Tool calls with empty output or errors in this run: $summary")
             }
         }.trimEnd()

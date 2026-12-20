@@ -25,6 +25,16 @@ class RunEvidenceLedgerTest {
             com.omnidev.workspace.domain.engine.completion.VerificationContext("empty", null, l.snapshot(), true),
             com.omnidev.workspace.domain.engine.completion.FinishRequest(com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED, "Found source files")).accepted)
     }
+    @Test fun `error summary includes the tool message while preserving grouped counts`() {
+        val ledger = RunEvidenceLedger()
+        record(ledger, "whatsapp-error", "whatsapp", mapOf("action" to "get_profile"),
+            "Action 'get_profile' not supported in UI automation fallback.", error = true)
+
+        val summary = ledger.groundingNote("I could not open the chat.")
+
+        assertTrue(summary.contains("whatsapp:error×1 — Action 'get_profile' not supported in UI automation fallback."))
+    }
+
     @Test fun `empty find output is recorded as EMPTY not success`() {
         val ledger = RunEvidenceLedger()
         record(ledger, "1", "find_files", mapOf("directory" to "/a", "name_pattern" to "*.kt"), "(no output)")

@@ -43,6 +43,8 @@ object WhatsAppTool {
             description = "WhatsApp Business Cloud API or local Termux Baileys bridge. Actions: send_message, " +
                 "send_image, send_document, send_file, send_location, send_contact, send_template, " +
                 "send_reaction, mark_read, get_profile. " +
+                "This tool only sends messages; it does not open WhatsApp or read chats. " +
+                "For UI actions, use app_manager_tool to launch WhatsApp and semanticui to navigate. " +
                 "Requires WhatsApp Phone Number ID and Access Token in Settings → Integrations.",
             parameters = listOf(
                 ToolParameter(
@@ -100,6 +102,16 @@ object WhatsAppTool {
         }
 
         if (transport != "auto") return@withContext ToolExecutionResult("$transport transport is not configured.", isError = true)
+
+        // The accessibility fallback only supports sending a message; it cannot inspect chats
+        // or perform profile/read actions. Do not pretend an unsupported UI action was attempted.
+        if (action != "send_message") {
+            return@withContext ToolExecutionResult(
+                "WhatsApp cannot open the app or read chats. Use app_manager_tool to launch WhatsApp, " +
+                    "then semanticui to navigate. This tool only sends messages.",
+                isError = true
+            )
+        }
 
         // 3. Fallback 2: OmniAccessibilityService UI Automation
         return@withContext executeAccessibility(action, args)
