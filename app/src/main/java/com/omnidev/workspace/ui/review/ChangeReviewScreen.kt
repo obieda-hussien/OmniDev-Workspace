@@ -240,7 +240,7 @@ private fun ChangeRow(c: TrackedChange, checked: Boolean, selectable: Boolean, o
                     if (c.parentDir.isNotEmpty()) append(c.parentDir).append(" · ")
                     append(c.editCount).append(if (c.editCount == 1) " edit" else " edits")
                 }
-                Text(editSummary, style = MaterialTheme.typography.bodySmall.copy(textDirection = if (c.parentDir.isEmpty()) TextDirection.Ltr else baseTextDirection(editSummary)), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(editSummary, style = MaterialTheme.typography.bodySmall.copy(textDirection = if (editSummary.firstOrNull()?.isDigit() == true) TextDirection.Ltr else baseTextDirection(editSummary)), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (c.status == ChangeStatus.PENDING) {
                 IconButton(onClick = onRevert) { Icon(Icons.Filled.Undo, "Revert ${c.fileName}", tint = OmniError) }
