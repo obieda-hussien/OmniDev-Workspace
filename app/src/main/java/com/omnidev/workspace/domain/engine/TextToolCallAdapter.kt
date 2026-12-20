@@ -35,7 +35,7 @@ object TextToolCallAdapter {
         val envelope = if (envelopeKey != null) {
             if (root.keys != setOf(envelopeKey)) return malformed()
             root[envelopeKey] as? JsonObject ?: return malformed()
-        } else if (root.keys == setOf("name", "arguments") && !tagged) {
+        } else if (root.keys == setOf("name", "arguments")) {
             root
         } else {
             if (tagged) return malformed()
