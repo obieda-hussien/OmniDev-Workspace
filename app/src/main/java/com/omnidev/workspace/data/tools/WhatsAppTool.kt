@@ -39,12 +39,11 @@ object WhatsAppTool {
         .retryOnConnectionFailure(false).build()
 
     fun fallbackRefusalMessage(action: String, semanticUiAvailable: Boolean): String =
-        "The Cloud API is not configured, so only the built-in fallback is left, and it can only send a message. " +
-            "Action '$action' is unavailable through that fallback. " +
+        "Cloud API unconfigured; fallback sends messages only. '$action' unavailable. " +
             if (semanticUiAvailable) {
-                "Open WhatsApp with app_manager_tool, then use semantic_ui for screen automation."
+                "Open WhatsApp via app_manager_tool, then use semantic_ui."
             } else {
-                "Open WhatsApp with app_manager_tool for screen automation."
+                "Open WhatsApp via app_manager_tool for screen automation."
             }
 
     fun getToolDefinitions(): List<ToolDefinition> {
