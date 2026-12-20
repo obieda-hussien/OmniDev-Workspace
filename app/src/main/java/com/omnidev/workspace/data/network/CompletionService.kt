@@ -134,7 +134,7 @@ private data class OpenAiRequest(
 )
 
 @Serializable
-private data class OpenAiMessage(
+internal data class OpenAiMessage(
     val role: String, val content: JsonElement,
     @SerialName("tool_calls") val toolCalls: List<OpenAiToolCall>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null
@@ -205,7 +205,7 @@ private data class OpenAiFunction(
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
-private data class OpenAiToolCall(
+internal data class OpenAiToolCall(
     val id: String,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS) val type: String = "function",
     val function: OpenAiToolCallFunction,
@@ -213,7 +213,7 @@ private data class OpenAiToolCall(
 )
 
 @Serializable
-private data class OpenAiToolCallFunction(
+internal data class OpenAiToolCallFunction(
     val name: String,
     val arguments: String = ""
 )
@@ -564,7 +564,7 @@ class CompletionService(
 
     // ── OpenAI-compatible Chat Completions API ────────────────────────────────
 
-    private fun openAiMessages(request: CompletionRequest): List<OpenAiMessage> = buildList {
+    internal fun openAiMessages(request: CompletionRequest): List<OpenAiMessage> = buildList {
         request.systemPrompt?.let { add(OpenAiMessage("system", JsonPrimitive(it))) }
         request.messages.forEach { msg ->
             if (msg.role == MessageRole.TOOL) {
@@ -572,6 +572,22 @@ class CompletionService(
                     add(OpenAiMessage("tool", JsonPrimitive(result.output), toolCallId = result.toolCallId))
                 }
                 if (msg.toolResults.isEmpty()) add(OpenAiMessage("user", JsonPrimitive(msg.content)))
+                // The tool role is text-only here, so a tool's images travel in the turn after it.
+                val toolImages = msg.attachments.filter { it.mediaType == AttachmentMediaType.IMAGE && it.base64Data != null }
+                if (toolImages.isNotEmpty()) {
+                    add(OpenAiMessage("user", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", "Image from the tool result above.")
+                        })
+                        toolImages.forEach { img ->
+                            add(buildJsonObject {
+                                put("type", "image_url")
+                                putJsonObject("image_url") { put("url", "data:${img.mimeType};base64,${img.base64Data}") }
+                            })
+                        }
+                    }))
+                }
             } else {
                 val images = msg.attachments.filter { it.mediaType == AttachmentMediaType.IMAGE && it.base64Data != null }
                 val content = if (images.isEmpty()) JsonPrimitive(msg.content) else buildJsonArray {

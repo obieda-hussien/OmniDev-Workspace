@@ -1,8 +1,11 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.model.AIModel
+import com.omnidev.workspace.data.model.ModelProvider
 import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.data.tools.*
+import com.omnidev.workspace.registry.ModelRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -455,4 +458,63 @@ class ChatToolLoopTest {
         assertFalse(result.content.contains("{"))
         assertTrue(result.content.startsWith("I couldn't finish that"))
     }
+
+    /** A tool that captures pixels: it answers with an image beside its text, never base64 in the text. */
+    private class ImageTools(private val image: ToolImage) : ToolManager {
+        override fun getToolDefinitions() = listOf(ToolDefinition("web_search", "web_search", listOf(ToolParameter("query", "string", "Query", false))))
+        override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult =
+            ToolExecutionResult("Screen captured", images = listOf(image))
+    }
+
+    private val jpeg = "iVBORw0KGgoAAAANSUhEUg"
+
+    private fun registerVisionModel(id: String) = ModelRegistry.restoreProviderModels(
+        ModelProvider.OPENAI,
+        listOf(AIModel(id = id, displayName = "vision test", provider = ModelProvider.OPENAI, contextWindow = 128_000, supportsVision = true))
+    )
+
+    @Test fun `a tool image reaches the model as an image and never as text`() = runTest {
+        registerVisionModel("OPENAI::vision-test")
+        var round = 0
+        var request: CompletionRequest? = null
+        ChatToolLoop(ImageTools(ToolImage("image/jpeg", jpeg, "screenshot.jpg"))).run(
+            CompletionRequest("OPENAI::vision-test", listOf(ChatMessage(MessageRole.USER, "look at the screen", messageId = "user"))),
+            emptySet(), "user",
+            complete = {
+                request = it
+                if (round++ == 0) CompletionResponse("", listOf(ToolCall("call-1", "web_search", mapOf("query" to "screen"))))
+                else CompletionResponse("It shows the home screen")
+            },
+            event = {}
+        )
+
+        val toolMessage = request!!.messages.last { it.role == MessageRole.TOOL }
+        assertEquals(1, toolMessage.attachments.size)
+        assertEquals(jpeg, toolMessage.attachments.single().base64Data)
+        assertEquals(AttachmentMediaType.IMAGE, toolMessage.attachments.single().mediaType)
+        assertFalse(toolMessage.content.contains(jpeg))
+        assertTrue(toolMessage.content.contains("image attached for model inspection"))
+        assertFalse(toolMessage.toolResults.single().output.contains(jpeg))
+    }
+
+    @Test fun `a tool image is dropped with an explicit limit when the model cannot see`() = runTest {
+        var round = 0
+        var request: CompletionRequest? = null
+        ChatToolLoop(ImageTools(ToolImage("image/jpeg", jpeg, "screenshot.jpg"))).run(
+            CompletionRequest("test", listOf(ChatMessage(MessageRole.USER, "look at the screen", messageId = "user"))),
+            emptySet(), "user",
+            complete = {
+                request = it
+                if (round++ == 0) CompletionResponse("", listOf(ToolCall("call-1", "web_search", mapOf("query" to "screen"))))
+                else CompletionResponse("I cannot see images")
+            },
+            event = {}
+        )
+
+        val toolMessage = request!!.messages.last { it.role == MessageRole.TOOL }
+        assertTrue(toolMessage.attachments.isEmpty())
+        assertTrue(toolMessage.content.contains(ChatToolLoop.TOOL_IMAGE_UNSUPPORTED))
+        assertFalse(toolMessage.content.contains(jpeg))
+    }
+
 }

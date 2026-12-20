@@ -5,6 +5,7 @@ import android.util.Base64
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolParameter
 import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.data.tools.ToolImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,7 +61,10 @@ class LearnedRoutineTool(
             "video_frame" -> withContext(Dispatchers.IO) {
                 val recipe = hub.store.get(id) ?: error("Routine not found")
                 val file = RoutineVideoImporter.frameFile(context, recipe, args["index"]?.toIntOrNull() ?: 0) ?: error("Frame not found")
-                ToolExecutionResult("[SCREENSHOT_BASE64]\ndata:image/jpeg;base64,${Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)}\n[/SCREENSHOT_BASE64]\nVideo sample only; actions and hidden UI identities cannot be inferred with certainty.")
+                ToolExecutionResult(
+                    output = "Video sample only; actions and hidden UI identities cannot be inferred with certainty.",
+                    images = listOf(ToolImage("image/jpeg", Base64.encodeToString(file.readBytes(), Base64.NO_WRAP), "video-sample.jpg"))
+                )
             }
             else -> ToolExecutionResult("Unknown routine action", true)
         }

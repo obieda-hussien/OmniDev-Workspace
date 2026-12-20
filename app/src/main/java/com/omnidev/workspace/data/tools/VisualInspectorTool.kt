@@ -100,10 +100,10 @@ object VisualInspectorTool {
             }
             optimizedBitmap.recycle()
 
-            // Return structured observation
+            // The pixels travel as an image, not as base64 inside the observation text.
             ToolExecutionResult(
-                output = "[SCREENSHOT_BASE64]\ndata:image/jpeg;base64,$base64\n[/SCREENSHOT_BASE64]\n" +
-                    "Screenshot captured and optimized successfully (${bytes.size / 1024} KB)."
+                output = "Screenshot captured and optimized successfully (${bytes.size / 1024} KB).",
+                images = listOf(ToolImage("image/jpeg", base64, "screenshot.jpg"))
             )
 
         } catch (e: Exception) {
