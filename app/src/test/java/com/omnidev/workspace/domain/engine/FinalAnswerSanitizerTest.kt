@@ -21,7 +21,7 @@ class FinalAnswerSanitizerTest {
     }
 
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
-        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}} Submitted calls:
+        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}}\nSubmitted calls:
 {"name":"semanticui","arguments":{"query":"chat"}}
 After"""
         val clean = FinalAnswerSanitizer.clean(raw)
