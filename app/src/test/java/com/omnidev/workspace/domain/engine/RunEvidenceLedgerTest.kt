@@ -28,11 +28,11 @@ class RunEvidenceLedgerTest {
     @Test fun `error summary includes the tool message while preserving grouped counts`() {
         val ledger = RunEvidenceLedger()
         record(ledger, "whatsapp-error", "whatsapp", mapOf("action" to "get_profile"),
-            "Action 'get_profile' not supported in UI automation fallback.", error = true)
+            "UI action 'get_profile' is unavailable; this tool only sends messages. Launch WhatsApp with app_manager_tool and navigate with semanticui.", error = true)
 
         val summary = ledger.groundingNote("I could not open the chat.")
 
-        assertTrue(summary.contains("whatsapp:error×1 — Action 'get_profile' not supported in UI automation fallback."))
+        assertTrue(summary.contains("whatsapp:error×1 — UI action 'get_profile' is unavailable; this tool only sends messages."))
     }
 
     @Test fun `empty find output is recorded as EMPTY not success`() {
