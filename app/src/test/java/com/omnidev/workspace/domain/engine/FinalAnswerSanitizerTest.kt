@@ -20,8 +20,13 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("before") && clean.contains("after"))
     }
 
+    @Test fun `source-less sanitation never deletes foreign scripts`() {
+        val answer = "שלום 文件内容"
+        assertEquals(answer, FinalAnswerSanitizer.clean(answer, emptySequence()))
+    }
+
     @Test fun `strips accidental cjk characters`() {
-        val clean = FinalAnswerSanitizer.clean("Result with \u6c49\u5b57 and normal English.")
+        val clean = FinalAnswerSanitizer.clean("Result with \u6c49\u5b57 and normal English.", sequenceOf("Result with normal English."))
         assertFalse(clean.any {
             it.code in 0x3400..0x4DBF ||
                 it.code in 0x4E00..0x9FFF ||
@@ -43,7 +48,7 @@ class FinalAnswerSanitizerTest {
     }
 
     @Test fun `closes unbalanced fences and strips hebrew and thai letters`() {
-        val clean = FinalAnswerSanitizer.clean("النتيج\u05d4 \u05D1\u05E6\u05D5\u05E8\u05D4 تمام\nكود:\n```kotlin\nval x = 1")
+        val clean = FinalAnswerSanitizer.clean("النتيج\u05d4 \u05D1\u05E6\u05D5\u05E8\u05D4 تمام\nكود:\n```kotlin\nval x = 1", sequenceOf("النتيجة تمام كود"))
         assertFalse(clean.any { it in '\u0590'..'\u05FF' })
         assertTrue(clean.trimEnd().endsWith("```"))
         assertTrue(clean.contains("\n\n```kotlin"))
@@ -58,7 +63,7 @@ class FinalAnswerSanitizerTest {
 
     @Test fun `a tool call object is removed without eating the prose around it`() {
         val answer = "Checking that now. {\"name\": \"search\", \"arguments\": {\"query\": \"x\"}} The rest is prose."
-        val cleaned = FinalAnswerSanitizer.clean(answer)
+        val cleaned = FinalAnswerSanitizer.clean(answer, emptySequence())
         assertFalse(cleaned.contains("\"arguments\""))
         assertTrue(cleaned.contains("Checking that now."))
         assertTrue(cleaned.contains("The rest is prose."))
