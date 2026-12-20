@@ -15,7 +15,7 @@ class ChangeReviewDialogTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `actions without pending changes open directly on activity`() {
+    fun actionsWithoutPendingChangesOpenDirectlyOnActivity() {
         val ledger = SessionChangeLedger().apply {
             recordAction(ActionRecord(id = "a1", sessionKey = 42, kind = ConfirmationKind.LEARNED_TASK, preview = "User approved LEARNED_TASK"))
         }
