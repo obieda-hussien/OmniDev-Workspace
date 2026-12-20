@@ -739,6 +739,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     brain = brain,
                     send = { event -> send(event) }
                 )) return@channelFlow
+            if (response.toolCalls.isEmpty()) {
                 if (runtimeBackends.hasBlocks() && (workerPersona != null || userMessage.contains("## Assigned Team Task"))) {
                     // A useful user-facing limitation report is not successful worker execution.
                     // Keep coordinator dependency gates closed for an unfinished assigned task.
