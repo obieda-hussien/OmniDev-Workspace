@@ -89,8 +89,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     val sessionKey = state.currentSessionId ?: -1L
     val allChanges by viewModel.changeLedger.changes.collectAsStateWithLifecycle()
     val pendingChanges = remember(allChanges, sessionKey) { allChanges.filter { it.sessionKey == sessionKey && it.status == ChangeStatus.PENDING } }
-    val allActions by viewModel.changeLedger.actions.collectAsStateWithLifecycle()
-    val actionCount = remember(allActions, sessionKey) { allActions.count { it.sessionKey == sessionKey } }
+
     var showReview by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hostResumed) { if (!hostResumed) showReview = false }
     if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false })
@@ -274,7 +273,7 @@ internal fun ChatConversation(
                             }
                         }
                     }
-                    PendingChangesPill(pendingChanges, actionCount, onReviewChanges, onKeepAllChanges, onRevertAllChanges)
+                    PendingChangesPill(pendingChanges, state.isProcessing, onReviewChanges, onKeepAllChanges, onRevertAllChanges)
                     ChatInputBar(state.inputText, onInputChanged, onSend, onStop, state.isProcessing, state.pendingAttachments, onAttach,
                         onRemoveAttachment, state.replyingTo, onDismissReply, state.chatSettings, onUpdateChatSettings, focusRequester,
                         scopeLabel = if ((state.activeMode == OmniMode.CHAT && com.omnidev.workspace.BuildConfig.ALLOW_AGENT) || state.isGodModeEnabled) null

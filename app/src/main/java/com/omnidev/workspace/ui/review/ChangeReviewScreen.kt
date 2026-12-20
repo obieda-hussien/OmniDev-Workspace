@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,13 +57,13 @@ private val CodeBg = Color(0xFF0F0F1C)
 @Composable
 fun PendingChangesPill(
     pending: List<TrackedChange>,
-    actionCount: Int,
+    isProcessing: Boolean,
     onReview: () -> Unit,
     onKeepAll: () -> Unit,
     onRevertAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (pending.isEmpty() && actionCount == 0) return
+    if (pending.isEmpty() && !isProcessing) return
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(20.dp),
@@ -77,8 +78,16 @@ fun PendingChangesPill(
             Icon(Icons.Filled.Difference, null, tint = OmniPrimary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (pending.isEmpty()) "$actionCount action${if (actionCount == 1) "" else "s"} ran" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Text(if (pending.isEmpty()) "Tap to see activity" else "Tap to review changes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (pending.isEmpty()) "Run in progress" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed",
+                    style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    if (pending.isEmpty()) "Tap to see activity" else "Tap to review changes",
+                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (pending.isNotEmpty()) {
                 IconButton(onClick = onRevertAll) { Icon(Icons.Filled.Undo, "Revert all", tint = OmniError) }
