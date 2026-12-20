@@ -125,7 +125,7 @@ object FinalAnswerSanitizer {
                 val indentation = after.substringAfterLast('\n').takeWhile { it == ' ' || it == '\t' }
                 "\n".repeat(newlineCount.coerceAtMost(2)) + indentation
             }
-        }.trim()
+        }
     }
 
 
