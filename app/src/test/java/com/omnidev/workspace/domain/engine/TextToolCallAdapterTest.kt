@@ -45,6 +45,26 @@ class TextToolCallAdapterTest {
         assertEquals("a.kt", adapted.toolCalls.single().arguments["path"])
         assertNull(adapted.toolCalls.single().argumentError)
     }
+    @Test fun `model emitted envelope aliases and bare call objects become proposed calls`() {
+        val cases = listOf(
+            """{"omni_call":{"name":"read_file","arguments":{"path":"a.kt"}}}""",
+            """{"omnitool/call":{"name":"read_file","arguments":{"path":"a.kt"}}}""",
+            """{"tool_call":{"name":"read_file","arguments":{"path":"a.kt"}}}""",
+            """{"name":"read_file","arguments":{"path":"a.kt"}}"""
+        )
+        cases.forEach { raw ->
+            val call = TextToolCallAdapter.adapt(CompletionResponse(raw)).toolCalls.single()
+            assertEquals("read_file", call.name)
+            assertEquals("a.kt", call.arguments["path"])
+            assertNull(call.argumentError)
+        }
+    }
+
+    @Test fun `malformed near miss envelopes always request correction`() {
+        val call = TextToolCallAdapter.adapt(CompletionResponse("""{"omni_call": }""")).toolCalls.single()
+        assertEquals(TextToolCallAdapter.MALFORMED_ENVELOPE, call.argumentError)
+    }
+
     @Test fun `whole response markdown fences with json label and whitespace are normalized`() {
         for (raw in listOf(
             "```json\n$envelope\n```",
@@ -105,7 +125,8 @@ class TextToolCallAdapterTest {
             ChatMessage(MessageRole.TOOL, "", toolResults = listOf(ToolCallResult("1", "read_file", "value")))
         ))
         assertTrue(history.all { it.toolCalls.isEmpty() && it.toolResults.isEmpty() && it.role != MessageRole.TOOL })
-        assertTrue(history.first().content.contains("a.kt"))
+        assertTrue(history.first().content.contains("""{"omni_tool_call":{"name":"read_file","arguments":{"path":"a.kt"}}}"""))
+        assertFalse(history.first().content.contains("Submitted calls:"))
         assertTrue(history.last().content.contains("value"))
     }
     @Test fun `text fallback never forges native tool calls and leaves real native metadata intact`() {

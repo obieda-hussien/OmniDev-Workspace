@@ -2003,20 +2003,24 @@ class ChatViewModel(
                 val completed = event.completion?.let {
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
-                val message = ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed)
-                val console = _uiState.value.consoleEntries
-                chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
-                chatRepository?.updateSessionRunStatus(sessionId, if (completed) STATUS_COMPLETED else STATUS_INTERRUPTED)
+                val cleanedContent = FinalAnswerSanitizer.clean(event.content)
+                val protocolOnly = event.content.isNotBlank() && cleanedContent.isBlank()
+                val message = if (cleanedContent.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, cleanedContent, titleReplyComplete = completed) else null
+                val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
+                    AgentConsoleEntry.ResultEntry("text_tool_protocol", "Protocol-only output suppressed; no user reply was created.", true, event.content, 0L)
+                ) else emptyList()
+                message?.let { chatRepository?.saveMessage(sessionId, it, AgentConsoleVisibility.persisted(console).orEmpty()) }
+                chatRepository?.updateSessionRunStatus(sessionId, if (completed && !protocolOnly) STATUS_COMPLETED else STATUS_INTERRUPTED)
                 if (runId != activeRunId.get()) return
                 _uiState.update {
                     it.copy(
-                        messages = it.messages + message,
-                        messageConsoleEntries = if (console.isEmpty()) it.messageConsoleEntries
+                        messages = if (message == null) it.messages else it.messages + message,
+                        messageConsoleEntries = if (message == null || console.isEmpty()) it.messageConsoleEntries
                         else it.messageConsoleEntries + (message.timestamp to console),
                         isProcessing = false, canSteer = false,
-                        agentStatus = null,
+                        agentStatus = if (protocolOnly) "Tool output was malformed; no action or reply was produced." else null,
                         streamingContent = null,
-                        consoleEntries = it.consoleEntries + AgentConsoleEntry.ReplyEntry()
+                        consoleEntries = console + if (protocolOnly) emptyList() else listOf(AgentConsoleEntry.ReplyEntry())
                     )
                 }
             }

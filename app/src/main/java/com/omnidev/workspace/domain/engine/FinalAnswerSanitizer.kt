@@ -29,6 +29,7 @@ object FinalAnswerSanitizer {
         var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
         out = stripBareEnvelopes(out)
         out = stripToolCallObjects(out)
+        out = out.replace(submittedCallsHeader, "")
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
         var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null

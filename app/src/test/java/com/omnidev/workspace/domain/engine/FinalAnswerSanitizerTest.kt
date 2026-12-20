@@ -20,6 +20,16 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("before") && clean.contains("after"))
     }
 
+    @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
+        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}} Submitted calls:
+{"name":"semanticui","arguments":{"query":"chat"}}
+After"""
+        val clean = FinalAnswerSanitizer.clean(raw)
+        assertEquals("Before middle After", clean)
+        assertFalse(clean.contains("Submitted calls"))
+        assertFalse(clean.contains("arguments"))
+    }
+
     @Test fun `strips accidental cjk characters`() {
         val clean = FinalAnswerSanitizer.clean("Result with \u6c49\u5b57 and normal English.")
         assertFalse(clean.any {
