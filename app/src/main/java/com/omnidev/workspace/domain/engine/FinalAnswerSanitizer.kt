@@ -47,7 +47,7 @@ object FinalAnswerSanitizer {
     internal fun containsOnlyProtocolArtifacts(text: String): Boolean {
         if (text.isBlank()) return false
         var remaining = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
-        remaining = remaining.replace(submittedCallsHeader, "")
+        remaining = remaining.replace(submittedCallsHeader, "\u0000")
         remaining = stripToolCallObjects(remaining)
         remaining = remaining.replace(logLine, "")
         return remaining.isBlank()
@@ -56,7 +56,7 @@ object FinalAnswerSanitizer {
     fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
         if (text.isBlank()) return text
         var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
-        out = out.replace(submittedCallsHeader, "")
+        out = out.replace(submittedCallsHeader, "\u0000")
         out = stripToolCallObjects(out)
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
@@ -106,13 +106,18 @@ object FinalAnswerSanitizer {
         }
         // A line that holds only a brace is left alone: it may be the end of a code example the
         // user asked for. The balanced scan above already removed the call object itself.
-        val boundary = Regex("([ \\t]*(?:\\r?\\n[ \\t]*)*)\\u0000([ \\t]*(?:\\r?\\n[ \\t]*)*)")
-        return boundary.replace(out.toString()) { match ->
+        return normalizeRemovedArtifactWhitespace(out.toString())
+    }
+
+    /** Collapse whitespace belonging to removed protocol fragments, not authored paragraphs. */
+    private fun normalizeRemovedArtifactWhitespace(text: String): String {
+        val boundary = Regex("([ \\t]*(?:\\r?\\n[ \\t]*)*)\\u0000(?:[ \\t]*(?:\\r?\\n[ \\t]*)*\\u0000)*([ \\t]*(?:\\r?\\n[ \\t]*)*)")
+        return boundary.replace(text) { match ->
             val beforeBreaks = Regex("\\r?\\n").findAll(match.groupValues[1]).count()
             val afterBreaks = Regex("\\r?\\n").findAll(match.groupValues[2]).count()
-            if (beforeBreaks >= 2 || afterBreaks >= 2) "\n\n" else " "
+            if (beforeBreaks >= 2 || afterBreaks >= 2) "\\n\\n" else " "
         }.replace(Regex("[ \\t]{2,}"), " ")
-            .replace(Regex("""\n{3,}"""), "\n\n")
+            .replace(Regex("""\\n{3,}"""), "\\n\\n")
             .trim()
     }
 
