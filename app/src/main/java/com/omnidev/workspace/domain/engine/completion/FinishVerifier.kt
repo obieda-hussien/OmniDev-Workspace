@@ -115,9 +115,20 @@ object FinishVerifier {
         }
         if (ctx.requireAction) {
             val acted = ok.filter { it.kind == EvidenceKinds.Kind.MUTATION || it.kind == EvidenceKinds.Kind.ACTION }
+            // A run that tapped and missed did not "only read", so name the action that did not land.
+            val missed = if (acted.isEmpty()) deviceActionMiss(ownedEvidence) else null
+            val reason = when {
+                acted.isNotEmpty() -> null
+                missed != null -> "the device action did not land: $missed"
+                else -> "only reads succeeded"
+            }
             results += CriterionResult(AcceptanceCriterion("R4", "At least one successful non-read action (implementation work)", AcceptanceCriterion.Source.RUNTIME),
-                acted.isNotEmpty(), acted.takeLast(3).map { it.citeId }, if (acted.isNotEmpty()) null else "only reads succeeded")
-            if (acted.isEmpty()) problems += "this is implementation work but only read calls succeeded, so nothing was changed or run"
+                acted.isNotEmpty(), acted.takeLast(3).map { it.citeId }, reason)
+            if (acted.isEmpty()) {
+                problems += if (missed != null)
+                    "this is implementation work but the device action did not land: $missed, so nothing was changed"
+                else "this is implementation work but only read calls succeeded, so nothing was changed or run"
+            }
         }
         val open = openErrors(ownedEvidence)
         results += CriterionResult(AcceptanceCriterion("R2", "No unresolved tool failure", AcceptanceCriterion.Source.RUNTIME), open.isEmpty(),
@@ -164,6 +175,23 @@ object FinishVerifier {
             if (!met) problems += "declared criterion '${claim.text.take(60)}' cites no valid evidence"
         }
         return Evaluation(problems.isEmpty(), results, problems.distinct())
+    }
+
+    /**
+     * The last device action that ran and did not succeed, described from its ledger target. Returns null
+     * when no device action was attempted, so a read-only run keeps the plain wording.
+     */
+    private fun deviceActionMiss(evidence: List<EvidenceRef>): String? {
+        val attempt = evidence.lastOrNull { ref ->
+            ref.kind == EvidenceKinds.Kind.ACTION &&
+                (ref.tool == "semantic_ui" || ref.tool == "ui_automation") &&
+                ref.outcome != Outcome.OK
+        } ?: return null
+        val fields = attempt.target.split(' ').filter { it.isNotBlank() }
+        val action = fields.firstOrNull { it.startsWith("action=") }?.removePrefix("action=")
+            ?: return "${attempt.tool} ended ${attempt.outcome.name}"
+        val rest = fields.filterNot { it.startsWith("action=") }.joinToString(" ")
+        return (if (rest.isBlank()) action else "$action $rest") + " ended ${attempt.outcome.name}"
     }
 
     /** Only a later successful recovery of the recorded operation closes its error. */

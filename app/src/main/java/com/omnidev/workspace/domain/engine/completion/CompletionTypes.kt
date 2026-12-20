@@ -186,6 +186,21 @@ object EvidenceKinds {
         "search_messages", "list_chat_sessions", "read_chat_session", "read_chat_message",
         "fetch_page", "web_search", "web_search_deep", "web_scraper", "scrape_multiple"
     )
+    /**
+     * Device actions. `semantic_ui` and `ui_automation` both read and act, so their kind comes from the
+     * action they were asked to perform, never from the tool name: putting the tool in [ACTION] wholesale
+     * would let a dump_tree-only run earn implementation credit.
+     */
+    private val UI_ACTIONS = setOf(
+        "click", "long_click", "type", "force_click", "force_long_click", "force_type",
+        "tap_xy", "swipe", "scroll", "scroll_to", "smart_fill", "chain", "chain_steps",
+        "back", "home", "recents", "macro_play", "record_start", "record_stop", "auto_enable",
+        "tap", "long_press", "drag_and_drop", "press_and_drag", "input_text", "press_key"
+    )
+    private val UI_READS = setOf(
+        "dump_tree", "get_summary", "find_element", "get_text", "describe", "verify", "wait_for",
+        "macro_list", "screenshot", "dump_screen"
+    )
     private val COMMAND_TOOLS = setOf(
         "run_terminal", "agent_runtime", "privileged_tool", "root_shell_tool", "advanced_root_shell",
         "direct_terminal", "execute_terminal_command", "python_runner", "python_runtime"
@@ -227,6 +242,14 @@ object EvidenceKinds {
             "navigate", "back", "forward", "reload" -> Kind.ACTION
             "list_sessions", "get_current_url", "get_title", "get_dom", "get_readiness_score" -> Kind.READ
             else -> Kind.OTHER
+        }
+        if (tool == "semantic_ui" || tool == "ui_automation") {
+            val action = arguments["action"]?.trim()?.lowercase().orEmpty()
+            return when {
+                action in UI_ACTIONS -> Kind.ACTION
+                action in UI_READS -> Kind.READ
+                else -> Kind.OTHER
+            }
         }
         if (tool == "symlink_manager") return when (arguments["action"]?.trim()?.lowercase()) {
             "create", "remove" -> Kind.MUTATION
