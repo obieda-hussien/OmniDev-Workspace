@@ -12,8 +12,8 @@ data class FinalAnswerDisplay(
 
 object FinalAnswerSanitizer {
     /** Pure final-answer gate shared by persistence and UI; protocol-only output is a failed run. */
-    fun prepare(text: String): FinalAnswerDisplay {
-        val cleaned = clean(text)
+    fun prepare(text: String, sources: Sequence<String>): FinalAnswerDisplay {
+        val cleaned = clean(text, sources)
         val protocolOnly = text.isNotBlank() && cleaned.isBlank()
         return FinalAnswerDisplay(
             content = cleaned,
