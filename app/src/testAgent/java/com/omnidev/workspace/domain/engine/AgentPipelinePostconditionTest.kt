@@ -99,7 +99,7 @@ class AgentPipelinePostconditionTest {
             ?: throw AssertionError("the run was not bound by the finish protocol: " + events.takeLast(3))
     }
 
-    private fun run(
+    private suspend fun executeRun(
         tools: UiTools,
         requests: MutableList<CompletionRequest>,
         script: (Int) -> CompletionResponse
@@ -117,7 +117,7 @@ class AgentPipelinePostconditionTest {
     @Test fun `a click that misses its goal is not accepted as done`() = runTest {
         val tools = UiTools()
         val requests = mutableListOf<CompletionRequest>()
-        val events = run(tools, requests) { round ->
+        val events = executeRun(tools, requests) { round ->
             when (round) {
                 1 -> CompletionResponse("", listOf(click("c1")))
                 2 -> CompletionResponse("", listOf(finish("f1", "c1")))
@@ -142,7 +142,7 @@ class AgentPipelinePostconditionTest {
     @Test fun `a click whose goal held is accepted without a rejection`() = runTest {
         val tools = UiTools().apply { goalReached = true }
         val requests = mutableListOf<CompletionRequest>()
-        val events = run(tools, requests) { round ->
+        val events = executeRun(tools, requests) { round ->
             if (round == 1) CompletionResponse("", listOf(click("c1")))
             else CompletionResponse("", listOf(finish("f1", "c1")))
         }
