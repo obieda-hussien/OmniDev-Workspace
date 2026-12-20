@@ -238,7 +238,7 @@ When improving: keep every other sentence, the structure, the language and the l
         messages: List<ChatMessage>,
         onUsage: suspend (Int) -> Unit,
         onReflecting: suspend (Int) -> Unit
-    ): String {
+    ): FinalAnswerDisplay {
         suspend fun critique() = maybeCritique(
             draft = response.content,
             originalUserMessage = steering?.objective(userMessage, revision) ?: userMessage,
@@ -257,15 +257,65 @@ When improving: keep every other sentence, the structure, the language and the l
         }
         // Only observed tool outcomes can support a claim of files or completion.
         val toolResults = messages.filter { it.role == MessageRole.TOOL }.flatMap { it.toolResults }
-        val cleaned = FinalAnswerSanitizer.clean(
+        val display = FinalAnswerSanitizer.prepare(
             critiquedContent,
             sequenceOf(userMessage, steering?.objective(userMessage, revision) ?: userMessage) +
                 toolResults.asSequence().map { it.output }
         )
         val groundingNote = if (runtimeBackends.hasBlocks()) "" else evidenceLedger.groundingNote(
-            cleaned, toolResults.takeLast(256)
+            display.content, toolResults.takeLast(256)
         )
-        return if (groundingNote.isBlank()) cleaned else cleaned + "\n\n" + groundingNote
+        return if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
+    }
+
+    /**
+     * Ends a run whose model output consists only of an unsupported text-tool proposal or
+     * protocol artifacts. Kept outside execute()'s channelFlow state machine to limit its bytecode.
+     */
+    private suspend fun finishProtocolOnlyProposal(
+        response: CompletionResponse,
+        nativeResponse: CompletionResponse,
+        toolDefinitions: List<ToolDefinition>,
+        iteration: Int,
+        totalTokensUsed: Int,
+        messages: List<ChatMessage>,
+        userMessage: String,
+        evidenceLedger: RunEvidenceLedger,
+        brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
+        send: suspend (AgentEvent) -> Unit,
+    ): Boolean {
+        // A text envelope can be parsed into a proposal before the pipeline reaches its
+        // text-only ending. An unavailable tool is still protocol output, not an executable action.
+        val unsupportedProtocolOnlyProposal = response.toolCalls.isNotEmpty() &&
+            response.toolCalls.all { it.textProtocol } &&
+            response.toolCalls.all { call -> toolDefinitions.none { it.name == call.name } } &&
+            FinalAnswerSanitizer.containsOnlyProtocolArtifacts(nativeResponse.content)
+        if (response.toolCalls.isNotEmpty() && !unsupportedProtocolOnlyProposal) return false
+
+        val protocolText = if (unsupportedProtocolOnlyProposal) nativeResponse.content else response.content
+        if (!FinalAnswerSanitizer.containsOnlyProtocolArtifacts(protocolText)) return false
+
+        val display = FinalAnswerSanitizer.prepare(
+            protocolText,
+            sequenceOf(userMessage) + messages.asSequence().map { it.content }
+        )
+        if (!display.protocolOnly) return false
+
+        val reason = display.failureReason
+            ?: "Tool output was malformed; no action or reply was produced."
+        brain?.onTaskEnd(EpisodeOutcome.FAILURE, reason)
+        send(
+            AgentEvent.FinalAnswer(
+                content = "",
+                totalIterations = iteration,
+                totalTokensUsed = totalTokensUsed,
+                conversationHistory = messages.toList(),
+                completion = evidenceLedger.fin.report(),
+                protocolOnly = true,
+                failureReason = reason
+            )
+        )
+        return true
     }
 
     fun execute(
@@ -677,6 +727,18 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             response = modelStep.response
 
+            if (finishProtocolOnlyProposal(
+                    response = response,
+                    nativeResponse = nativeResponse,
+                    toolDefinitions = toolDefs,
+                    iteration = iteration,
+                    totalTokensUsed = totalTokensUsed,
+                    messages = messages,
+                    userMessage = userMessage,
+                    evidenceLedger = evidenceLedger,
+                    brain = brain,
+                    send = { event -> send(event) }
+                )) return@channelFlow
             if (response.toolCalls.isEmpty()) {
                 if (runtimeBackends.hasBlocks() && (workerPersona != null || userMessage.contains("## Assigned Team Task"))) {
                     // A useful user-facing limitation report is not successful worker execution.
@@ -754,7 +816,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     thinkingContent = response.thinkingContent
                 )
 
-                val finalContent = try {
+                val finalDisplay = try {
                     renderVerifiedFinalContent(
                         response = response, userMessage = userMessage,
                         steering = steering, revision = revision,
@@ -787,6 +849,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     send(AgentEvent.PhaseChanged(AgentExecutionPhase.REPORT,
                         "Learned a draft: ${draft.name}. Review it in Agent Skills to enable local replay."))
                 }
+                val finalContent = finalDisplay.content
                 if (finalContent != messages.last().content) messages[messages.lastIndex] = messages.last().copy(content = finalContent)
                 phase(AgentExecutionPhase.REPORT, evidenceLedger.fin.reportDetail(runtimeBackends.hasBlocks()))
                 val finalOutcome = evidenceLedger.fin.episodeOutcome(runtimeBackends.hasBlocks())
@@ -797,7 +860,9 @@ When improving: keep every other sentence, the structure, the language and the l
                         totalIterations = iteration,
                         totalTokensUsed = totalTokensUsed,
                         conversationHistory = messages.toList(),
-                        completion = evidenceLedger.fin.report()
+                        completion = evidenceLedger.fin.report(),
+                        protocolOnly = finalDisplay.protocolOnly,
+                        failureReason = finalDisplay.failureReason
                     )
                 )
                 return@channelFlow
