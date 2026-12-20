@@ -8,11 +8,15 @@ import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolManager
 import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.tools.ToolParameter
+import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.completion.FinishStatus
 import com.omnidev.workspace.domain.engine.completion.FinishTool
+import com.omnidev.workspace.domain.engine.completion.RunIdentity
+import com.omnidev.workspace.domain.engine.completion.TaskKind
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,6 +73,11 @@ class AgentPipelinePostconditionTest {
         }
     }
 
+    /** The finish protocol is forced, so these tests are about the goal and not about task classification. */
+    private val identity = RunIdentity(
+        taskKind = TaskKind.IMPLEMENTATION, requireExecution = true, forceFinishProtocol = true
+    )
+
     private val config = AgentConfig(
         maxIterations = 10, enableRetry = false, enableMemoryTrimming = false,
         enableSelfReflection = false, enableParallelToolExecution = false
@@ -82,37 +91,50 @@ class AgentPipelinePostconditionTest {
     private fun finish(id: String, evidence: String) =
         ToolCall(id, FinishTool.NAME, mapOf("status" to "completed", "summary" to "Wi-Fi is on", "evidence" to evidence))
 
+    /** Fails with what actually happened instead of an empty-list exception. */
+    private fun report(events: List<AgentEvent>): CompletionReport {
+        val final = events.filterIsInstance<AgentEvent.FinalAnswer>().singleOrNull()
+        assertNotNull("the run ended without a final answer: " + events.takeLast(3).joinToString(" | "), final)
+        return final!!.completion
+            ?: throw AssertionError("the run was not bound by the finish protocol: " + events.takeLast(3))
+    }
+
+    private fun run(
+        tools: UiTools,
+        requests: MutableList<CompletionRequest>,
+        script: (Int) -> CompletionResponse
+    ): List<AgentEvent> {
+        val pipeline = AgentPipeline(tools, completionProvider = { request ->
+            requests += request
+            script(requests.size)
+        }, config = config)
+        return pipeline.execute(
+            "Turn on Wi-Fi in Settings", modelId = "gpt-4o-mini", scopePath = "/tmp",
+            preferredToolNames = setOf("semantic_ui"), runIdentity = identity
+        ).toList()
+    }
+
     @Test fun `a click that misses its goal is not accepted as done`() = runTest {
         val tools = UiTools()
         val requests = mutableListOf<CompletionRequest>()
-        val pipeline = AgentPipeline(
-            tools,
-            completionProvider = { request ->
-                requests += request
-                when (requests.size) {
-                    1 -> CompletionResponse("", listOf(click("c1")))
-                    2 -> CompletionResponse("", listOf(finish("f1", "c1")))
-                    3 -> {
-                        tools.goalReached = true
-                        CompletionResponse("", listOf(click("c2")))
-                    }
-                    else -> CompletionResponse("", listOf(finish("f2", "c2")))
+        val events = run(tools, requests) { round ->
+            when (round) {
+                1 -> CompletionResponse("", listOf(click("c1")))
+                2 -> CompletionResponse("", listOf(finish("f1", "c1")))
+                3 -> {
+                    tools.goalReached = true
+                    CompletionResponse("", listOf(click("c2")))
                 }
-            },
-            config = config
-        )
+                else -> CompletionResponse("", listOf(finish("f2", "c2")))
+            }
+        }
 
-        val events = pipeline.execute(
-            "Turn on Wi-Fi in Settings", modelId = "gpt-4o-mini", scopePath = "/tmp",
-            preferredToolNames = setOf("semantic_ui")
-        ).toList()
-
-        val report = events.filterIsInstance<AgentEvent.FinalAnswer>().single().completion!!
+        val report = report(events)
         assertEquals(2, tools.executed.size)
         assertTrue("the failed click must be rejected at least once", report.stats.rejections >= 1)
         assertEquals(FinishStatus.COMPLETED, report.status)
 
-        val afterFailure = requests[2].messages.joinToString("\n") { it.content }
+        val afterFailure = requests.getOrNull(2)?.messages?.joinToString("\n") { it.content }.orEmpty()
         assertTrue(afterFailure.contains("did not reach the goal it declared"))
         assertTrue(afterFailure.contains("Do not repeat the same action blindly"))
     }
@@ -120,24 +142,12 @@ class AgentPipelinePostconditionTest {
     @Test fun `a click whose goal held is accepted without a rejection`() = runTest {
         val tools = UiTools().apply { goalReached = true }
         val requests = mutableListOf<CompletionRequest>()
-        val pipeline = AgentPipeline(
-            tools,
-            completionProvider = { request ->
-                requests += request
-                when (requests.size) {
-                    1 -> CompletionResponse("", listOf(click("c1")))
-                    else -> CompletionResponse("", listOf(finish("f1", "c1")))
-                }
-            },
-            config = config
-        )
+        val events = run(tools, requests) { round ->
+            if (round == 1) CompletionResponse("", listOf(click("c1")))
+            else CompletionResponse("", listOf(finish("f1", "c1")))
+        }
 
-        val events = pipeline.execute(
-            "Turn on Wi-Fi in Settings", modelId = "gpt-4o-mini", scopePath = "/tmp",
-            preferredToolNames = setOf("semantic_ui")
-        ).toList()
-
-        val report = events.filterIsInstance<AgentEvent.FinalAnswer>().single().completion!!
+        val report = report(events)
         assertEquals(FinishStatus.COMPLETED, report.status)
         assertTrue(report.verified)
         assertEquals(0, report.stats.rejections)

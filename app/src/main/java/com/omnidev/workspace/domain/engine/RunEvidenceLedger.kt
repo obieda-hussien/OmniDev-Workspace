@@ -340,7 +340,7 @@ class RunEvidenceLedger(
     companion object {
         /** The classification a tool returns when its action ran but its declared goal did not hold. */
         const val POSTCONDITION_FAILED = "POSTCONDITION_FAILED"
-        private val NODE_TOKEN = Regex("""node=(\S+)""")
+        private val NODE_TOKEN = Regex("""node_id=(\S+)""")
         private val GOAL_TOKEN = Regex("""expect=(.+)$""")
         private val nextPage = Regex("""\[Partial file; next start_line=(\d+)]$""")
         private val fileRevision = Regex("""^File SHA-256: ([0-9a-f]{64})$""", RegexOption.MULTILINE)

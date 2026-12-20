@@ -40,7 +40,7 @@ class RunEvidenceLedgerPostconditionTest {
 
         val target = ledger.snapshot().single().target
         assertTrue(target.contains("action=click"))
-        assertTrue(target.contains("node=N3"))
+        assertTrue(target.contains("node_id=N3"))
         assertTrue(target.contains("expect=appears:Wi-Fi"))
     }
 
