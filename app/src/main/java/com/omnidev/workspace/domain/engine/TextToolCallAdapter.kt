@@ -28,7 +28,7 @@ object TextToolCallAdapter {
             raw
         }
         val envelopeKeys = setOf("omni_tool_call", "omni_call", "omnitool/call", "tool_call")
-        val looksLikeEnvelope = envelopeKeys.any { key -> Regex("""^\\{\\s*"${Regex.escape(key)}"""").containsMatchIn(raw) }
+        val looksLikeEnvelope = envelopeKeys.any { key -> Regex("""^\s*\{\s*"${Regex.escape(key)}"""").containsMatchIn(raw) }
         val root = try { Json.parseToJsonElement(json) as? JsonObject } catch (_: Exception) { null } ?: return if (tagged || looksLikeEnvelope) malformed() else response
         val envelopeKey = envelopeKeys.firstOrNull { it in root }
         val envelope = if (envelopeKey != null) {
