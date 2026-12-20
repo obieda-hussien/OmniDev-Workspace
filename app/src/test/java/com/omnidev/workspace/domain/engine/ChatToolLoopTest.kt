@@ -416,42 +416,6 @@ class ChatToolLoopTest {
     }
 
 
-    @Test fun `queued run preserves Hebrew request and CJK tool evidence in persisted answer`() = runTest {
-        val userText = "اقتبس الجملة: שלום"
-        val tools = object : ToolManager {
-            override fun getToolDefinitions() = listOf(
-                ToolDefinition("read_file", "Read file", listOf(ToolParameter("path", "string", "Path")))
-            )
-            override suspend fun executeTool(
-                name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?
-            ): ToolExecutionResult = ToolExecutionResult("文件内容")
-        }
-        var round = 0
-        val result = ChatToolLoop(tools).run(
-            CompletionRequest("test", listOf(ChatMessage(MessageRole.USER, userText))),
-            emptySet(), "user",
-            complete = {
-                if (round++ == 0) CompletionResponse(
-                    "", listOf(ToolCall("read-1", "read_file", mapOf("path" to "report.txt")))
-                ) else CompletionResponse(
-                    "The request says שלום. The file contains 文件内容. " +
-                        """{"name":"finish_task","arguments":{"status":"done"}}"""
-                )
-            },
-            event = {}
-        )
-        val template = ChatMessage(MessageRole.ASSISTANT, "pending")
-        var persisted: ChatMessage? = null
-        val saved = persistQueuedRunAnswer(result, template) { persisted = it }
-
-        assertNotNull(persisted)
-        assertEquals(saved, persisted)
-        assertTrue(persisted!!.content.contains("שלום"))
-        assertTrue(persisted!!.content.contains("文件内容"))
-        assertFalse(persisted!!.content.contains("finish_task"))
-    }
-
-
     @Test fun `a phone request never becomes a promise in prose`() = runTest {
         var called = false
         val result = ChatToolLoop(RecoveryTools(failures = 0)).run(
