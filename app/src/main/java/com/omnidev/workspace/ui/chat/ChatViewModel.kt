@@ -2004,11 +2004,10 @@ class ChatViewModel(
                 val completed = event.completion?.let {
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
-                val finalDisplay = FinalAnswerSanitizer.prepare(event.content)
-                val protocolOnly = finalDisplay.protocolOnly
-                val message = if (finalDisplay.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, finalDisplay.content, titleReplyComplete = completed) else null
+                val protocolOnly = event.protocolOnly
+                val message = if (event.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
-                    AgentConsoleEntry.ErrorEntry(finalDisplay.failureReason ?: "Tool output was malformed; no action or reply was produced.")
+                    AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()
                 message?.let { chatRepository?.saveMessage(sessionId, it, AgentConsoleVisibility.persisted(console).orEmpty()) }
                 chatRepository?.updateSessionRunStatus(sessionId, if (completed && !protocolOnly) STATUS_COMPLETED else STATUS_INTERRUPTED)
@@ -2020,7 +2019,7 @@ class ChatViewModel(
                         else it.messageConsoleEntries + (message.timestamp to console),
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = finalDisplay.failureReason,
+                        errorMessage = event.failureReason,
                         streamingContent = null,
                         consoleEntries = console + if (protocolOnly) emptyList() else listOf(AgentConsoleEntry.ReplyEntry())
                     )
