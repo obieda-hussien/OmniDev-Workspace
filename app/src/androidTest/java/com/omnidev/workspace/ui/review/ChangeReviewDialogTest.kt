@@ -1,9 +1,9 @@
 package com.omnidev.workspace.ui.review
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.data.review.ActionRecord
@@ -26,6 +26,6 @@ class ChangeReviewDialogTest {
         }
         compose.onNodeWithText("User approved LEARNED_TASK").assertExists()
         compose.onNodeWithText("Clear activity").assertExists()
-        compose.onNodeWithText("All caught up").assertDoesNotExist()
+        compose.onAllNodesWithText("All caught up").assertCountEquals(0)
     }
 }
