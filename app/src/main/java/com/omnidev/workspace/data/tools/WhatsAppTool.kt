@@ -107,7 +107,8 @@ object WhatsAppTool {
         // or perform profile/read actions. Do not pretend an unsupported UI action was attempted.
         if (action != "send_message") {
             return@withContext ToolExecutionResult(
-                "UI action unavailable. Launch WhatsApp with app_manager_tool; navigate with semanticui. This tool only sends messages.",
+                "UI action '$action' is unavailable; this tool only sends messages. " +
+                    "Launch WhatsApp with app_manager_tool and navigate with semanticui.",
                 isError = true
             )
         }
