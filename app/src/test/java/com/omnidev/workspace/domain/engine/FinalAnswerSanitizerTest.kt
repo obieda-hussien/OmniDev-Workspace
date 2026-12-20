@@ -8,7 +8,7 @@ class FinalAnswerSanitizerTest {
         val envelope = """<omni_tool_call>{"name":"write_file","arguments":{"text":"quoted \"</omni_tool_call>private payload with ``` and \\"}}</omni_tool_call>"""
         val fence = "```"
         assertEquals("Before After", FinalAnswerSanitizer.clean("Before " + envelope + "After", emptySequence()))
-        assertEquals("Before\nAfter", FinalAnswerSanitizer.clean("Before\n" + fence + "json\n$envelope\n$fence\nAfter"))
+        assertEquals("Before\nAfter", FinalAnswerSanitizer.clean("Before\n" + fence + "json\n$envelope\n$fence\nAfter", emptySequence()))
         assertEquals("Before", FinalAnswerSanitizer.clean("Before " + envelope.removeSuffix("</omni_tool_call>"), emptySequence()))
     }
 
@@ -44,7 +44,7 @@ class FinalAnswerSanitizerTest {
         @Test fun `keeps script fragments in quotes and code`() {
         val quoted = "“\u6587\u4ef6” and \"\u05e9\u05dc\u05d5\u05dd\" and `\u0e44\u0e17\u0e22`\n\n> \u6587\u4ef6\n\n```\n\u0e44\u0e17\u0e22\n```"
         assertEquals(quoted, FinalAnswerSanitizer.clean(quoted, emptySequence()))
-        assertEquals(quoted, FinalAnswerSanitizer.clean("\u6f22\u5b57 " + quoted))
+        assertEquals(quoted, FinalAnswerSanitizer.clean("\u6f22\u5b57 " + quoted, sequenceOf(quoted)))
     }
 
     @Test fun `closes unbalanced fences and strips hebrew and thai letters`() {
