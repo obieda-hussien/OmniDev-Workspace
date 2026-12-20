@@ -91,9 +91,10 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     val pendingChanges = remember(allChanges, sessionKey) { allChanges.filter { it.sessionKey == sessionKey && it.status == ChangeStatus.PENDING } }
     val allActions by viewModel.changeLedger.actions.collectAsStateWithLifecycle()
     val actionCount = remember(allActions, sessionKey) { allActions.count { it.sessionKey == sessionKey } }
+    var reviewInitialTab by rememberSaveable { mutableStateOf(ReviewTab.HISTORY) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hostResumed) { if (!hostResumed) showReview = false }
-    if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false })
+    if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false }, initialTab = reviewInitialTab)
     LaunchedEffect(state.isDrawerOpen) { if (state.isDrawerOpen) drawer.open() else drawer.close() }
     LaunchedEffect(drawer.currentValue) { viewModel.setDrawerOpen(drawer.isOpen) }
     val directoryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -154,7 +155,10 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 onStop = { viewModel.cancelCurrentRun() }, onModeSelected = viewModel::setMode,
                 onOpenConversations = { scope.launch { drawer.open() } }, onNewConversation = viewModel::newSession,
                 onChooseScope = { directoryPicker.launch(null) },
-                pendingChanges = pendingChanges, actionCount = actionCount, onReviewChanges = { showReview = true },
+                pendingChanges = pendingChanges, actionCount = actionCount, onReviewChanges = {
+                    reviewInitialTab = when { pendingChanges.isNotEmpty() -> ReviewTab.PENDING; actionCount > 0 -> ReviewTab.ACTIVITY; else -> ReviewTab.HISTORY }
+                    showReview = true
+                },
                 onKeepAllChanges = { viewModel.keepAllChanges() }, onRevertAllChanges = { viewModel.revertAllChanges() },
                 onBrowser = onOpenBrowser,
                 onExportConversation = { state.currentSessionId?.let { exportSessionId = it } },

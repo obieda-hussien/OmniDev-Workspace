@@ -68,7 +68,15 @@ class SessionChangeLedger {
     val actions: StateFlow<List<ActionRecord>> = _actions.asStateFlow()
 
     fun recordAction(sessionKey: Long, kind: ConfirmationKind, preview: String, diff: String? = null) {
-        _actions.update { (it + ActionRecord(sessionKey = sessionKey, kind = kind, preview = preview.take(MAX_PREVIEW), diff = diff?.take(MAX_PREVIEW))).takeLast(MAX_ACTIONS) }
+        recordAction(ActionRecord(sessionKey = sessionKey, kind = kind, preview = preview.take(MAX_PREVIEW), diff = diff?.take(MAX_PREVIEW)))
+    }
+
+    /** Inserts an action once by its stable id, including replayed or repeated ledger writes. */
+    fun recordAction(action: ActionRecord) {
+        _actions.update { current ->
+            if (current.any { it.id == action.id }) current
+            else (current + action.copy(preview = action.preview.take(MAX_PREVIEW), diff = action.diff?.take(MAX_PREVIEW))).takeLast(MAX_ACTIONS)
+        }
     }
 
     fun clearActions(sessionKey: Long) { _actions.update { l -> l.filterNot { it.sessionKey == sessionKey } } }
