@@ -1,12 +1,9 @@
 package com.omnidev.workspace.taskstate.persistence
 
 import androidx.room.Room
-import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omnidev.workspace.data.db.LegacyDatabaseFixture
 import com.omnidev.workspace.data.db.OmniDevDatabase
-import com.omnidev.workspace.data.db.entities.ChatMessageEntity
-import com.omnidev.workspace.data.db.entities.ChatSessionEntity
-import com.omnidev.workspace.data.db.entities.ToolExecutionEntry
 import com.omnidev.workspace.data.repository.roomTaskStateStore
 import com.omnidev.workspace.domain.taskstate.Effect
 import com.omnidev.workspace.domain.taskstate.FinishRecord
@@ -171,23 +168,20 @@ class TaskStateRoomTest {
     }
 
     @Test fun migrationFrom17KeepsExistingDataAndCreatesWorkingTaskTables() = runBlocking {
-        // Build a real database, then turn it into a v17 one: new tables absent, user_version = 17.
-        var db = Room.databaseBuilder(context, OmniDevDatabase::class.java, fileName).build()
-        val session = db.chatSessionDao().insert(ChatSessionEntity(title = "Existing chat"))
-        db.chatMessageDao().insert(ChatMessageEntity(sessionId = session, role = "USER", content = "hello", messageId = "m1"))
-        db.toolExecutionDao().insert(ToolExecutionEntry(toolName = "read_file", executionTimeMs = 5, success = true))
-        val raw: SupportSQLiteDatabase = db.openHelper.writableDatabase
-        listOf("agent_task_events", "agent_task_invocations", "agent_task_cycles", "agent_task_steps", "agent_task_plans", "agent_tasks")
-            .forEach { raw.execSQL("DROP TABLE IF EXISTS $it") }
-        raw.execSQL("PRAGMA user_version = 17")
-        db.close()
+        // A real v17 database: the v1 core plus the shipped migrations, with user data already in it.
+        LegacyDatabaseFixture.create(context, fileName, 17)
+        LegacyDatabaseFixture.seed(context, fileName, listOf(
+            "INSERT INTO chat_sessions (title, lastUpdated, createdAt) VALUES ('Existing chat', 1, 1)",
+            "INSERT INTO chat_messages (sessionId, role, content, timestamp, messageId) VALUES (1, 'USER', 'hello', 1, 'm1')",
+            "INSERT INTO tool_execution_log (toolName, success, executionTimeMs, timestamp) VALUES ('read_file', 1, 5, 1)"
+        ))
 
-        db = Room.databaseBuilder(context, OmniDevDatabase::class.java, fileName).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
+        val db = Room.databaseBuilder(context, OmniDevDatabase::class.java, fileName).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
         try {
-            assertEquals("hello", db.chatMessageDao().getBySession(session).single().content)       // existing data preserved
+            assertEquals("hello", db.chatMessageDao().getBySession(1).single().content)               // existing data preserved
             assertEquals(1, db.toolExecutionDao().getRecent(10).size)
             val store = roomTaskStateStore(db)                                                         // schema validated by Room on open
-            assertTrue(store.createTask(NewTask("after-migration", session, "works", createdAt = 1)))
+            assertTrue(store.createTask(NewTask("after-migration", 1, "works", createdAt = 1)))
             assertEquals("works", store.task("after-migration")!!.originalRequest)
         } finally { db.close() }
     }

@@ -2,8 +2,8 @@ package com.omnidev.workspace.taskstate.persistence
 
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omnidev.workspace.data.db.LegacyDatabaseFixture
 import com.omnidev.workspace.data.db.OmniDevDatabase
-import com.omnidev.workspace.data.db.entities.ChatSessionEntity
 import com.omnidev.workspace.data.repository.RoomTeamStateBackend
 import com.omnidev.workspace.domain.engine.SwarmTask
 import com.omnidev.workspace.domain.engine.teamcompletion.WorkerAssignment
@@ -103,18 +103,17 @@ class TeamStateRoomTest {
         } finally { db.close() }
     }
     @Test fun migrationFrom19KeepsUserDataAndCreatesIndexedTeamStorage() = runBlocking {
-        var db = Room.databaseBuilder(context, OmniDevDatabase::class.java, filename).build()
-        val session = db.chatSessionDao().insert(ChatSessionEntity(title = "Existing conversation"))
-        db.openHelper.writableDatabase.execSQL("DROP TABLE auto_model_pins")
-        db.openHelper.writableDatabase.execSQL("DROP TABLE team_runs")
-        db.openHelper.writableDatabase.execSQL("PRAGMA user_version = 19")
-        db.close()
-        db = Room.databaseBuilder(context, OmniDevDatabase::class.java, filename).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
+        // A real v19 database: team_runs and auto_model_pins do not exist yet, and a conversation already does.
+        LegacyDatabaseFixture.create(context, filename, 19)
+        LegacyDatabaseFixture.seed(context, filename, listOf(
+            "INSERT INTO chat_sessions (title, lastUpdated, createdAt) VALUES ('Existing conversation', 1, 1)"
+        ))
+        val db = Room.databaseBuilder(context, OmniDevDatabase::class.java, filename).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
         try {
-            assertNotNull(db.chatSessionDao().getById(session))
+            assertNotNull(db.chatSessionDao().getById(1))
             val store = TeamStateEngine(RoomTeamStateBackend(db)) { 100L }
-            store.create("team", session, "Saved objective", "/tmp", "owner")
-            assertEquals("Saved objective", store.summaries(session).single().originalObjective)
+            store.create("team", 1, "Saved objective", "/tmp", "owner")
+            assertEquals("Saved objective", store.summaries(1).single().originalObjective)
             val target = db.openHelper.readableDatabase.version
             for (version in 1 until target) {
                 var next = version

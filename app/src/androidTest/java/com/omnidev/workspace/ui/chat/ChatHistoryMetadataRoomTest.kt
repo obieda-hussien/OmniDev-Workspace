@@ -207,6 +207,9 @@ class ChatHistoryMetadataRoomTest {
             val db = Room.databaseBuilder(context, OmniDevDatabase::class.java, name).addMigrations(*OmniDevDatabase.ALL_MIGRATIONS).build()
             try {
                 assertEquals(OmniDevDatabase.ALL_MIGRATIONS.maxOf { it.endVersion }, db.openHelper.readableDatabase.version)
+                // v17, v18 and v19 are the versions the task-state tests start from: 24 -> 25 must add runStatus
+                // to each of them exactly once, never on a table that already carries it.
+                assertEquals(1, chatSessionColumns(db).count { it == "runStatus" })
                 assertEquals("Fix Gradle tests", db.chatMessageDao().getBySession(1).single().content)
                 assertEquals("Legacy chosen title", db.chatSessionDao().getById(1)!!.title)
                 val migratedStatus = db.chatSessionDao().getById(2)!!
@@ -217,5 +220,13 @@ class ChatHistoryMetadataRoomTest {
                 assertEquals("development", db.chatSessionDao().historyMetadata(1)!!.topic)
             } finally { db.close(); context.deleteDatabase(name) }
         }
+    }
+
+    private fun chatSessionColumns(db: OmniDevDatabase): List<String> {
+        val columns = mutableListOf<String>()
+        db.openHelper.readableDatabase.query("PRAGMA table_info(chat_sessions)").use { cursor ->
+            while (cursor.moveToNext()) columns += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+        }
+        return columns
     }
 }
