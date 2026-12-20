@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -256,7 +257,53 @@ class ChatViewModel(
     }
 
     private var historyMetadataJob: Job? = null
+    private var statusClockJob: Job? = null
+    private val agentStatusReducer = AgentStatusReducer()
+    private var statusRunStartedAtMs = 0L
+    private var statusStepStartedAtMs = 0L
+    private var statusBaseLabel = ""
+    private var statusWaitingForModel = false
 
+    private fun beginAgentStatusClock(runId: Long) {
+        statusClockJob?.cancel()
+        val now = System.currentTimeMillis()
+        statusRunStartedAtMs = now
+        statusStepStartedAtMs = now
+        statusBaseLabel = "Starting agent…"
+        statusWaitingForModel = false
+        agentStatusReducer.reset()
+        statusClockJob = viewModelScope.launch {
+            while (runId == activeRunId.get() && _uiState.value.isProcessing) {
+                val tick = System.currentTimeMillis()
+                val stepElapsed = (tick - statusStepStartedAtMs).coerceAtLeast(0L)
+                val runElapsed = (tick - statusRunStartedAtMs).coerceAtLeast(0L)
+                val rendered = buildString {
+                    append(statusBaseLabel)
+                    append(" · step ").append(formatAgentElapsed(stepElapsed))
+                    append(" · run ").append(formatAgentElapsed(runElapsed))
+                    if (statusWaitingForModel && stepElapsed >= 60_000L) append(" · Still waiting on model")
+                }
+                _uiState.update { state ->
+                    if (state.isProcessing && runId == activeRunId.get()) state.copy(agentStatus = rendered) else state
+                }
+                delay(1_000L)
+            }
+        }
+    }
+
+    private fun updateAgentStatus(label: String, waitingForModel: Boolean = false, resetStep: Boolean = false) {
+        statusBaseLabel = label
+        statusWaitingForModel = waitingForModel
+        if (resetStep) statusStepStartedAtMs = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val rendered = "$label · step ${formatAgentElapsed(now - statusStepStartedAtMs)} · run ${formatAgentElapsed(now - statusRunStartedAtMs)}"
+        _uiState.update { if (it.isProcessing) it.copy(agentStatus = rendered) else it }
+    }
+
+    private fun formatAgentElapsed(elapsedMs: Long): String {
+        val seconds = elapsedMs.coerceAtLeast(0L) / 1_000L
+        return "%02d:%02d".format(seconds / 60L, seconds % 60L)
+    }
     fun refreshHistoryMetadata() {
         if (historyMetadataJob?.isActive == true) return
         historyMetadataJob = viewModelScope.launch { chatRepository?.refreshHistoryMetadata() }
@@ -1739,6 +1786,7 @@ class ChatViewModel(
         enableSteering: Boolean = true,
         runIdentity: RunIdentity? = null
     ) {
+        beginAgentStatusClock(runId)
         if (enableSteering && currentSteering == null) {
             currentSteering = RunSteering()
             runSessionReady = CompletableDeferred(sessionId)
@@ -1937,32 +1985,25 @@ class ChatViewModel(
         if (event is AgentEvent.Thinking || event is AgentEvent.ToolResult) refreshTaskRecovery()
         when (event) {
             is AgentEvent.SteeringApplied -> steeringApplied(event.revision)
-            is AgentEvent.Started -> _uiState.update { it.copy(agentStatus = "Agent started...") }
-            is AgentEvent.Thinking -> _uiState.update {
-                it.copy(
-                    agentStatus = "Thinking (iteration ${event.iteration})...",
-                    consoleEntries = it.consoleEntries + AgentConsoleEntry.ThinkingEntry(event.iteration)
-                )
+            is AgentEvent.Started -> updateAgentStatus("Agent started…", resetStep = true)
+            is AgentEvent.Thinking -> {
+                updateAgentStatus(agentStatusReducer.onThinking(event.iteration), waitingForModel = true, resetStep = true)
+                _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ThinkingEntry(event.iteration)) }
             }
-            is AgentEvent.ThinkingBlock -> _uiState.update {
-                it.copy(
-                    agentStatus = "Deep thinking...",
-                    consoleEntries = it.consoleEntries.let { entries ->
-                        val last = entries.lastOrNull()
-                        if (last is AgentConsoleEntry.DeepThinkingEntry)
-                            entries.dropLast(1) + last.copy(snippet = last.snippet + event.content)
-                        else entries + AgentConsoleEntry.DeepThinkingEntry(event.content)
-                    }
-                )
+            is AgentEvent.ThinkingBlock -> {
+                updateAgentStatus(agentStatusReducer.currentLabel ?: "Thinking…", waitingForModel = true)
+                _uiState.update { state -> state.copy(consoleEntries = state.consoleEntries.let { entries ->
+                    val last = entries.lastOrNull()
+                    if (last is AgentConsoleEntry.DeepThinkingEntry) entries.dropLast(1) + last.copy(snippet = last.snippet + event.content)
+                    else entries + AgentConsoleEntry.DeepThinkingEntry(event.content)
+                }) }
             }
             is AgentEvent.ToolExecution -> {
                 val params = event.arguments.entries.joinToString(", ") { (k, v) -> "$k=${v.toString().take(40)}" }
                 val full = event.arguments.entries.joinToString("\n") { (k, v) -> "$k = $v" }
+                updateAgentStatus("Executing ${event.toolName}…")
                 _uiState.update {
-                    it.copy(
-                        agentStatus = "Executing ${event.toolName}...",
-                        consoleEntries = it.consoleEntries + AgentConsoleEntry.ToolEntry(event.toolName, params, event.iteration, full)
-                    )
+                    it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ToolEntry(event.toolName, params, event.iteration, full))
                 }
             }
             is AgentEvent.ToolResult -> {
@@ -1972,26 +2013,21 @@ class ChatViewModel(
                     .filterIsInstance<AgentConsoleEntry.ToolEntry>()
                     .lastOrNull { it.toolName == event.toolName && it.iteration == event.iteration }
                     ?.let { System.currentTimeMillis() - it.timestamp } ?: 0L
+                updateAgentStatus(if (event.isError) "Tool error: ${event.toolName}" else "Tool completed: ${event.toolName}")
                 _uiState.update {
-                    it.copy(
-                        agentStatus = if (event.isError) "Tool error: ${event.toolName}" else "Tool completed: ${event.toolName}",
-                        consoleEntries = it.consoleEntries + AgentConsoleEntry.ResultEntry(event.toolName, snippet, event.isError, event.output, duration)
-                    )
+                    it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ResultEntry(event.toolName, snippet, event.isError, event.output, duration))
                 }
             }
-            is AgentEvent.TokenUsageUpdate -> _uiState.update {
-                it.copy(
-                    agentStatus = "Thinking (${event.totalTokens} tokens used)...",
-                    consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)
-                )
+            is AgentEvent.TokenUsageUpdate -> {
+                updateAgentStatus(agentStatusReducer.currentLabel ?: "Thinking…", waitingForModel = true)
+                _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)) }
             }
-            is AgentEvent.PhaseChanged -> _uiState.update {
-                it.copy(
-                    agentStatus = "Phase: ${event.phase.displayLabel}",
-                    consoleEntries = it.consoleEntries + AgentConsoleEntry.PhaseEntry(event.phase.displayLabel, event.detail)
-                )
+            is AgentEvent.PhaseChanged -> {
+                val label = agentStatusReducer.onPhase(event.phase.displayLabel, event.detail)
+                if (label != null) updateAgentStatus(label, resetStep = true)
+                _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.PhaseEntry(event.phase.displayLabel, event.detail)) }
             }
-            is AgentEvent.Reflecting -> _uiState.update { it.copy(agentStatus = "🔍 Reviewing result...") }
+            is AgentEvent.Reflecting -> updateAgentStatus("Reviewing result…")
             is AgentEvent.ContextCompaction -> _uiState.update {
                 it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ContextSummaryEntry(event.summary))
             }
