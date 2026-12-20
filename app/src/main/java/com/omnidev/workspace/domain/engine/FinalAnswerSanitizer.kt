@@ -122,11 +122,12 @@ object FinalAnswerSanitizer {
             } else {
                 // Preserve indentation after the final newline exactly. A removed fragment
                 // can be immediately followed by an indented code line.
-                val indentation = after.substringAfterLast('\\n').takeWhile { it == ' ' || it == '\\t' }
-                "\\n".repeat(newlineCount.coerceAtMost(2)) + indentation
+                val indentation = after.substringAfterLast('\n').takeWhile { it == ' ' || it == '\t' }
+                "\n".repeat(newlineCount.coerceAtMost(2)) + indentation
             }
         }.trim()
     }
+
 
     /** End index of the JSON object starting at [start], or null when it never closes. */
     private fun balancedObjectEnd(text: String, start: Int): Int? {
