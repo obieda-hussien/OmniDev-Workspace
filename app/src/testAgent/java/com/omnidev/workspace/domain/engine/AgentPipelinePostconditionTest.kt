@@ -73,9 +73,13 @@ class AgentPipelinePostconditionTest {
         }
     }
 
-    /** The finish protocol is forced, so these tests are about the goal and not about task classification. */
+    /**
+     * The finish protocol is forced, so these tests are about the goal and not about task classification.
+     * ANALYSIS keeps R4 (a non-read action) out of the way: EvidenceKinds has no entry for `semantic_ui`,
+     * so a device action is OTHER and an implementation-kind run could never be verified here.
+     */
     private val identity = RunIdentity(
-        taskKind = TaskKind.IMPLEMENTATION, requireExecution = true, forceFinishProtocol = true
+        taskKind = TaskKind.ANALYSIS, requireExecution = true, forceFinishProtocol = true
     )
 
     private val config = AgentConfig(
