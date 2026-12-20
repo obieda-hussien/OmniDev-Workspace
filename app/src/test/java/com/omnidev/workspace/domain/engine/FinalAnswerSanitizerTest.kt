@@ -20,6 +20,56 @@ class FinalAnswerSanitizerTest {
         assertTrue(clean.contains("before") && clean.contains("after"))
     }
 
+    @Test fun `protocol-only output creates no bubble and carries a failure reason`() {
+        for (raw in listOf(
+            """{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}""",
+            """{"omni_call": }"""
+        )) {
+            val display = FinalAnswerSanitizer.prepare(raw, emptySequence())
+            assertEquals("", display.content)
+            assertTrue(display.protocolOnly)
+            assertNotNull(display.failureReason)
+        }
+    }
+
+    @Test fun `prose surrounding a protocol envelope remains a user answer`() {
+        val display = FinalAnswerSanitizer.prepare("""Opening chat now. {"tool_call":{"name":"semanticui","arguments":{}}}""", emptySequence())
+        assertEquals("Opening chat now.", display.content)
+        assertFalse(display.protocolOnly)
+        assertNull(display.failureReason)
+    }
+
+    @Test fun `removing tool objects preserves authored paragraph breaks`() {
+        val raw = "First paragraph.\n\n{\"tool_call\":{\"name\":\"read_file\",\"arguments\":{}}}\n\nSecond paragraph."
+        assertEquals("First paragraph.\n\nSecond paragraph.", FinalAnswerSanitizer.clean(raw))
+    }
+
+    @Test fun `inline protocol fragments leave one separating space`() {
+        val raw = """Before {"omni_tool_call":{"name":"lookup","arguments":{}}} middle"""
+        val clean = FinalAnswerSanitizer.clean(raw)
+        assertEquals("Before middle", clean)
+        assertFalse(clean.contains("\n"))
+    }
+
+    @Test fun `paragraph break and indented code survive a removed artifact line`() {
+        val envelope = """{"tool_call":{"name":"lookup","arguments":{}}}"""
+        val code = "    val answer = 42\n    println(answer)"
+        val raw = "First paragraph.\n\n$envelope\n\n$code"
+        assertEquals("First paragraph.\n\n$code", FinalAnswerSanitizer.clean(raw))
+        assertTrue(FinalAnswerSanitizer.clean(raw).contains("    val answer = 42\n    println(answer)"))
+    }
+
+    @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
+        val raw = """Before {"omni_call":{"name":"semanticui","arguments":{"query":"chat"}}} middle {"omnitool/call":{"name":"semanticui","arguments":{}}} {"tool_call":{"name":"semanticui","arguments":{}}} {"name":"semanticui","arguments":{}}
+Submitted calls:
+{"name":"semanticui","arguments":{"query":"chat"}}
+After"""
+        val clean = FinalAnswerSanitizer.clean(raw)
+        assertEquals("Before middle\nAfter", clean)
+        assertFalse(clean.contains("Submitted calls"))
+        assertFalse(clean.contains("arguments"))
+    }
+
     @Test fun `strips accidental cjk characters`() {
         val clean = FinalAnswerSanitizer.clean("Result with \u6c49\u5b57 and normal English.")
         assertFalse(clean.any {
@@ -54,6 +104,30 @@ class FinalAnswerSanitizerTest {
         val cleaned = FinalAnswerSanitizer.clean(answer)
         assertTrue(cleaned.contains("fun main() {"))
         assertTrue(cleaned.contains("\n}\n"))
+    }
+
+    @Test fun protocolCleanupPreservesIndentedCodeAndDoesNotRespacePlainAnswers() {
+        val code = "    val answer = 42\n    println(answer)"
+        val answerWithEnvelope = "Intro.\n\n{\"tool_call\":{\"name\":\"lookup\",\"arguments\":{}}}\n\nCode:\n$code\n\nDone."
+        val cleaned = FinalAnswerSanitizer.clean(answerWithEnvelope)
+        assertTrue(cleaned.contains(code))
+        assertEquals("Intro.\n\nCode:\n$code\n\nDone.", cleaned)
+
+        val indentedWithoutEnvelope = "Intro.\n\nCode:\n$code\n\nDone."
+        assertEquals(indentedWithoutEnvelope, FinalAnswerSanitizer.clean(indentedWithoutEnvelope))
+    }
+
+    @Test fun activeObjectStripperRemovesTaggedBareWrappersAndBraceMatchedNestedCalls() {
+        val wrappers = listOf("omni_tool_call", "omni_call", "omnitool/call", "tool_call")
+        for (wrapper in wrappers) {
+            val call = """{"$wrapper":{"name":"inspect","arguments":{"script":"print(\"}\")","nested":{"value":"}"}}}}"""
+            val cleaned = FinalAnswerSanitizer.stripToolCallObjects("Before $call After")
+            assertEquals("Before After", cleaned)
+            assertFalse(cleaned.contains(wrapper))
+        }
+
+        val bareCall = """{"name":"inspect","arguments":{"script":"print(\"}\")","nested":{"value":"}"}}}"""
+        assertEquals("Before After", FinalAnswerSanitizer.stripToolCallObjects("Before $bareCall After"))
     }
 
     @Test fun `a tool call object is removed without eating the prose around it`() {

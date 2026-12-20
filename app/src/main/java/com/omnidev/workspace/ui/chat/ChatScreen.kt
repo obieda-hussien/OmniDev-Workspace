@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
+import com.omnidev.workspace.ui.text.baseTextDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -42,6 +44,7 @@ import com.omnidev.workspace.domain.model.ChatSettings
 import com.omnidev.workspace.ui.motion.OmniAnimatedVisibility
 import com.omnidev.workspace.ui.motion.OmniIconButton
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 import com.omnidev.workspace.ui.companion.ChatCompanionHost
 import com.omnidev.workspace.ui.companion.companionViewport
 import com.omnidev.workspace.ui.companion.companionActivity
@@ -71,9 +74,35 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     if (hostResumed) actionApproval?.let { request ->
         AlertDialog(
             onDismissRequest = { viewModel.actionConfirmation.resolve(request, false) },
-            title = { Text("Approve ${request.kind.name.lowercase().replace('_', ' ')}?") },
+            title = { val title = "Approve ${request.kind.name.lowercase().replace('_', ' ')}?"; Text(title, style = MaterialTheme.typography.titleLarge.copy(textDirection = baseTextDirection(title))) },
             text = {
-                Text(request.preview, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
+                val preview = request.preview
+                var remainderStart = 0
+                repeat(40) {
+                    if (remainderStart < preview.length) {
+                        val newline = preview.indexOf('\n', remainderStart)
+                        remainderStart = if (newline >= 0) newline + 1 else preview.length
+                    }
+                }
+                val visibleLines = preview.substring(0, remainderStart).lineSequence().take(40)
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    visibleLines.forEach { line ->
+                        val separator = listOf(": ", " = ").firstOrNull { it in line }
+                        if (separator != null) {
+                            val parts = line.split(separator, limit = 2)
+                            val label = parts[0] + separator
+                            val value = parts.getOrElse(1) { "" }
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(label)))
+                                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(value)))
+                            }
+                        } else Text(line, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(line)))
+                    }
+                    if (remainderStart < preview.length) {
+                        val remainder = preview.substring(remainderStart)
+                        Text(remainder, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(remainder)))
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.actionConfirmation.resolve(request, true) }) { Text("Approve once") }
@@ -152,7 +181,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 }
             }
         }) {
-            ChatConversation(state = state, mentionLoader = viewModel::loadMentionCandidates, onInputChanged = viewModel::onInputChanged, onSend = viewModel::sendMessage,
+            ChatConversation(state = state, agentStatusLabelFlow = viewModel.agentStatusLabel, mentionLoader = viewModel::loadMentionCandidates, onInputChanged = viewModel::onInputChanged, onSend = viewModel::sendMessage,
                 onStop = { viewModel.cancelCurrentRun() }, onModeSelected = viewModel::setMode,
                 onOpenConversations = { scope.launch { drawer.open() } }, onNewConversation = viewModel::newSession,
                 onChooseScope = { directoryPicker.launch(null) },
@@ -218,7 +247,8 @@ internal fun ChatConversation(
     onReconcileTeam: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRefreshTeams: () -> Unit = {},
     onReviewTeamIntervention: (String, String) -> Unit = { _, _ -> },
-    onChoosePhoto: (() -> Unit)? = null
+    onChoosePhoto: (() -> Unit)? = null,
+    agentStatusLabelFlow: StateFlow<String?>? = null
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -262,6 +292,7 @@ internal fun ChatConversation(
                         LazyColumn(Modifier.fillMaxSize().companionViewport().testTag("conversation-messages"), state = list,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                             conversationItems(state, mediaLayout, runningConsole,
+                                agentStatusLabelFlow = agentStatusLabelFlow,
                                 onSuggestion = { prompt -> onInputChanged(prompt); focusRequester.requestFocus(); keyboard?.show() },
                                 onReply = { onReply(it); focusRequester.requestFocus(); keyboard?.show() },
                                 onEditLastUser = onEditLastUser, onRegenerateLast = onRegenerateLast,

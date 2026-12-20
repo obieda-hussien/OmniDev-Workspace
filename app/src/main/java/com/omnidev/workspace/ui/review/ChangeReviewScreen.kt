@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import com.omnidev.workspace.ui.text.baseTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,8 +79,10 @@ fun PendingChangesPill(
             Icon(Icons.Filled.Difference, null, tint = OmniPrimary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (pending.isEmpty()) "$actionCount action${if (actionCount == 1) "" else "s"} ran" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Text(if (pending.isEmpty()) "Tap to see activity" else "Tap to review changes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val title = if (pending.isEmpty()) "$actionCount action${if (actionCount == 1) "" else "s"} ran" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed"
+                Text(title, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr), fontWeight = FontWeight.SemiBold)
+                val subtitle = if (pending.isEmpty()) "Tap to see activity" else "Tap to review changes"
+                Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(textDirection = baseTextDirection(subtitle)), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (pending.isNotEmpty()) {
                 IconButton(onClick = onRevertAll) { Icon(Icons.Filled.Undo, "Revert all", tint = OmniError) }
@@ -200,7 +203,8 @@ private fun ListPage(
                 if (tab == ReviewTab.PENDING) item {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleAll).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(selected.size == pending.size && pending.isNotEmpty(), { onToggleAll() })
-                        Text(if (selected.isEmpty()) "Select all" else "${selected.size} selected", style = MaterialTheme.typography.labelLarge)
+                        val selectionLabel = if (selected.isEmpty()) "Select all" else "${selected.size} selected"
+                        Text(selectionLabel, style = MaterialTheme.typography.labelLarge.copy(textDirection = baseTextDirection(selectionLabel)))
                     }
                 } else item {
                     TextButton(onClick = onClearHistory) { Text("Clear history") }
@@ -244,10 +248,11 @@ private fun ChangeRow(c: TrackedChange, checked: Boolean, selectable: Boolean, o
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(c.fileName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(buildString {
+                val editSummary = buildString {
                     if (c.parentDir.isNotEmpty()) append(c.parentDir).append(" · ")
                     append(c.editCount).append(if (c.editCount == 1) " edit" else " edits")
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(editSummary, style = MaterialTheme.typography.bodySmall.copy(textDirection = if (editSummary.firstOrNull()?.isDigit() == true) TextDirection.Ltr else baseTextDirection(editSummary)), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (c.status == ChangeStatus.PENDING) {
                 IconButton(onClick = onRevert) { Icon(Icons.Filled.Undo, "Revert ${c.fileName}", tint = OmniError) }
@@ -387,7 +392,7 @@ private fun ActivityList(actions: List<ActionRecord>) {
                         )
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.clip(CircleShape).background(OmniSuccess.copy(.16f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                            Text("Ran", color = OmniSuccess, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Ran", color = OmniSuccess, style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
