@@ -75,7 +75,10 @@ sealed class AgentEvent {
         val totalTokensUsed: Int,
         val conversationHistory: List<ChatMessage>,
         /** Runtime-produced finish record; null when the run was not bound by the finish protocol. */
-        val completion: com.omnidev.workspace.domain.engine.completion.CompletionReport? = null
+        val completion: com.omnidev.workspace.domain.engine.completion.CompletionReport? = null,
+        /** Final-answer sanitation verdict computed once by the pipeline with its evidence sources. */
+        val protocolOnly: Boolean = false,
+        val failureReason: String? = null
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
 
