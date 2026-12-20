@@ -111,7 +111,9 @@ data class ToolExecutionResult(
      * Images this tool captured. They travel to the model as images, not as base64 text, and only
      * while the run's model can see them; [output] then carries a short marker instead of the bytes.
      */
-    val images: List<ToolImage> = emptyList()
+    val images: List<ToolImage> = emptyList(),
+    /** Structured verdict of the goal this action declared, when it declared one. */
+    val postcondition: PostconditionReport? = null
 ) {
     val isSuccess: Boolean get() = !isError
 }

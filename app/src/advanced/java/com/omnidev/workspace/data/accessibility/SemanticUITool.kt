@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import com.omnidev.workspace.data.tools.ActionPostcondition
 import com.omnidev.workspace.data.tools.ParseOutcome
+import com.omnidev.workspace.data.tools.PostconditionReport
 import com.omnidev.workspace.data.tools.PostconditionVerdict
 import com.omnidev.workspace.data.tools.PostconditionWaiter
 import com.omnidev.workspace.data.tools.ShizukuCommandTool
@@ -667,6 +668,9 @@ Available actions:
     private fun resolveNode(nodeId: String): AccessibilityNodeInfo? =
         lastParseResult?.nodeMap?.get(nodeId.uppercase())
 
+    /** The current screen as the pure postcondition evaluator sees it; refreshes the node map. */
+    internal fun currentSnapshot(): UiSnapshot = refreshSnapshot()
+
     private fun invalidPostcondition(reason: String) = ToolExecutionResult(
         "INVALID_TOOL_ARGUMENTS: $reason No action executed.",
         isError = true,
@@ -707,7 +711,14 @@ Available actions:
         return when (val verdict = outcome.verdict) {
             is PostconditionVerdict.Held -> ToolExecutionResult(
                 "✅ $action; goal confirmed: ${verdict.evidence} after ${outcome.elapsedMs}ms",
-                verification = "postcondition held: ${postcondition.label} after ${outcome.elapsedMs}ms"
+                verification = "postcondition held: ${postcondition.label} after ${outcome.elapsedMs}ms",
+                postcondition = PostconditionReport(
+                    held = true,
+                    expected = postcondition.expected,
+                    observed = verdict.evidence,
+                    elapsedMs = outcome.elapsedMs,
+                    label = postcondition.label
+                )
             )
             is PostconditionVerdict.Failed -> ToolExecutionResult(
                 "POSTCONDITION_FAILED: $action expecting ${verdict.expected}; " +
@@ -715,7 +726,14 @@ Available actions:
                 isError = true,
                 classification = "POSTCONDITION_FAILED",
                 retryable = false,
-                verification = "postcondition failed: expected ${verdict.expected}; ${verdict.observed}"
+                verification = "postcondition failed: expected ${verdict.expected}; ${verdict.observed}",
+                postcondition = PostconditionReport(
+                    held = false,
+                    expected = verdict.expected,
+                    observed = verdict.observed,
+                    elapsedMs = outcome.elapsedMs,
+                    label = postcondition.label
+                )
             )
         }
     }

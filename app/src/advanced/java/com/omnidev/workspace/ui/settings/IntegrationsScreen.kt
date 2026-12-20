@@ -1150,6 +1150,7 @@ fun IntegrationsScreen(
                         )
                     }
                 }
+                DeviceMcpSection()
                 if (!(matches("GitHub AI", "Copilot and GitHub Models") || matches("Telegram", "Bot messages and owner pairing") || matches("Discord", "Webhook notifications and bot listening") || matches("WhatsApp Cloud", "Business messaging through Meta") || matches("WhatsApp Bridge", "Personal account through a local bridge") || matches("Notion", "Pages and workspace databases") || matches("Slack", "Workspace bot messaging") || matches("SendGrid", "Send email from Omni")) && !(onOpenGitHubAgentAccess != null && matches("GitHub account", "Repository access and agent permissions")) && !(onOpenGmailAccess != null && matches("Google and Gmail", "Google account and mail permissions")) && !(onOpenDriveAccess != null && matches("Google Drive", "Find, read, rename, trash or share authorized files")) && !(onOpenCalendarAccess != null && matches("Google Calendar", "Read upcoming events or create private events")) && !(onOpenGoogleService != null && extraGoogleConnections.any { (_, label, description) -> matches(label, description) })) {
                     SettingsEmptyState("No connections found", "Try GitHub, Telegram, WhatsApp or another service name.")
                 }
