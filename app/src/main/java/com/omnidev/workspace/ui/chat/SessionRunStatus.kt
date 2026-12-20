@@ -23,7 +23,16 @@ internal object SessionRunStatus {
         else -> null
     }
 
+    /**
+     * Whether the stored ending may be shown at all.
+     *
+     * A run in progress keeps the previous ending in the row, so while the session's own run is
+     * running the label is hidden: beside the title it would read as the current state.
+     */
+    fun show(status: String, runInProgress: Boolean): Boolean = !runInProgress && labelRes(status) != null
+
     /** The label to render, or null when this session has no ending worth showing. */
     @Composable
-    fun label(status: String): String? = labelRes(status)?.let { stringResource(it) }
+    fun label(status: String, runInProgress: Boolean = false): String? =
+        labelRes(status)?.takeIf { show(status, runInProgress) }?.let { stringResource(it) }
 }

@@ -55,7 +55,7 @@ internal fun ChatHistoryDrawer(
     sessions: List<ChatSessionEntity>, currentSessionId: Long?, onNewSession: () -> Unit,
     onSessionClick: (Long) -> Unit, onTogglePin: (Long) -> Unit, onRenameSession: (Long, String) -> Unit,
     onDeleteSession: (Long) -> Unit, onDeleteAllSessions: () -> Unit, onDeleteSelectedSessions: (Set<Long>) -> Unit,
-    onCloseDrawer: () -> Unit, isOpen: Boolean = true,
+    onCloseDrawer: () -> Unit, isOpen: Boolean = true, isProcessing: Boolean = false,
     metadata: Map<Long, ChatHistoryMetadataEntity> = emptyMap(), onRefreshMetadata: () -> Unit = {},
     onSetTopic: (Long, String?) -> Unit = { _, _ -> }, onSettings: () -> Unit = {}, onBrowser: () -> Unit = {},
     onExportSession: (Long) -> Unit = {}
@@ -237,7 +237,8 @@ internal fun ChatHistoryDrawer(
                     HistorySessionItem(session, session.id == currentSessionId, selection, session.id in selectedIds,
                         onClick = { if (selection) toggle(session.id) else { onSessionClick(session.id); onCloseDrawer() } },
                         onLongClick = { selection = true; if (session.id !in selectedIds) selectedIds = selectedIds + session.id },
-                        onPin = { onTogglePin(session.id) }, onRename = { renameText = session.title; renameId = session.id },
+                        onPin = { onTogglePin(session.id) }, runInProgress = isProcessing && session.id == currentSessionId,
+                        onRename = { renameText = session.title; renameId = session.id },
                         onDelete = { deleteId = session.id }, onExport = { onExportSession(session.id) }, info = metadata[session.id], onCategory = { topicSession = session.id }, onUseSuggestion = { metadata[session.id]?.generatedTitle?.takeIf { it.isNotBlank() }?.let { onRenameSession(session.id, it) } }, modifier = if (motion.reduced || motion.compact) Modifier else Modifier.animateItem(
                             fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(motion.responseMillis, easing = OmniEasing)))
                 }
@@ -255,6 +256,7 @@ internal fun ChatHistoryDrawer(
 @Composable
 private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, selection: Boolean, checked: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+    runInProgress: Boolean = false,
     onExport: () -> Unit = {}, info: ChatHistoryMetadataEntity? = null, onCategory: () -> Unit = {}, onUseSuggestion: () -> Unit = {}, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -274,7 +276,7 @@ private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, sele
             if (session.source != ChatSessionEntity.SOURCE_APP && !info?.generatedTitle.isNullOrBlank() && info?.generatedTitle != session.title) {
                 Text(info?.generatedTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            Text(listOfNotNull(sessionSourceLabel(session), SessionRunStatus.label(session.runStatus), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
+            Text(listOfNotNull(sessionSourceLabel(session), SessionRunStatus.label(session.runStatus, runInProgress), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!selection) Box {

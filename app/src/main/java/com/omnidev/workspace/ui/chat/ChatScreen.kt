@@ -168,7 +168,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                     ChatHistoryDrawer(state.sessions, state.currentSessionId, viewModel::newSession, viewModel::loadSession,
                         viewModel::togglePinSession, viewModel::renameSession, viewModel::deleteSession, viewModel::deleteAllSessions,
                         viewModel::deleteSelectedSessions, { scope.launch { drawer.close() } },
-                        isOpen = drawer.targetValue == DrawerValue.Open,
+                        isOpen = drawer.targetValue == DrawerValue.Open, isProcessing = state.isProcessing,
                         metadata = state.historyMetadata,
                         onRefreshMetadata = viewModel::refreshHistoryMetadata,
                         onSetTopic = viewModel::setHistoryTopic,
@@ -253,7 +253,8 @@ internal fun ChatConversation(
         state.sessions.firstOrNull { it.id == state.currentSessionId }?.title?.ifBlank { "Omni" } ?: "Omni"
     }
     val runStatus = SessionRunStatus.label(
-        state.sessions.firstOrNull { it.id == state.currentSessionId }?.runStatus.orEmpty()
+        state.sessions.firstOrNull { it.id == state.currentSessionId }?.runStatus.orEmpty(),
+        runInProgress = state.isProcessing
     ).orEmpty()
     val follow = rememberTailFollowState(list, state.currentSessionId,
         Triple(state.messages.size, state.streamingContent, state.consoleEntries.size), forceFollowKey = lastUserId)

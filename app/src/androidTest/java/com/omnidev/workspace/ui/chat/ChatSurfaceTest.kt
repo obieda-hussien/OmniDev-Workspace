@@ -221,4 +221,28 @@ class ChatSurfaceTest {
         compose.onNodeWithText(completed).assertIsDisplayed()
     }
 
+    @Test fun drawerHidesTheStaleEndingOfTheConversationThatIsRunning() {
+        val completed = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.session_run_status_completed)
+        val sessions = listOf(ChatSessionEntity(id = 51, title = "Running now", runStatus = RunEnding.COMPLETED),
+            ChatSessionEntity(id = 52, title = "Finished earlier", runStatus = RunEnding.COMPLETED))
+        compose.setContent { MaterialTheme {
+            ChatHistoryDrawer(sessions, 51, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, isOpen = true, isProcessing = true)
+        } }
+        compose.onNodeWithText("Running now").assertIsDisplayed()
+        // Only the conversation that is not running still shows its stored ending.
+        compose.onAllNodesWithText(completed, substring = true).assertCountEquals(1)
+    }
+
+    @Test fun threadHeaderHidesAStaleEndingWhileItsRunIsInProgress() {
+        val completed = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.session_run_status_completed)
+        val state = mutableStateOf(ChatUiState(activeMode = OmniMode.CHAT, isProcessing = true,
+            sessions = listOf(ChatSessionEntity(id = 61, title = "Refactor build", runStatus = RunEnding.COMPLETED)),
+            currentSessionId = 61))
+        compose.setContent { MaterialTheme { ChatConversation(state.value) } }
+        compose.onNodeWithText("Refactor build").assertIsDisplayed()
+        compose.onAllNodesWithText(completed).assertCountEquals(0)
+        compose.runOnIdle { state.value = state.value.copy(isProcessing = false) }
+        compose.onAllNodesWithText(completed).assertCountEquals(1)
+    }
+
 }
