@@ -55,7 +55,7 @@ private data class AnthropicRequest(
 )
 
 @Serializable
-private data class AnthropicMessage(
+internal data class AnthropicMessage(
     val role: String,
     val content: JsonElement,
     @SerialName("cache_control") val cacheControl: JsonElement? = null
@@ -134,7 +134,7 @@ private data class OpenAiRequest(
 )
 
 @Serializable
-private data class OpenAiMessage(
+internal data class OpenAiMessage(
     val role: String, val content: JsonElement,
     @SerialName("tool_calls") val toolCalls: List<OpenAiToolCall>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null
@@ -205,7 +205,7 @@ private data class OpenAiFunction(
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
-private data class OpenAiToolCall(
+internal data class OpenAiToolCall(
     val id: String,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS) val type: String = "function",
     val function: OpenAiToolCallFunction,
@@ -213,7 +213,7 @@ private data class OpenAiToolCall(
 )
 
 @Serializable
-private data class OpenAiToolCallFunction(
+internal data class OpenAiToolCallFunction(
     val name: String,
     val arguments: String = ""
 )
@@ -474,9 +474,15 @@ class CompletionService(
     private fun anthropicSystem(request: CompletionRequest): String =
         (listOfNotNull(request.systemPrompt) + request.messages.filter { it.role == MessageRole.SYSTEM }.map { it.content }).joinToString("\n\n")
 
-    private fun anthropicMessages(request: CompletionRequest): List<AnthropicMessage> =
+    internal fun anthropicMessages(request: CompletionRequest): List<AnthropicMessage> =
         request.messages.filter { it.role != MessageRole.SYSTEM }.map { msg ->
             val blocks = buildJsonArray {
+                // Anthropic requires tool_result blocks to lead the turn they answer; an image block
+                // placed before them is a 400, so the result comes first and the evidence follows.
+                msg.toolResults.forEach { result -> add(buildJsonObject {
+                    put("type", "tool_result"); put("tool_use_id", result.toolCallId)
+                    put("content", result.output); put("is_error", result.isError)
+                }) }
                 if (msg.content.isNotBlank() && (msg.role != MessageRole.TOOL || msg.toolResults.isEmpty())) {
                     add(buildJsonObject { put("type", "text"); put("text", msg.content) })
                 }
@@ -490,10 +496,6 @@ class CompletionService(
                     putJsonObject("input") { call.arguments.forEach { (key, value) ->
                         put(key, JsonPrimitive(value))
                     } }
-                }) }
-                msg.toolResults.forEach { result -> add(buildJsonObject {
-                    put("type", "tool_result"); put("tool_use_id", result.toolCallId)
-                    put("content", result.output); put("is_error", result.isError)
                 }) }
                 if (msg.content.isBlank() && msg.attachments.isEmpty() && msg.toolCalls.isEmpty() && msg.toolResults.isEmpty()) add(buildJsonObject { put("type", "text"); put("text", msg.content.ifBlank { "(empty message)" }) })
             }
@@ -564,7 +566,7 @@ class CompletionService(
 
     // ── OpenAI-compatible Chat Completions API ────────────────────────────────
 
-    private fun openAiMessages(request: CompletionRequest): List<OpenAiMessage> = buildList {
+    internal fun openAiMessages(request: CompletionRequest): List<OpenAiMessage> = buildList {
         request.systemPrompt?.let { add(OpenAiMessage("system", JsonPrimitive(it))) }
         request.messages.forEach { msg ->
             if (msg.role == MessageRole.TOOL) {

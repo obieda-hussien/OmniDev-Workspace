@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.routines
 
 import com.omnidev.workspace.data.model.AttachmentMeta
 import com.omnidev.workspace.data.model.AttachmentMediaType
+import com.omnidev.workspace.data.tools.TOOL_IMAGE_UNSUPPORTED
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 import kotlin.io.encoding.Base64
 
@@ -15,6 +16,25 @@ object RoutineVideoObservation {
 
     fun extract(result: ToolExecutionResult, supportsVision: Boolean): Sample {
         if (result.isError) return Sample(result, null)
+        // A producer that already carries its frame as an image needs no text parsing at all.
+        val carried = result.images.firstOrNull { it.mimeType.startsWith("image/") }
+        if (carried != null) {
+            if (!supportsVision) return Sample(result.copy(
+                images = emptyList(),
+                output = TOOL_IMAGE_UNSUPPORTED,
+                isError = true,
+                classification = "MODEL_VISION_UNAVAILABLE",
+                retryable = false
+            ), null)
+            return Sample(result.copy(images = emptyList()), AttachmentMeta(
+                uri = "routine-video:sample",
+                mimeType = carried.mimeType,
+                fileName = carried.label,
+                sizeBytes = carried.base64.length * 3L / 4L,
+                mediaType = AttachmentMediaType.IMAGE,
+                base64Data = carried.base64
+            ))
+        }
         val encoded = frame.find(result.output)?.groupValues?.get(1)?.filterNot(Char::isWhitespace)
         val bytes = if (encoded.isNullOrEmpty() || encoded.length > MAX_ENCODED_CHARS) null
         else try {
@@ -32,7 +52,7 @@ object RoutineVideoObservation {
         }
         if (!supportsVision) {
             return Sample(result.copy(
-                output = "Selected model cannot view images. Use a vision model or review samples locally.",
+                output = TOOL_IMAGE_UNSUPPORTED,
                 isError = true,
                 classification = "MODEL_VISION_UNAVAILABLE",
                 retryable = false

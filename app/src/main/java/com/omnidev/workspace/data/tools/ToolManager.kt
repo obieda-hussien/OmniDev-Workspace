@@ -67,6 +67,26 @@ data class ToolParameter(
  * failures from transport failures instead of treating "process exit 0" as
  * proof that the requested operation succeeded.
  */
+/** What a tool result says when the run's model cannot receive an image at all. */
+const val TOOL_IMAGE_UNSUPPORTED =
+    "Selected model cannot view images. Use a vision model or review samples locally."
+
+/**
+ * An image a tool captured, carried beside its text instead of inside it.
+ *
+ * Deliberately not [com.omnidev.workspace.data.model.AttachmentMeta]: a tool image is transient
+ * evidence for the current run, never something the user attached, so it must not be persistable
+ * or replayable as one.
+ */
+@Serializable
+data class ToolImage(
+    val mimeType: String,
+    /** Base64 without a data-URI prefix. */
+    val base64: String,
+    /** Short file-like name shown to the model and in diagnostics. */
+    val label: String
+)
+
 @Serializable
 data class ToolExecutionResult(
     /** Compact observation returned to the model / existing UI. */
@@ -86,7 +106,12 @@ data class ToolExecutionResult(
     /** Whether retrying the exact same operation may reasonably succeed. */
     val retryable: Boolean = false,
     /** Infrastructure/configuration failure that should trip an agent circuit breaker. */
-    val persistentFailure: Boolean = false
+    val persistentFailure: Boolean = false,
+    /**
+     * Images this tool captured. They travel to the model as images, not as base64 text, and only
+     * while the run's model can see them; [output] then carries a short marker instead of the bytes.
+     */
+    val images: List<ToolImage> = emptyList()
 ) {
     val isSuccess: Boolean get() = !isError
 }

@@ -3,6 +3,7 @@ package com.omnidev.workspace.data.routines
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
 import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.data.tools.ToolImage
 import com.omnidev.workspace.domain.engine.RunEvidenceLedger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,4 +71,27 @@ class RoutineVideoObservationTest {
         ledger.record(call, ToolCallResult(call.id, call.name, result.output, result.isError), result.classification)
         assertEquals(RunEvidenceLedger.Outcome.ERROR, ledger.snapshot().single().outcome)
     }
+
+    @Test fun aFrameCarriedAsAnImageNeedsNoTextParsing() {
+        val produced = ToolExecutionResult(
+            "Video sample only; actions and hidden UI identities cannot be inferred with certainty.",
+            images = listOf(ToolImage("image/jpeg", jpeg, "video-sample.jpg"))
+        )
+        val sample = RoutineVideoObservation.extract(produced, true)
+        assertEquals(jpeg, sample.image?.base64Data)
+        assertEquals("video-sample.jpg", sample.image?.fileName)
+        assertFalse(sample.result.isError)
+        assertFalse(sample.result.output.contains(jpeg))
+        assertTrue(sample.result.output.contains("Video sample only"))
+        assertTrue(sample.result.images.isEmpty())
+    }
+
+    @Test fun aBlindModelGetsTheLimitAndNoImageFromTheNewShape() {
+        val produced = ToolExecutionResult("Video sample only.", images = listOf(ToolImage("image/jpeg", jpeg, "video-sample.jpg")))
+        val sample = RoutineVideoObservation.extract(produced, false)
+        assertNull(sample.image)
+        assertEquals("MODEL_VISION_UNAVAILABLE", sample.result.classification)
+        assertTrue(sample.result.output.contains("cannot view images"))
+    }
+
 }
