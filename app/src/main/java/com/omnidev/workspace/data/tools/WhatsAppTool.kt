@@ -43,8 +43,10 @@ object WhatsAppTool {
             description = "WhatsApp Business Cloud API or local Termux Baileys bridge. Actions: send_message, " +
                 "send_image, send_document, send_file, send_location, send_contact, send_template, " +
                 "send_reaction, mark_read, get_profile. " +
-                "This tool only sends messages; it does not open WhatsApp or read chats. " +
-                "For UI actions, use app_manager_tool to launch WhatsApp and semanticui to navigate. " +
+                "With Cloud API configured, it can send messages, mark messages as read, and read the business profile; " +
+                "the local Baileys bridge supports own-chat send_message only. " +
+                "The accessibility UI fallback only sends messages and cannot open WhatsApp or read chats. " +
+                "For UI work, launch WhatsApp with app_manager_tool and use the semantic_ui tool when this build provides it. " +
                 "Requires WhatsApp Phone Number ID and Access Token in Settings → Integrations.",
             parameters = listOf(
                 ToolParameter(
@@ -107,8 +109,8 @@ object WhatsAppTool {
         // or perform profile/read actions. Do not pretend an unsupported UI action was attempted.
         if (action != "send_message") {
             return@withContext ToolExecutionResult(
-                "UI action '$action' is unavailable; this tool only sends messages. " +
-                    "Launch WhatsApp with app_manager_tool and navigate with semanticui.",
+                "UI action '$action' is unavailable; the accessibility fallback only sends messages and cannot read chats. " +
+                    "Launch WhatsApp with app_manager_tool and navigate with the semantic_ui tool when this build provides it.",
                 isError = true
             )
         }
