@@ -45,6 +45,12 @@ class AgentPipelineImageChannelTest {
         listOf(AIModel(id = id, displayName = "vision test", provider = ModelProvider.OPENAI, contextWindow = 128_000, supportsVision = true))
     )
 
+    /** A model the registry knows about that cannot see images. */
+    private fun registerTextOnlyModel(id: String) = ModelRegistry.restoreProviderModels(
+        ModelProvider.OPENAI,
+        listOf(AIModel(id = id, displayName = "text only", provider = ModelProvider.OPENAI, contextWindow = 128_000))
+    )
+
     private fun toolCall(id: String) = ToolCall(id, "read_file", mapOf("path" to "/tmp/screen.png"))
 
     private fun toolImages(request: CompletionRequest) =
@@ -78,6 +84,7 @@ class AgentPipelineImageChannelTest {
     }
 
     @Test fun `a blind model gets the limit instead of the image`() = runTest {
+        registerTextOnlyModel("OPENAI::text-only")
         val requests = mutableListOf<CompletionRequest>()
         val pipeline = AgentPipeline(
             ImageTools(listOf(ToolImage("image/jpeg", jpeg, "screenshot.jpg"))),
@@ -89,7 +96,7 @@ class AgentPipelineImageChannelTest {
             config = AgentConfig(maxIterations = 3, enableRetry = false, enableMemoryTrimming = false)
         )
 
-        pipeline.execute("Look at the screen", modelId = "test", scopePath = "/tmp").toList()
+        pipeline.execute("Look at the screen", modelId = "OPENAI::text-only", scopePath = "/tmp").toList()
 
         val afterTool = requests[1]
         assertTrue(toolImages(afterTool).isEmpty())
@@ -99,8 +106,21 @@ class AgentPipelineImageChannelTest {
     @Test fun `an image from an earlier round is not re-sent`() = runTest {
         registerVisionModel("OPENAI::vision-test")
         val requests = mutableListOf<CompletionRequest>()
+        var executions = 0
+        val onceOnly = object : ToolManager {
+            override fun getToolDefinitions(): List<ToolDefinition> = listOf(
+                ToolDefinition("read_file", "read_file", listOf(ToolParameter("path", "string", "Path", false)))
+            )
+
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
+                executions++
+                // Only the first round captures anything, so any image later would be the old one leaking.
+                return if (executions == 1) ToolExecutionResult("Captured", images = listOf(ToolImage("image/jpeg", jpeg, "screenshot.jpg")))
+                else ToolExecutionResult("Read without an image")
+            }
+        }
         val pipeline = AgentPipeline(
-            ImageTools(listOf(ToolImage("image/jpeg", jpeg, "screenshot.jpg"))),
+            onceOnly,
             completionProvider = { request ->
                 requests += request
                 when (requests.size) {

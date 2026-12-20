@@ -48,7 +48,8 @@ class ToolImagePayloadTest {
             ChatMessage(
                 MessageRole.TOOL,
                 "Screenshot captured. [1 image attached for model inspection]",
-                toolResults = listOf(ToolCallResult("c1", "visual_inspector", "Screenshot captured."))
+                toolResults = listOf(ToolCallResult("c1", "visual_inspector",
+                    "Screenshot captured. [1 image attached for model inspection]"))
             ),
             ChatMessage(
                 MessageRole.USER,
