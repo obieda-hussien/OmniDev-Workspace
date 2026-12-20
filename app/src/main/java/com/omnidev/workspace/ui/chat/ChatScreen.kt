@@ -41,6 +41,7 @@ import com.omnidev.workspace.domain.model.ChatSettings
 import com.omnidev.workspace.ui.motion.OmniAnimatedVisibility
 import com.omnidev.workspace.ui.motion.OmniIconButton
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 import com.omnidev.workspace.ui.companion.ChatCompanionHost
 import com.omnidev.workspace.ui.companion.companionViewport
 import com.omnidev.workspace.ui.companion.companionActivity
@@ -150,7 +151,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 }
             }
         }) {
-            ChatConversation(state = state, mentionLoader = viewModel::loadMentionCandidates, onInputChanged = viewModel::onInputChanged, onSend = viewModel::sendMessage,
+            ChatConversation(state = state, agentStatusLabelFlow = viewModel.agentStatusLabel, mentionLoader = viewModel::loadMentionCandidates, onInputChanged = viewModel::onInputChanged, onSend = viewModel::sendMessage,
                 onStop = { viewModel.cancelCurrentRun() }, onModeSelected = viewModel::setMode,
                 onOpenConversations = { scope.launch { drawer.open() } }, onNewConversation = viewModel::newSession,
                 onChooseScope = { directoryPicker.launch(null) },
@@ -192,6 +193,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
 @Composable
 internal fun ChatConversation(
     state: ChatUiState,
+    agentStatusLabelFlow: StateFlow<String?>? = null,
     onInputChanged: (String) -> Unit = {}, onSend: () -> Unit = {}, onStop: () -> Unit = {},
     onModeSelected: (OmniMode) -> Unit = {}, onOpenConversations: () -> Unit = {}, onNewConversation: () -> Unit = {},
     onExportConversation: () -> Unit = {},
@@ -257,6 +259,7 @@ internal fun ChatConversation(
                         LazyColumn(Modifier.fillMaxSize().companionViewport().testTag("conversation-messages"), state = list,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                             conversationItems(state, mediaLayout, runningConsole,
+                                agentStatusLabelFlow = agentStatusLabelFlow,
                                 onSuggestion = { prompt -> onInputChanged(prompt); focusRequester.requestFocus(); keyboard?.show() },
                                 onReply = { onReply(it); focusRequester.requestFocus(); keyboard?.show() },
                                 onEditLastUser = onEditLastUser, onRegenerateLast = onRegenerateLast,
