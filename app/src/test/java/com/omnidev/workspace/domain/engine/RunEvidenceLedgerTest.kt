@@ -34,6 +34,18 @@ class RunEvidenceLedgerTest {
         assertTrue(ledger.groundingNote("done").contains("find_files:empty"))
     }
 
+    @Test fun `weak whatsapp calls include the refusal evidence`() {
+        val ledger = RunEvidenceLedger()
+        val refusal = "Cloud API unconfigured; fallback sends messages only. 'get_profile' unavailable. " +
+            "Open WhatsApp via app_manager_tool for screen automation."
+        assertTrue(refusal.length <= 140)
+        record(ledger, "whatsapp", "whatsapp", mapOf("action" to "get_profile"), refusal, error = true)
+
+        val note = ledger.groundingNote("done")
+        assertTrue(note.contains("whatsapp:error×1"))
+        assertTrue(note.contains(refusal))
+    }
+
     @Test fun `file names never returned by a tool are flagged`() {
         val ledger = RunEvidenceLedger()
         record(ledger, "1", "agent_runtime", mapOf("action" to "file_list"), "MainActivity.kt\nREADME.md")

@@ -591,7 +591,7 @@ When improving: keep every other sentence, the structure, the language and the l
             if (permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly) {
                 val added = runCatalog.prepare(routingContext, lastToolObservation.takeUnless { runtimeBackends.hasBlocks() }, evidenceLedger.fin.toolSurfaceFocus())
                 toolDefs = runCatalog.definitions()
-                if (added.isNotEmpty()) phase(AgentExecutionPhase.ANALYZE, runCatalog.surface.summary())
+                if (added.isNotEmpty()) phase(AgentExecutionPhase.ANALYZE, "Tool surface loaded: ${runCatalog.surface.summary()}")
             }
 
             val desiredOutputBudget = AgentDecisionPolicy.outputCap(
