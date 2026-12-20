@@ -53,7 +53,7 @@ object FinalAnswerSanitizer {
         return remaining.isBlank()
     }
 
-    fun clean(text: String, sources: Sequence<String> = emptySequence()): String {
+    fun clean(text: String, sources: Sequence<String>): String {
         if (text.isBlank()) return text
         var out = stripTaggedEnvelopes(text.replace(fencedEnvelope, ""))
         out = out.replace(submittedCallsHeader, "\u0000")
@@ -61,8 +61,13 @@ object FinalAnswerSanitizer {
         out = out.replace(logLine, "")
         val protectedRanges = protectedText.findAll(out).iterator()
         var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
-        val unsupported = foreignScripts.findAll(out).map { it.value }.toMutableSet()
-        for (source in sources.takeWhile { unsupported.isNotEmpty() }) {
+        // Without provenance there is no safe basis for deleting another writing system.
+        // Callers with evidence may still remove fragments that do not occur in any source.
+        val sourceList = sources.filter(String::isNotBlank).toList()
+        val unsupported = if (sourceList.isEmpty()) mutableSetOf() else
+            foreignScripts.findAll(out).map { it.value }.toMutableSet()
+        for (source in sourceList) {
+            if (unsupported.isEmpty()) break
             unsupported.removeAll { it in source }
         }
         out = foreignScripts.replace(out) { fragment ->
