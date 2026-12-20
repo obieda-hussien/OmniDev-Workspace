@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -85,10 +86,12 @@ internal fun ChatHistoryDrawer(
     LaunchedEffect(isOpen) { if (isOpen) onRefreshMetadata(); if (!isOpen) { selection = false; selectedIds = emptyList() } }
     BackHandler(isOpen && selection) { selection = false; selectedIds = emptyList() }
     val locale = Locale.getDefault()
-    val visible = remember(sessions, metadata, query, filter, topicFilter, serviceFilter, sort, locale) {
+    val context = LocalContext.current
+    val visible = remember(sessions, metadata, query, filter, topicFilter, serviceFilter, sort, locale, context) {
         sessions.filter {
             val info = metadata[it.id]
-            ChatMetadataModel.matches(query, it.title + " " + info?.generatedTitle.orEmpty(), sessionSourceLabel(it), info?.topic ?: "uncategorized", info?.serviceTags.orEmpty()) &&
+            ChatMetadataModel.matches(query, it.title + " " + info?.generatedTitle.orEmpty() + " " + runStatusSearchText(context, it.runStatus),
+                sessionSourceLabel(it), info?.topic ?: "uncategorized", info?.serviceTags.orEmpty()) &&
                 (topicFilter == null || (info?.topic ?: "uncategorized") == topicFilter) &&
                 (serviceFilter == null || ChatMetadataModel.hasService(info?.serviceTags.orEmpty(), serviceFilter)) && when (filter) {
                 HistoryFilter.ALL -> true
@@ -271,7 +274,7 @@ private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, sele
             if (session.source != ChatSessionEntity.SOURCE_APP && !info?.generatedTitle.isNullOrBlank() && info?.generatedTitle != session.title) {
                 Text(info?.generatedTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            Text(listOfNotNull(sessionSourceLabel(session), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
+            Text(listOfNotNull(sessionSourceLabel(session), SessionRunStatus.label(session.runStatus), info?.topic?.let(::historyTopicLabel), relativeSessionTime(session.lastUpdated)).joinToString(" · "), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!selection) Box {
@@ -288,6 +291,10 @@ private fun HistorySessionItem(session: ChatSessionEntity, active: Boolean, sele
         }
     }
 }
+
+/** The run status as search text: its label in the device language, plus the stored token as written. */
+private fun runStatusSearchText(context: android.content.Context, status: String): String =
+    listOfNotNull(SessionRunStatus.labelRes(status)?.let { context.getString(it) }, status.trim()).joinToString(" ")
 
 private fun sessionSourceLabel(session: ChatSessionEntity): String = when (session.source) {
     ChatSessionEntity.SOURCE_TELEGRAM -> "Telegram"

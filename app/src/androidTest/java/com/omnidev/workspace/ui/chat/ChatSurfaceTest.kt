@@ -19,7 +19,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omnidev.workspace.data.db.entities.ChatSessionEntity
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
+import com.omnidev.workspace.R
 import com.omnidev.workspace.domain.engine.OmniMode
+import com.omnidev.workspace.domain.engine.RunEnding
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -180,6 +182,43 @@ class ChatSurfaceTest {
         compose.onAllNodesWithText("Browser").assertCountEquals(1)
         compose.onNodeWithText("Design notes").assertIsDisplayed()
         saveChatPreview(compose, "conversation-drawer", "drawer-light.png")
+    }
+
+    @Test fun historyRowShowsTheRunEndingBesideACleanTitle() {
+        val stopped = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.session_run_status_stopped)
+        val sessions = listOf(ChatSessionEntity(id = 31, title = "Fix Gradle tests", runStatus = RunEnding.INTERRUPTED))
+        compose.setContent { MaterialTheme { ChatHistoryDrawer(sessions, 31, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) } }
+        // The title is exactly the title: the ending lives in the metadata line, not in the name.
+        compose.onNodeWithText("Fix Gradle tests").assertIsDisplayed()
+        compose.onAllNodesWithText(stopped, substring = true).assertCountEquals(1)
+    }
+
+    @Test fun conversationWithoutARunEndingGrowsNoStatusLabel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sessions = listOf(ChatSessionEntity(id = 32, title = "Just chatting"))
+        compose.setContent { MaterialTheme { ChatHistoryDrawer(sessions, 32, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) } }
+        compose.onNodeWithText("Just chatting").assertIsDisplayed()
+        listOf(R.string.session_run_status_completed, R.string.session_run_status_stopped, R.string.session_run_status_failed)
+            .forEach { compose.onAllNodesWithText(context.getString(it), substring = true).assertCountEquals(0) }
+    }
+
+    @Test fun historySearchStillFindsAConversationByItsRunEnding() {
+        val completed = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.session_run_status_completed)
+        val sessions = listOf(ChatSessionEntity(id = 33, title = "Refactor build", runStatus = RunEnding.COMPLETED),
+            ChatSessionEntity(id = 34, title = "Something else"))
+        compose.setContent { MaterialTheme { ChatHistoryDrawer(sessions, null, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) } }
+        compose.onNode(hasSetTextAction()).performTextInput(completed)
+        compose.onNodeWithText("Refactor build").assertExists()
+        compose.onNodeWithText("Something else").assertDoesNotExist()
+    }
+
+    @Test fun threadHeaderShowsTheRunEndingWithoutJoiningItToTheTitle() {
+        val completed = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.session_run_status_completed)
+        compose.setContent { MaterialTheme {
+            ModeSelector(OmniMode.CHAT, {}, conversationTitle = "Fix Gradle tests", conversationStatus = completed)
+        } }
+        compose.onNodeWithText("Fix Gradle tests").assertIsDisplayed()
+        compose.onNodeWithText(completed).assertIsDisplayed()
     }
 
 }

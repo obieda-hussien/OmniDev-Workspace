@@ -252,6 +252,9 @@ internal fun ChatConversation(
     val title = remember(state.sessions, state.currentSessionId) {
         state.sessions.firstOrNull { it.id == state.currentSessionId }?.title?.ifBlank { "Omni" } ?: "Omni"
     }
+    val runStatus = SessionRunStatus.label(
+        state.sessions.firstOrNull { it.id == state.currentSessionId }?.runStatus.orEmpty()
+    ).orEmpty()
     val follow = rememberTailFollowState(list, state.currentSessionId,
         Triple(state.messages.size, state.streamingContent, state.consoleEntries.size), forceFollowKey = lastUserId)
     val mediaLayout = remember(state.messages, state.messageConsoleEntries, state.isProcessing) {
@@ -269,7 +272,8 @@ internal fun ChatConversation(
                 verticalAlignment = Alignment.CenterVertically) {
                 OmniIconButton(onClick = { leaveEditor(onOpenConversations) }) { Icon(Icons.Default.Menu, "Open conversations") }
                 Box(Modifier.weight(1f)) {
-                    ModeSelector(state.activeMode, onModeSelected, isProcessing = state.isProcessing, conversationTitle = title)
+                    ModeSelector(state.activeMode, onModeSelected, isProcessing = state.isProcessing, conversationTitle = title,
+                        conversationStatus = runStatus)
                 }
                 OmniIconButton(onClick = { leaveEditor(onExportConversation) }, enabled = state.currentSessionId != null) {
                     Icon(Icons.Default.Share, "Export or share conversation")
