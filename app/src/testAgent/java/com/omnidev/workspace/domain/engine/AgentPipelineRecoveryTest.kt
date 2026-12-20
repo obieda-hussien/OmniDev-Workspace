@@ -149,6 +149,7 @@ class AgentPipelineRecoveryTest {
         assertTrue(tools.executed.isEmpty())
     }
 
+
     @Test fun `a repeated identical call is blocked and the run continues instead of being cancelled`() = runTest {
         val tools = FakeTools()
         var round = 0
