@@ -107,8 +107,7 @@ object WhatsAppTool {
         // or perform profile/read actions. Do not pretend an unsupported UI action was attempted.
         if (action != "send_message") {
             return@withContext ToolExecutionResult(
-                "WhatsApp cannot open the app or read chats. Use app_manager_tool to launch WhatsApp, " +
-                    "then semanticui to navigate. This tool only sends messages.",
+                "UI action unavailable. Launch WhatsApp with app_manager_tool; navigate with semanticui. This tool only sends messages.",
                 isError = true
             )
         }
