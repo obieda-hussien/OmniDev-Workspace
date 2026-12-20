@@ -2,11 +2,9 @@ package com.omnidev.workspace.ui.review
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.runOnIdle
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Rule
 import org.junit.Test
 
@@ -21,10 +19,10 @@ class PendingChangesPillTest {
                 PendingChangesPill(emptyList(), processing.value, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Run in progress").assertDoesNotExist()
+        compose.onAllNodesWithText("Run in progress").assertCountEquals(0)
         compose.runOnIdle { processing.value = true }
-        compose.onNodeWithText("Run in progress").assertExists()
+        compose.onAllNodesWithText("Run in progress").assertCountEquals(1)
         compose.runOnIdle { processing.value = false }
-        compose.onNodeWithText("Run in progress").assertDoesNotExist()
+        compose.onAllNodesWithText("Run in progress").assertCountEquals(0)
     }
 }
