@@ -34,7 +34,7 @@ object FinalAnswerSanitizer {
         var protectedRange = if (protectedRanges.hasNext()) protectedRanges.next().range else null
         // Without provenance there is no safe basis for deleting another writing system.
         // Callers with evidence may still remove fragments that do not occur in any source.
-        val sourceList = sources.toList()
+        val sourceList = sources.filter(String::isNotBlank).toList()
         val unsupported = if (sourceList.isEmpty()) mutableSetOf() else
             foreignScripts.findAll(out).map { it.value }.toMutableSet()
         for (source in sourceList) {
