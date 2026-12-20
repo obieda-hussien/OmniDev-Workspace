@@ -73,7 +73,7 @@ class FinishGate(
                 ref.tool == "github_manager" && ref.outcome == RunEvidenceLedger.Outcome.OK &&
                     fields.any { it.equals("repo=$source", true) } && "action=read_file" in fields
             }) return reject("Inspect relevant files in $source before explaining their implementation.", request.claims)
-            val missing = ledger.missingSteps(state.goal)
+            val missing = ledger.missingSteps(state.goal) + ledger.unresolvedPostconditionSteps()
             if (missing.isNotEmpty()) return reject(missing.joinToString(" "), request.claims)
             if (com.omnidev.workspace.domain.engine.VideoRequest.tracked(state.goal) &&
                 com.omnidev.workspace.domain.engine.VideoRequest.needsSummary(state.goal) &&

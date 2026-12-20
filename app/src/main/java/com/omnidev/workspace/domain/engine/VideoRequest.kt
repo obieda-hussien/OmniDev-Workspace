@@ -57,7 +57,7 @@ internal object VideoRequest {
     }
 
     const val GUIDANCE = "Use the topic from the original user request as a query, never as an app name. " +
-        "Inspect the current YouTube screen with semantic_ui dump_tree. Use observed node IDs for search, type the query, submit and inspect results. " +
+        "Inspect the current YouTube screen with semantic_ui dump_tree. Use observed node IDs for search, type the query, submit and inspect results. Every click declares its postcondition, for example {\"appears\":\"<text the next screen shows>\"}. " +
         "Select a matching result if requested and verify its title and player. For a summary read actual transcript text, then summarize it. " +
         "Never infer content from a title. If access is unavailable report the exact missing stage and blocker."
 }
