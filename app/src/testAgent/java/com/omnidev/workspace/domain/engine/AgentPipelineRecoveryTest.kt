@@ -109,6 +109,37 @@ class AgentPipelineRecoveryTest {
         assertTrue(tools.executed.isEmpty())
     }
 
+
+    @Test fun `a refused WhatsApp UI action ends as not performed rather than a promise`() = runTest {
+        val tools = object : ToolManager {
+            override fun getToolDefinitions() = WhatsAppTool.getToolDefinitions()
+            override suspend fun executeTool(
+                name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?
+            ): ToolExecutionResult = WhatsAppTool.execute(
+                null, null, null, null, arguments, scopePath
+            )
+        }
+        var round = 0
+        val pipeline = AgentPipeline(tools, completionProvider = {
+            if (round++ == 0) CompletionResponse(
+                "", listOf(ToolCall("wa-profile", "whatsapp", mapOf("action" to "get_profile")))
+            ) else CompletionResponse("I'll open WhatsApp and read the profile now.")
+        }, config = config)
+
+        val events = pipeline.execute(
+            "Open WhatsApp and read the profile",
+            modelId = "gpt-4o-mini",
+            scopePath = "/tmp"
+        ).toList()
+
+        assertTrue(events.filterIsInstance<AgentEvent.FinalAnswer>().isEmpty())
+        val terminal = events.filterIsInstance<AgentEvent.Error>().single()
+        assertTrue(terminal.message.contains("Nothing was opened or changed") ||
+            terminal.message.contains("did not happen") ||
+            terminal.message.contains("unavailable"))
+        assertFalse(terminal.message.contains("I'll open WhatsApp"))
+    }
+
     @Test fun `a repeated identical call is blocked and the run continues instead of being cancelled`() = runTest {
         val tools = FakeTools()
         var round = 0
