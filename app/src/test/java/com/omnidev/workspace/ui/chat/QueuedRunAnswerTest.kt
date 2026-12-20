@@ -3,7 +3,6 @@ package com.omnidev.workspace.ui.chat
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.domain.engine.ChatToolLoop
-import com.omnidev.workspace.domain.engine.OmniMode
 import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.CompletionResponse
 import com.omnidev.workspace.data.model.ToolCall
