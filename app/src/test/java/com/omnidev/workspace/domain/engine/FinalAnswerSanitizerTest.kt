@@ -48,15 +48,15 @@ class FinalAnswerSanitizerTest {
         val raw = """Before {"omni_tool_call":{"name":"lookup","arguments":{}}} middle"""
         val clean = FinalAnswerSanitizer.clean(raw)
         assertEquals("Before middle", clean)
-        assertFalse(clean.contains("\\n"))
+        assertFalse(clean.contains("\n"))
     }
 
     @Test fun `paragraph break and indented code survive a removed artifact line`() {
         val envelope = """{"tool_call":{"name":"lookup","arguments":{}}}"""
-        val code = "    val answer = 42\\n    println(answer)"
-        val raw = "First paragraph.\\n\\n$envelope\\n\\n$code"
-        assertEquals("First paragraph.\\n\\n$code", FinalAnswerSanitizer.clean(raw))
-        assertTrue(FinalAnswerSanitizer.clean(raw).contains("    val answer = 42\\n    println(answer)"))
+        val code = "    val answer = 42\n    println(answer)"
+        val raw = "First paragraph.\n\n$envelope\n\n$code"
+        assertEquals("First paragraph.\n\n$code", FinalAnswerSanitizer.clean(raw))
+        assertTrue(FinalAnswerSanitizer.clean(raw).contains("    val answer = 42\n    println(answer)"))
     }
 
     @Test fun `strips all emitted envelope dialects and submitted calls header but preserves prose`() {
@@ -65,7 +65,7 @@ Submitted calls:
 {"name":"semanticui","arguments":{"query":"chat"}}
 After"""
         val clean = FinalAnswerSanitizer.clean(raw)
-        assertEquals("Before middle\\nAfter", clean)
+        assertEquals("Before middle\nAfter", clean)
         assertFalse(clean.contains("Submitted calls"))
         assertFalse(clean.contains("arguments"))
     }
