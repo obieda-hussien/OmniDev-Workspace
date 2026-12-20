@@ -14,6 +14,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import com.omnidev.workspace.data.integration.WhatsAppBridgeClient
+import com.omnidev.workspace.data.accessibility.SemanticUITool
 
 /**
  * AI-callable WhatsApp Business Cloud API tool.
@@ -37,43 +38,59 @@ object WhatsAppTool {
     private val mediaClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build()
 
-    fun getToolDefinitions(): List<ToolDefinition> = listOf(
-        ToolDefinition(
-            name = "whatsapp",
-            description = "WhatsApp Business Cloud API or local Termux Baileys bridge. Actions: send_message, " +
-                "send_image, send_document, send_file, send_location, send_contact, send_template, " +
-                "send_reaction, mark_read, get_profile. " +
-                "Requires WhatsApp Phone Number ID and Access Token in Settings → Integrations.",
-            parameters = listOf(
-                ToolParameter(
-                    "action", "string",
-                    "One of: send_message, send_image, send_document, send_location, " +
-                        "send_contact, send_template, send_reaction, mark_read, get_profile.",
-                    required = true
-                ),
-                ToolParameter("file_path", "string", "Local workspace photo, video, or document for send_file.", required = false),
-                ToolParameter("transport", "string", "auto, cloud or bridge. Bridge supports own-chat send_message only.", required = false),
-                ToolParameter("to", "string", "Recipient's WhatsApp number in international format e.g. 201012345678.", required = false),
-                ToolParameter("message", "string", "Text body for send_message.", required = false),
-                ToolParameter("message_id", "string", "Message ID for mark_read / send_reaction.", required = false),
-                ToolParameter("emoji", "string", "Reaction emoji for send_reaction e.g. '❤️'.", required = false),
-                ToolParameter("image_url", "string", "Public image URL for send_image.", required = false),
-                ToolParameter("image_caption", "string", "Caption for send_image.", required = false),
-                ToolParameter("document_url", "string", "Public document URL for send_document.", required = false),
-                ToolParameter("document_name", "string", "Filename for send_document.", required = false),
-                ToolParameter("document_caption", "string", "Caption for send_document.", required = false),
-                ToolParameter("latitude", "string", "Latitude for send_location.", required = false),
-                ToolParameter("longitude", "string", "Longitude for send_location.", required = false),
-                ToolParameter("location_name", "string", "Location name for send_location.", required = false),
-                ToolParameter("location_address", "string", "Location address for send_location.", required = false),
-                ToolParameter("contact_name", "string", "Contact display name for send_contact.", required = false),
-                ToolParameter("contact_phone", "string", "Contact phone for send_contact.", required = false),
-                ToolParameter("template_name", "string", "Template name for send_template.", required = false),
-                ToolParameter("template_lang", "string", "Template language code e.g. 'en_US' (default 'en').", required = false),
-                ToolParameter("template_params", "string", "JSON array of template variable values e.g. '[\"John\",\"order123\"]'.", required = false)
+    fun semanticUiAvailable(): Boolean = TierToolGate.filter(SemanticUITool.getToolDefinitions())
+        .any { it.name == "semantic_ui" }
+
+    fun fallbackRefusalMessage(action: String, semanticUiAvailable: Boolean): String =
+        "Cloud API unconfigured; fallback sends messages only. '$action' unavailable. " +
+            if (semanticUiAvailable) {
+                "Open WhatsApp via app_manager_tool, then use semantic_ui."
+            } else {
+                "Open WhatsApp via app_manager_tool for screen automation."
+            }
+
+    fun getToolDefinitions(): List<ToolDefinition> {
+        val semanticUiAvailable = semanticUiAvailable()
+        val description = "WhatsApp uses the Meta Cloud API, Termux Baileys bridge, or an on-device text-message fallback. " +
+            "Cloud API actions include send_message, send_image, send_document, send_location, send_contact, " +
+            "send_template, send_reaction, mark_read, and get_profile." +
+            (if (semanticUiAvailable) " Use semantic_ui for on-device screen automation." else "") +
+            " Requires WhatsApp Phone Number ID and Access Token in Settings → Integrations."
+        return listOf(
+            ToolDefinition(
+                name = "whatsapp",
+                description = description,
+                parameters = listOf(
+                    ToolParameter(
+                        "action", "string",
+                        "One of: send_message, send_image, send_document, send_location, " +
+                            "send_contact, send_template, send_reaction, mark_read, get_profile.",
+                        required = true
+                    ),
+                    ToolParameter("file_path", "string", "Local workspace photo, video, or document for send_file.", required = false),
+                    ToolParameter("transport", "string", "auto, cloud or bridge. Bridge supports own-chat send_message only.", required = false),
+                    ToolParameter("to", "string", "Recipient's WhatsApp number in international format e.g. 201012345678.", required = false),
+                    ToolParameter("message", "string", "Text body for send_message.", required = false),
+                    ToolParameter("message_id", "string", "Message ID for mark_read / send_reaction.", required = false),
+                    ToolParameter("emoji", "string", "Reaction emoji for send_reaction e.g. '❤️'.", required = false),
+                    ToolParameter("image_url", "string", "Public image URL for send_image.", required = false),
+                    ToolParameter("image_caption", "string", "Caption for send_image.", required = false),
+                    ToolParameter("document_url", "string", "Public document URL for send_document.", required = false),
+                    ToolParameter("document_name", "string", "Filename for send_document.", required = false),
+                    ToolParameter("document_caption", "string", "Caption for send_document.", required = false),
+                    ToolParameter("latitude", "string", "Latitude for send_location.", required = false),
+                    ToolParameter("longitude", "string", "Longitude for send_location.", required = false),
+                    ToolParameter("location_name", "string", "Location name for send_location.", required = false),
+                    ToolParameter("location_address", "string", "Location address for send_location.", required = false),
+                    ToolParameter("contact_name", "string", "Contact display name for send_contact.", required = false),
+                    ToolParameter("contact_phone", "string", "Contact phone for send_contact.", required = false),
+                    ToolParameter("template_name", "string", "Template name for send_template.", required = false),
+                    ToolParameter("template_lang", "string", "Template language code e.g. 'en_US' (default 'en').", required = false),
+                    ToolParameter("template_params", "string", "JSON array of template variable values e.g. '[\"John\",\"order123\"]'.", required = false)
+                )
             )
         )
-    )
+    }
 
     suspend fun execute(
         phoneNumberId: String?, accessToken: String?, bridgeUrl: String?, bridgeApiKey: String?, args: Map<String, String>,
@@ -191,7 +208,9 @@ object WhatsAppTool {
                     ToolExecutionResult("Fallback UI automation failed: ${e.message}", isError = true)
                 }
             }
-            else -> ToolExecutionResult("Action '$action' not supported in UI automation fallback.", isError = true)
+            else -> ToolExecutionResult(
+                fallbackRefusalMessage(action, semanticUiAvailable()), isError = true
+            )
         }
     }
 
