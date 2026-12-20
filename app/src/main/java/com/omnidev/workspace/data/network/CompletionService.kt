@@ -574,22 +574,6 @@ class CompletionService(
                     add(OpenAiMessage("tool", JsonPrimitive(result.output), toolCallId = result.toolCallId))
                 }
                 if (msg.toolResults.isEmpty()) add(OpenAiMessage("user", JsonPrimitive(msg.content)))
-                // The tool role is text-only here, so a tool's images travel in the turn after it.
-                val toolImages = msg.attachments.filter { it.mediaType == AttachmentMediaType.IMAGE && it.base64Data != null }
-                if (toolImages.isNotEmpty()) {
-                    add(OpenAiMessage("user", buildJsonArray {
-                        add(buildJsonObject {
-                            put("type", "text")
-                            put("text", "Image from the tool result above: " + toolImages.joinToString(", ") { it.fileName })
-                        })
-                        toolImages.forEach { img ->
-                            add(buildJsonObject {
-                                put("type", "image_url")
-                                putJsonObject("image_url") { put("url", "data:${img.mimeType};base64,${img.base64Data}") }
-                            })
-                        }
-                    }))
-                }
             } else {
                 val images = msg.attachments.filter { it.mediaType == AttachmentMediaType.IMAGE && it.base64Data != null }
                 val content = if (images.isEmpty()) JsonPrimitive(msg.content) else buildJsonArray {
