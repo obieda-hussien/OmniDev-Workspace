@@ -23,6 +23,44 @@ class AgentPipelineRecoveryTest {
 
     private val config = AgentConfig(maxIterations = 10, enableRetry = false, enableMemoryTrimming = false)
 
+    @Test fun `final answer keeps Hebrew quoted from the user message through the pipeline`() = runTest {
+        val tools = FakeTools()
+        val pipeline = AgentPipeline(tools, completionProvider = {
+            CompletionResponse("The Hebrew sentence שלום means hello.")
+        }, config = config)
+        val events = pipeline.execute("Explain this Hebrew sentence: שלום", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+        val final = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
+        assertTrue(final.content.contains("שלום"))
+        assertFalse(final.protocolOnly)
+    }
+
+    @Test fun `final answer keeps CJK quoted from a tool output through the pipeline`() = runTest {
+        val tools = object : ToolManager {
+            override fun getToolDefinitions() = listOf(ToolDefinition("read_file", "Read a file", listOf(ToolParameter("path", "string", "Path"))))
+            override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?) =
+                ToolExecutionResult("文件内容")
+        }
+        var round = 0
+        val pipeline = AgentPipeline(tools, completionProvider = {
+            when (++round) {
+                1 -> CompletionResponse("", listOf(ToolCall("read-1", "read_file", mapOf("path" to "notes.txt"))))
+                else -> CompletionResponse("The file contains 文件内容.")
+            }
+        }, config = config)
+        val events = pipeline.execute("Read notes.txt and explain its contents", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+        val final = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
+        assertTrue(final.content.contains("文件内容"))
+        assertFalse(final.protocolOnly)
+    }
+
+    @Test fun `protocol-only verdict is carried on final event without a second sanitation pass`() = runTest {
+        val tools = FakeTools()
+        val pipeline = AgentPipeline(tools, completionProvider = { CompletionResponse("""{"omni_tool_call":{"name":"semanticui","arguments":{"query":"chat"}}}""") }, config = config)
+        val final = pipeline.execute("hello", modelId = "gpt-4o-mini", scopePath = "/tmp").toList().filterIsInstance<AgentEvent.FinalAnswer>().single()
+        assertTrue(final.protocolOnly)
+        assertNotNull(final.failureReason)
+    }
+
     @Test fun `a permitted tool that was not loaded is loaded and executed in the same step`() = runTest {
         val tools = FakeTools(count = 80)
         var round = 0
