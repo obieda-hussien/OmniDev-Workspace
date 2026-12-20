@@ -8,6 +8,15 @@ import java.io.File
 
 class SessionChangeLedgerTest {
 
+    @Test fun actionRecordsAreDeduplicatedByStableId() {
+        val ledger = SessionChangeLedger()
+        val action = ActionRecord(id = "approval-1", sessionKey = 9, kind = com.omnidev.workspace.core.policy.ConfirmationKind.LEARNED_TASK, preview = "User approved LEARNED_TASK")
+        ledger.recordAction(action)
+        ledger.recordAction(action)
+        assertEquals(1, ledger.actions.value.size)
+        assertEquals("approval-1", ledger.actions.value.single().id)
+    }
+
     @Test fun diffCountsAddedAndRemovedLines() {
         val d = SessionChangeLedger.buildDiff("a\nb\nc", "a\nB\nc\nd")
         assertEquals(2, d.added)

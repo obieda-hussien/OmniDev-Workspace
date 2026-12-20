@@ -35,6 +35,7 @@ import com.omnidev.workspace.data.review.ChangeStatus
 import com.omnidev.workspace.data.review.TrackedChange
 import com.omnidev.workspace.ui.review.ChangeReviewDialog
 import com.omnidev.workspace.ui.review.PendingChangesPill
+import com.omnidev.workspace.ui.review.ReviewTab
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.domain.engine.RuntimeCopy
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
@@ -118,10 +119,10 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     val sessionKey = state.currentSessionId ?: -1L
     val allChanges by viewModel.changeLedger.changes.collectAsStateWithLifecycle()
     val pendingChanges = remember(allChanges, sessionKey) { allChanges.filter { it.sessionKey == sessionKey && it.status == ChangeStatus.PENDING } }
-
+    var reviewInitialTab by rememberSaveable { mutableStateOf(ReviewTab.HISTORY) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hostResumed) { if (!hostResumed) showReview = false }
-    if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false })
+    if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false }, initialTab = reviewInitialTab)
     LaunchedEffect(state.isDrawerOpen) { if (state.isDrawerOpen) drawer.open() else drawer.close() }
     LaunchedEffect(drawer.currentValue) { viewModel.setDrawerOpen(drawer.isOpen) }
     val directoryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -182,7 +183,10 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 onStop = { viewModel.cancelCurrentRun() }, onModeSelected = viewModel::setMode,
                 onOpenConversations = { scope.launch { drawer.open() } }, onNewConversation = viewModel::newSession,
                 onChooseScope = { directoryPicker.launch(null) },
-                pendingChanges = pendingChanges, onReviewChanges = { showReview = true },
+                pendingChanges = pendingChanges, onReviewChanges = {
+                    reviewInitialTab = if (pendingChanges.isNotEmpty()) ReviewTab.PENDING else ReviewTab.ACTIVITY
+                    showReview = true
+                },
                 onKeepAllChanges = { viewModel.keepAllChanges() }, onRevertAllChanges = { viewModel.revertAllChanges() },
                 onBrowser = onOpenBrowser,
                 onExportConversation = { state.currentSessionId?.let { exportSessionId = it } },

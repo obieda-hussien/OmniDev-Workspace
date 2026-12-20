@@ -99,13 +99,14 @@ fun PendingChangesPill(
     }
 }
 
-private enum class ReviewTab { PENDING, HISTORY, ACTIVITY }
+enum class ReviewTab { PENDING, HISTORY, ACTIVITY }
 
 @Composable
 fun ChangeReviewDialog(
     ledger: SessionChangeLedger,
     sessionKey: Long,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialTab: ReviewTab = ReviewTab.HISTORY
 ) {
     val all by ledger.changes.collectAsState()
     val mine = remember(all, sessionKey) { all.filter { it.sessionKey == sessionKey } }
@@ -113,7 +114,7 @@ fun ChangeReviewDialog(
     val allActions by ledger.actions.collectAsState()
     val actions = remember(allActions, sessionKey) { allActions.filter { it.sessionKey == sessionKey }.sortedByDescending { it.at } }
     val history = remember(mine) { mine.filter { it.status != ChangeStatus.PENDING }.sortedByDescending { it.resolvedAt } }
-    var tab by remember { mutableStateOf(ReviewTab.PENDING) }
+    var tab by remember(sessionKey, initialTab) { mutableStateOf(initialTab) }
     var openId by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val snackbar = remember { SnackbarHostState() }
@@ -150,6 +151,7 @@ fun ChangeReviewDialog(
                         ListPage(
                             tab = tab, onTab = { tab = it }, pending = pending, history = history, actions = actions,
                             onClearActions = { ledger.clearActions(sessionKey) },
+                            hasActions = actions.isNotEmpty(),
                             selected = selected,
                             onToggle = { cid -> selected = if (cid in selected) selected - cid else selected + cid },
                             onToggleAll = { selected = if (selected.size == pending.size) emptySet() else pending.map { it.id }.toSet() },
@@ -171,6 +173,7 @@ private fun ListPage(
     tab: ReviewTab, onTab: (ReviewTab) -> Unit,
     pending: List<TrackedChange>, history: List<TrackedChange>, actions: List<ActionRecord>, onClearActions: () -> Unit,
     selected: Set<String>, onToggle: (String) -> Unit, onToggleAll: () -> Unit,
+    hasActions: Boolean,
     onOpen: (String) -> Unit, onKeep: (Set<String>) -> Unit, onRevert: (Set<String>) -> Unit,
     onClearHistory: () -> Unit, onClose: () -> Unit
 ) {
@@ -187,13 +190,22 @@ private fun ListPage(
             Tab(tab == ReviewTab.HISTORY, { onTab(ReviewTab.HISTORY) }, text = { Text("History (${history.size})") })
             Tab(tab == ReviewTab.ACTIVITY, { onTab(ReviewTab.ACTIVITY) }, text = { Text("Activity (${actions.size})") })
         }
+        if (tab == ReviewTab.ACTIVITY && actions.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onClearActions) { Text("Clear activity") }
+            }
+        }
         val list = if (tab == ReviewTab.PENDING) pending else history
         Box(Modifier.weight(1f)) {
             if (tab == ReviewTab.ACTIVITY) {
-                ActivityList(actions, onClearActions)
+                ActivityList(actions)
             } else if (list.isEmpty()) {
-                EmptyState(if (tab == ReviewTab.PENDING) "All caught up" else "No resolved changes yet",
-                    if (tab == ReviewTab.PENDING) "New agent edits will show up here." else "Kept and reverted files are listed here.")
+                if (tab == ReviewTab.PENDING && hasActions) {
+                    EmptyState("No pending changes", "There are ${actions.size} recorded actions. See the Activity tab for details.")
+                } else {
+                    EmptyState(if (tab == ReviewTab.PENDING) "All caught up" else "No resolved changes yet",
+                        if (tab == ReviewTab.PENDING) "New agent edits will show up here." else "Kept and reverted files are listed here.")
+                }
             } else LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tab == ReviewTab.PENDING) item {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleAll).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -361,12 +373,11 @@ private fun LineNo(n: Int?) {
 }
 
 @Composable
-private fun ActivityList(actions: List<ActionRecord>, onClear: () -> Unit) {
+private fun ActivityList(actions: List<ActionRecord>) {
     if (actions.isEmpty()) { EmptyState("No actions yet", "Commands, intents and app actions the agent runs are logged here."); return }
     var expanded by remember { mutableStateOf<String?>(null) }
     val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onClick = onClear) { Text("Clear activity") } }
         items(actions, key = { it.id }) { a ->
             val (label, color) = actionStyle(a.kind)
             Surface(Modifier.fillMaxWidth().clickable { expanded = if (expanded == a.id) null else a.id },
@@ -378,7 +389,14 @@ private fun ActivityList(actions: List<ActionRecord>, onClear: () -> Unit) {
                             Text(label, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.weight(1f))
-                        Text(fmt.format(java.util.Date(a.at)), style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            fmt.format(java.util.Date(a.at)),
+                            modifier = Modifier.widthIn(min = 68.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.clip(CircleShape).background(OmniSuccess.copy(.16f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
                             Text("Ran", color = OmniSuccess, style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr), fontWeight = FontWeight.SemiBold)
