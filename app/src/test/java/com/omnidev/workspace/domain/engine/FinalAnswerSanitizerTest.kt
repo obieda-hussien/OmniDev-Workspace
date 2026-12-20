@@ -7,14 +7,14 @@ class FinalAnswerSanitizerTest {
     @Test fun `strips tagged calls without leaking arguments after an embedded closing tag`() {
         val envelope = """<omni_tool_call>{"name":"write_file","arguments":{"text":"quoted \"</omni_tool_call>private payload with ``` and \\"}}</omni_tool_call>"""
         val fence = "```"
-        assertEquals("Before After", FinalAnswerSanitizer.clean("Before " + envelope + "After"))
+        assertEquals("Before After", FinalAnswerSanitizer.clean("Before " + envelope + "After", emptySequence()))
         assertEquals("Before\nAfter", FinalAnswerSanitizer.clean("Before\n" + fence + "json\n$envelope\n$fence\nAfter"))
-        assertEquals("Before", FinalAnswerSanitizer.clean("Before " + envelope.removeSuffix("</omni_tool_call>")))
+        assertEquals("Before", FinalAnswerSanitizer.clean("Before " + envelope.removeSuffix("</omni_tool_call>"), emptySequence()))
     }
 
     @Test fun `removes tool envelopes and run log lines`() {
         val raw = "تمام\n[+120ms] PHASE  ANALYZE — x\n```json\n{\"omni_tool_call\":{\"name\":\"a\",\"arguments\":{}}}\n```\nbefore {\"omni_tool_call\":{\"name\":\"b\",\"arguments\":{\"s\":\"}\"}}} after"
-        val clean = FinalAnswerSanitizer.clean(raw)
+        val clean = FinalAnswerSanitizer.clean(raw, emptySequence())
         assertFalse(clean.contains("omni_tool_call"))
         assertFalse(clean.contains("PHASE"))
         assertTrue(clean.contains("before") && clean.contains("after"))
@@ -38,7 +38,7 @@ class FinalAnswerSanitizerTest {
 
         @Test fun `keeps script fragments in quotes and code`() {
         val quoted = "“\u6587\u4ef6” and \"\u05e9\u05dc\u05d5\u05dd\" and `\u0e44\u0e17\u0e22`\n\n> \u6587\u4ef6\n\n```\n\u0e44\u0e17\u0e22\n```"
-        assertEquals(quoted, FinalAnswerSanitizer.clean(quoted))
+        assertEquals(quoted, FinalAnswerSanitizer.clean(quoted, emptySequence()))
         assertEquals(quoted, FinalAnswerSanitizer.clean("\u6f22\u5b57 " + quoted))
     }
 
@@ -51,7 +51,7 @@ class FinalAnswerSanitizerTest {
 
     @Test fun `a code answer keeps its own braces`() {
         val answer = "Here is the shape:\n\n```kotlin\nfun main() {\n    println(1)\n}\n```\n"
-        val cleaned = FinalAnswerSanitizer.clean(answer)
+        val cleaned = FinalAnswerSanitizer.clean(answer, emptySequence())
         assertTrue(cleaned.contains("fun main() {"))
         assertTrue(cleaned.contains("\n}\n"))
     }
