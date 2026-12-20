@@ -59,7 +59,10 @@ class WhatsappRefusalRunEndingTest {
 
         val errors = events.filterIsInstance<AgentEvent.Error>()
         assertEquals(1, errors.size)
-        assertTrue(errors.single().terminal?.sentence.orEmpty().contains("Nothing was opened or changed"))
+        val terminal = errors.single().terminal ?: error("Expected a terminal refusal")
+        val renderedMessage = RunEnding.message(terminal, errors.single().message, null)
+        assertTrue(renderedMessage.content.contains("Nothing was opened or changed"))
+        assertEquals(terminal.sentence, renderedMessage.content)
         assertTrue(events.none { it is AgentEvent.FinalAnswer })
         assertEquals(listOf("whatsapp"), tools.dispatched)
     }
