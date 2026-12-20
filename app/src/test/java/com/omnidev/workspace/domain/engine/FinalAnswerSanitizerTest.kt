@@ -23,6 +23,7 @@ class FinalAnswerSanitizerTest {
     @Test fun `source-less sanitation never deletes foreign scripts`() {
         val answer = "שלום 文件内容"
         assertEquals(answer, FinalAnswerSanitizer.clean(answer, emptySequence()))
+        assertEquals(answer, FinalAnswerSanitizer.clean(answer, sequenceOf("")))
     }
 
     @Test fun `strips accidental cjk characters`() {
