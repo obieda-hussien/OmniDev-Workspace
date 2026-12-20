@@ -80,8 +80,8 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                         if (separator != null) {
                             val parts = line.split(separator, limit = 2)
                             Row(Modifier.fillMaxWidth()) {
-                                Text(parts[0] + separator, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
-                                Text(parts.getOrElse(1) { "" }, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
+                                Text(parts[0] + separator, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(parts[0] + separator)))
+                                Text(parts.getOrElse(1) { "" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(parts.getOrElse(1) { "" })))
                             }
                         } else Text(line, style = MaterialTheme.typography.bodyMedium.copy(textDirection = baseTextDirection(line)))
                     }
