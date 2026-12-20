@@ -40,7 +40,9 @@ data class ChatSessionEntity(
     @androidx.room.ColumnInfo(defaultValue = "''")
     val sourceAppName: String = "",
     @androidx.room.ColumnInfo(defaultValue = "''")
-    val externalConversationId: String = ""
+    val externalConversationId: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "''")
+    val runStatus: String = ""
 ) {
     companion object {
         const val SOURCE_APP = "app"

@@ -68,7 +68,7 @@ interface ChatSessionDao {
         val inputs = (firstHistoryInputs(id) + latestHistoryInputs(id)).distinctBy { it.id }.sortedBy { it.id }
         val latest = inputs.maxOfOrNull { it.id } ?: 0L
         if (previous.modelVersion >= ChatMetadataModel.VERSION && previous.lastUserRowId >= latest) return false
-        val texts = inputs.map { input -> HistoryMetadataText.original(input.content) { offset -> historyMetadataPage(input.id, offset).orEmpty() } }.ifEmpty { listOf(session.title.substringBefore(" • Status: ")) }
+        val texts = inputs.map { input -> HistoryMetadataText.original(input.content) { offset -> historyMetadataPage(input.id, offset).orEmpty() } }.ifEmpty { listOf(session.title) }
         val result = ChatMetadataModel.analyze(texts, session.source, session.sourceAppPackage)
         val title = if (session.source == ChatSessionEntity.SOURCE_APP && inputs.isNotEmpty()) {
             ChatMetadataModel.openingTitle(texts.first(), openingReply(id, inputs.first().id), result.title)
@@ -79,8 +79,7 @@ interface ChatSessionDao {
             modelVersion = ChatMetadataModel.VERSION, lastUserRowId = latest
         ))
         if (previous.titleOrigin == "automatic" && session.source == ChatSessionEntity.SOURCE_APP) {
-            val suffix = session.title.substringAfter(" • Status: ", "")
-            updateTitle(id, title + if (suffix.isNotEmpty()) " • Status: $suffix" else "")
+            updateTitle(id, title)
         }
         return true
     }
@@ -109,10 +108,12 @@ interface ChatSessionDao {
 
     @Transaction
     suspend fun setRunStatus(id: Long, label: String, timestamp: Long) {
-        val session = getById(id) ?: return
-        val title = session.title.substringBefore(" • Status: ").ifBlank { "New conversation" }
-        updateTitleAndTimestamp(id, "$title • Status: $label", timestamp)
+        if (getById(id) == null) return
+        updateRunStatusAndTimestamp(id, label, timestamp)
     }
+
+    @Query("UPDATE chat_sessions SET runStatus = :status, lastUpdated = :timestamp WHERE id = :id")
+    suspend fun updateRunStatusAndTimestamp(id: Long, status: String, timestamp: Long)
 
     @Query("UPDATE chat_sessions SET title = CASE WHEN EXISTS(SELECT 1 FROM chat_history_metadata WHERE sessionId = :id AND titleOrigin IN ('manual', 'automatic')) THEN title ELSE :title END, lastUpdated = :timestamp WHERE id = :id")
     suspend fun touchProvidedTitle(id: Long, title: String, timestamp: Long)
