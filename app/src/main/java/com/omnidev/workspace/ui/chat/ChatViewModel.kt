@@ -2008,7 +2008,7 @@ class ChatViewModel(
                 val protocolOnly = finalDisplay.protocolOnly
                 val message = if (finalDisplay.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, finalDisplay.content, titleReplyComplete = completed) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
-                    AgentConsoleEntry.ResultEntry("text_tool_protocol", "Protocol-only output suppressed; no user reply was created.", true, event.content, 0L)
+                    AgentConsoleEntry.ErrorEntry(finalDisplay.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()
                 message?.let { chatRepository?.saveMessage(sessionId, it, AgentConsoleVisibility.persisted(console).orEmpty()) }
                 chatRepository?.updateSessionRunStatus(sessionId, if (completed && !protocolOnly) STATUS_COMPLETED else STATUS_INTERRUPTED)
@@ -2019,7 +2019,8 @@ class ChatViewModel(
                         messageConsoleEntries = if (message == null || console.isEmpty()) it.messageConsoleEntries
                         else it.messageConsoleEntries + (message.timestamp to console),
                         isProcessing = false, canSteer = false,
-                        agentStatus = finalDisplay.failureReason,
+                        agentStatus = null,
+                        errorMessage = finalDisplay.failureReason,
                         streamingContent = null,
                         consoleEntries = console + if (protocolOnly) emptyList() else listOf(AgentConsoleEntry.ReplyEntry())
                     )
