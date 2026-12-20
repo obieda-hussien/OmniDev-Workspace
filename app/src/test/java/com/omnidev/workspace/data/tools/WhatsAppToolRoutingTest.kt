@@ -11,6 +11,7 @@ class WhatsAppToolRoutingTest {
         assertTrue(result.isError)
         assertTrue(result.output.contains("app_manager_tool"))
         assertTrue(result.output.contains("semanticui"))
+        assertTrue(result.output.contains("UI action 'get_profile' is unavailable"))
         assertTrue(result.output.contains("only sends messages"))
     }
 }
