@@ -7,7 +7,8 @@ package com.omnidev.workspace.domain.engine
 object FinalAnswerSanitizer {
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
-    private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"omni_tool_call\".*?```\\s*")
+    private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"(?:omni_tool_call|omni_call|omnitool/call|tool_call)\".*?```\\s*")
+    private val submittedCallsHeader = Regex("(?im)^\\s*Submitted calls:\\s*$\\n?")
     private val tagStart = Regex("""(?i)(\x60\x60\x60[a-z]*\s*)?<omni_tool_call\b[^>]*(?:>|\z)""")
     private val tagEnd = Regex("""(?i)</omni_tool_call\s*>""")
     private val fenceEnd = Regex("""\s*\x60\x60\x60\s*""")
@@ -17,7 +18,8 @@ object FinalAnswerSanitizer {
 
     /** The opening of an object shaped like a tool call: a name/tool key with an argument payload. */
     private val TOOL_CALL_OBJECT = Regex(
-        """\{\s*"(?:name|tool|tool_name|function)"\s*:\s*"[A-Za-z0-9_.:-]{1,80}"\s*,\s*"(?:arguments|parameters|args|input)"\s*:"""
+        """\{\s*"(?:omni_tool_call|omni_call|omnitool/call|tool_call)"\s*:""" +
+            """|\{\s*"(?:name|tool|tool_name|function)"\s*:\s*"[A-Za-z0-9_.:-]{1,80}"\s*,\s*"(?:arguments|parameters|args|input)"\s*:"""
     )
 
     private val protectedText = Regex(
