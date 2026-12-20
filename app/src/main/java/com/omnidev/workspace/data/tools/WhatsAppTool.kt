@@ -38,6 +38,9 @@ object WhatsAppTool {
     private val mediaClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build()
 
+    fun semanticUiAvailable(): Boolean = TierToolGate.filter(SemanticUITool.getToolDefinitions())
+        .any { it.name == "semantic_ui" }
+
     fun fallbackRefusalMessage(action: String, semanticUiAvailable: Boolean): String =
         "Cloud API unconfigured; fallback sends messages only. '$action' unavailable. " +
             if (semanticUiAvailable) {
@@ -47,7 +50,7 @@ object WhatsAppTool {
             }
 
     fun getToolDefinitions(): List<ToolDefinition> {
-        val semanticUiAvailable = SemanticUITool.getToolDefinitions().isNotEmpty()
+        val semanticUiAvailable = semanticUiAvailable()
         val description = "WhatsApp uses the Meta Cloud API, Termux Baileys bridge, or an on-device text-message fallback. " +
             "Cloud API actions include send_message, send_image, send_document, send_location, send_contact, " +
             "send_template, send_reaction, mark_read, and get_profile." +
@@ -206,7 +209,7 @@ object WhatsAppTool {
                 }
             }
             else -> ToolExecutionResult(
-                fallbackRefusalMessage(action, SemanticUITool.getToolDefinitions().isNotEmpty()), isError = true
+                fallbackRefusalMessage(action, semanticUiAvailable()), isError = true
             )
         }
     }
