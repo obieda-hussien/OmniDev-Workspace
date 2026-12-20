@@ -119,8 +119,6 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     val sessionKey = state.currentSessionId ?: -1L
     val allChanges by viewModel.changeLedger.changes.collectAsStateWithLifecycle()
     val pendingChanges = remember(allChanges, sessionKey) { allChanges.filter { it.sessionKey == sessionKey && it.status == ChangeStatus.PENDING } }
-    val allActions by viewModel.changeLedger.actions.collectAsStateWithLifecycle()
-    val actionCount = remember(allActions, sessionKey) { allActions.count { it.sessionKey == sessionKey } }
     var reviewInitialTab by rememberSaveable { mutableStateOf(ReviewTab.HISTORY) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hostResumed) { if (!hostResumed) showReview = false }
@@ -185,8 +183,8 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 onStop = { viewModel.cancelCurrentRun() }, onModeSelected = viewModel::setMode,
                 onOpenConversations = { scope.launch { drawer.open() } }, onNewConversation = viewModel::newSession,
                 onChooseScope = { directoryPicker.launch(null) },
-                pendingChanges = pendingChanges, actionCount = actionCount, onReviewChanges = {
-                    reviewInitialTab = when { pendingChanges.isNotEmpty() -> ReviewTab.PENDING; actionCount > 0 -> ReviewTab.ACTIVITY; else -> ReviewTab.HISTORY }
+                pendingChanges = pendingChanges, onReviewChanges = {
+                    reviewInitialTab = if (pendingChanges.isNotEmpty()) ReviewTab.PENDING else ReviewTab.ACTIVITY
                     showReview = true
                 },
                 onKeepAllChanges = { viewModel.keepAllChanges() }, onRevertAllChanges = { viewModel.revertAllChanges() },
@@ -230,7 +228,7 @@ internal fun ChatConversation(
     onModeSelected: (OmniMode) -> Unit = {}, onOpenConversations: () -> Unit = {}, onNewConversation: () -> Unit = {},
     onExportConversation: () -> Unit = {},
     onChooseScope: () -> Unit = {}, onBrowser: () -> Unit = {},
-    pendingChanges: List<TrackedChange> = emptyList(), actionCount: Int = 0, onReviewChanges: () -> Unit = {},
+    pendingChanges: List<TrackedChange> = emptyList(), onReviewChanges: () -> Unit = {},
     onKeepAllChanges: () -> Unit = {}, onRevertAllChanges: () -> Unit = {},
     onAttach: () -> Unit = {}, onRemoveAttachment: (android.net.Uri) -> Unit = {},
     onReply: (ChatMessage) -> Unit = {}, onDismissReply: () -> Unit = {}, onUpdateChatSettings: (ChatSettings) -> Unit = {},
@@ -310,7 +308,7 @@ internal fun ChatConversation(
                             }
                         }
                     }
-                    PendingChangesPill(pendingChanges, actionCount, onReviewChanges, onKeepAllChanges, onRevertAllChanges)
+                    PendingChangesPill(pendingChanges, state.isProcessing, onReviewChanges, onKeepAllChanges, onRevertAllChanges)
                     ChatInputBar(state.inputText, onInputChanged, onSend, onStop, state.isProcessing, state.pendingAttachments, onAttach,
                         onRemoveAttachment, state.replyingTo, onDismissReply, state.chatSettings, onUpdateChatSettings, focusRequester,
                         scopeLabel = if ((state.activeMode == OmniMode.CHAT && com.omnidev.workspace.BuildConfig.ALLOW_AGENT) || state.isGodModeEnabled) null

@@ -415,6 +415,7 @@ class ChatToolLoopTest {
         assertFalse(result.content.contains("ready"))
     }
 
+
     @Test fun `a phone request never becomes a promise in prose`() = runTest {
         var called = false
         val result = ChatToolLoop(RecoveryTools(failures = 0)).run(

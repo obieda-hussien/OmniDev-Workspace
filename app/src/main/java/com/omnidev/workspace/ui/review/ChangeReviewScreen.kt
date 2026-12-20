@@ -58,13 +58,13 @@ private val CodeBg = Color(0xFF0F0F1C)
 @Composable
 fun PendingChangesPill(
     pending: List<TrackedChange>,
-    actionCount: Int,
+    isProcessing: Boolean,
     onReview: () -> Unit,
     onKeepAll: () -> Unit,
     onRevertAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (pending.isEmpty() && actionCount == 0) return
+    if (pending.isEmpty() && !isProcessing) return
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(20.dp),
@@ -79,8 +79,15 @@ fun PendingChangesPill(
             Icon(Icons.Filled.Difference, null, tint = OmniPrimary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                val title = if (pending.isEmpty()) "$actionCount action${if (actionCount == 1) "" else "s"} ran" else "${pending.size} file${if (pending.size == 1) "" else "s"} changed"
-                Text(title, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr), fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        isProcessing && pending.isNotEmpty() -> "Run in progress · ${pending.size} file${if (pending.size == 1) "" else "s"} changed"
+                        isProcessing -> "Run in progress"
+                        else -> "${pending.size} file${if (pending.size == 1) "" else "s"} changed"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
+                    fontWeight = FontWeight.SemiBold
+                )
                 val subtitle = if (pending.isEmpty()) "Tap to see activity" else "Tap to review changes"
                 Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(textDirection = baseTextDirection(subtitle)), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
