@@ -677,12 +677,20 @@ When improving: keep every other sentence, the structure, the language and the l
             }
             response = modelStep.response
 
-            if (response.toolCalls.isEmpty()) {
-                // A protocol-only text reply is terminal even though it did not arrive as a native
-                // tool call. Carry the sanitizer verdict through the final-event contract.
-                if (FinalAnswerSanitizer.containsOnlyProtocolArtifacts(response.content)) {
+            // A text envelope can be parsed into a proposal before the pipeline reaches its
+            // text-only ending. If that proposal names no tool exposed to this run, the envelope
+            // itself is still protocol output, not a user-facing answer or an executable action.
+            val unsupportedProtocolOnlyProposal = response.toolCalls.isNotEmpty() &&
+                response.toolCalls.all { it.textProtocol } &&
+                response.toolCalls.all { call -> toolDefs.none { it.name == call.name } } &&
+                FinalAnswerSanitizer.containsOnlyProtocolArtifacts(nativeResponse.content)
+            if (response.toolCalls.isEmpty() || unsupportedProtocolOnlyProposal) {
+                // Carry the sanitizer verdict through the actual terminal path, including text
+                // proposals that were parsed but cannot be dispatched in this build/run.
+                val protocolText = if (unsupportedProtocolOnlyProposal) nativeResponse.content else response.content
+                if (FinalAnswerSanitizer.containsOnlyProtocolArtifacts(protocolText)) {
                     val display = FinalAnswerSanitizer.prepare(
-                        response.content,
+                        protocolText,
                         sequenceOf(userMessage) + messages.asSequence().map { it.content }
                     )
                     if (display.protocolOnly) {
