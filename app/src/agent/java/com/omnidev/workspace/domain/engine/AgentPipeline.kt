@@ -678,6 +678,31 @@ When improving: keep every other sentence, the structure, the language and the l
             response = modelStep.response
 
             if (response.toolCalls.isEmpty()) {
+                // A protocol-only text reply is terminal even though it did not arrive as a native
+                // tool call. Carry the sanitizer verdict through the final-event contract.
+                if (FinalAnswerSanitizer.containsOnlyProtocolArtifacts(response.content)) {
+                    val display = FinalAnswerSanitizer.prepare(
+                        response.content,
+                        sequenceOf(userMessage) + messages.asSequence().map { it.content }
+                    )
+                    if (display.protocolOnly) {
+                        val reason = display.failureReason
+                            ?: "Tool output was malformed; no action or reply was produced."
+                        brain?.onTaskEnd(EpisodeOutcome.FAILURE, reason)
+                        send(
+                            AgentEvent.FinalAnswer(
+                                content = "",
+                                totalIterations = iteration,
+                                totalTokensUsed = totalTokensUsed,
+                                conversationHistory = messages.toList(),
+                                completion = evidenceLedger.fin.report(),
+                                protocolOnly = true,
+                                failureReason = reason
+                            )
+                        )
+                        return@channelFlow
+                    }
+                }
                 if (runtimeBackends.hasBlocks() && (workerPersona != null || userMessage.contains("## Assigned Team Task"))) {
                     // A useful user-facing limitation report is not successful worker execution.
                     // Keep coordinator dependency gates closed for an unfinished assigned task.
