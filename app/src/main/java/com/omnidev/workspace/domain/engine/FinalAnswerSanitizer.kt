@@ -4,7 +4,24 @@ package com.omnidev.workspace.domain.engine
  * Last-line hygiene for text shown to the user: removes tool-call envelopes, run-log lines and
  * unattributed script fragments, and repairs Markdown that would otherwise render badly.
  */
+data class FinalAnswerDisplay(
+    val content: String,
+    val protocolOnly: Boolean,
+    val failureReason: String?
+)
+
 object FinalAnswerSanitizer {
+    /** Pure final-answer gate shared by persistence and UI; protocol-only output is a failed run. */
+    fun prepare(text: String): FinalAnswerDisplay {
+        val cleaned = clean(text)
+        val protocolOnly = text.isNotBlank() && cleaned.isBlank()
+        return FinalAnswerDisplay(
+            content = cleaned,
+            protocolOnly = protocolOnly,
+            failureReason = if (protocolOnly) "Tool output was malformed; no action or reply was produced." else null
+        )
+    }
+
 
     private val logLine = Regex("(?m)^\\s*\\[\\+\\d+ms]\\s+(?:THINK|PHASE|TOKENS|RUN|OK|ERR|DEEP).*$\\n?")
     private val fencedEnvelope = Regex("(?s)```[a-zA-Z]*\\s*\\{\\s*\"(?:omni_tool_call|omni_call|omnitool/call|tool_call)\".*?```\\s*")
