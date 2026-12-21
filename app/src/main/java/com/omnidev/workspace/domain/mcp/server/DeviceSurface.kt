@@ -26,6 +26,29 @@ object DeviceSurface {
     /** The actions the internal tool refuses without a declared goal, kept identical here. */
     val GOAL_REQUIRED = setOf("click", "force_click", "tap_xy")
 
+    /** What the phone looks like right before a call: the two states that make a remote action unsafe. */
+    data class DeviceState(val locked: Boolean, val screenOn: Boolean)
+
+    /**
+     * The refusal for a phone that cannot be driven right now, or null when it can.
+     *
+     * Checked before the action rather than after it: a tap on a locked phone lands on the keyguard, and
+     * a goal that only fails two seconds later reads to an outside agent as a click that missed.
+     */
+    fun deviceStateRefusal(state: DeviceState): DeviceActions.Outcome? = when {
+        state.locked -> DeviceActions.Outcome.failed(
+            "DEVICE_LOCKED",
+            "The phone is locked, so nothing was attempted. Ask the user to unlock it, then call again.",
+            receipt = "refused before action: device_locked"
+        )
+        !state.screenOn -> DeviceActions.Outcome.failed(
+            "SCREEN_OFF",
+            "The phone's screen is off, so nothing was attempted. Ask the user to wake it, then call again.",
+            receipt = "refused before action: screen_off"
+        )
+        else -> null
+    }
+
     sealed interface Plan {
         data class Call(
             val action: String,

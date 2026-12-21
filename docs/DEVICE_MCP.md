@@ -74,7 +74,10 @@ with the same evaluator and the same verdict shape.
 - `ACTIONS_DISABLED`: the computer asked to act while the action switch is off.
 - `POSTCONDITION_REQUIRED`, `INVALID_POSTCONDITION`, `UNKNOWN_ACTION`, `MISSING_NODE_ID`,
   `MISSING_TEXT`, `MISSING_COORDINATES`: the call was refused before anything ran.
-- The screen is off or locked: the goal is reported as not observed, never as applied.
+- `DEVICE_LOCKED`, `SCREEN_OFF`: the phone is locked or its screen is off. `device_observe` and
+  `device_act` refuse before touching anything, with `retryable: false` and a receipt saying nothing was
+  attempted, so a refusal is never read as a click that missed. `device_verify` still answers from the
+  current screen, because it cannot act and an agent may want to poll until the phone is unlocked.
 
 ## Security
 
