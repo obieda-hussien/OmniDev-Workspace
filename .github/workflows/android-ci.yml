@@ -79,6 +79,9 @@ jobs:
       - name: Self-test public APK contents audit
         run: python3 scripts/test_release_apk_contents.py
 
+      - name: Self-test the JVM method-size guard
+        run: python3 scripts/test_check_method_size.py
+
       - name: Self-test voice native APK verification
         run: python3 .github/scripts/test-verify-voice-native-apk.py
 
@@ -127,6 +130,18 @@ jobs:
             :app:compileOemReleaseKotlin \
             :oem-system:compileReleaseKotlin \
             --stacktrace
+
+      - name: Check the pipeline lambda against the JVM method limit
+        # One channelFlow lambda compiles into one JVM method, and the JVM refuses a method over
+        # 65535 bytes of bytecode. This measures the compiled class and fails below that, so the
+        # wall is visible before it is hit instead of as "Method too large" on an untouched lambda.
+        run: |
+          python3 scripts/check_method_size.py \
+            --root app/build/tmp/kotlin-classes \
+            --class-name 'AgentPipeline$execute$1.class' \
+            --method invokeSuspend \
+            --max-bytes 60000 \
+            --require
 
       - name: Test OmniLink discovery and launcher capability policies
         run: |
@@ -762,3 +777,4 @@ jobs:
           PIPELINE_NEEDS_JSON: ${{ toJSON(needs) }}
           ALLOW_SKIPPED_PIPELINE: ${{ github.repository != 'obieda-hussien/OmniDev-Workspace' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
         run: python3 scripts/ci_pipeline_summary.py
+
