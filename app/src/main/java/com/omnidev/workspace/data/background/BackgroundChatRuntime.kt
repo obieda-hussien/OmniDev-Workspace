@@ -21,6 +21,7 @@ import com.omnidev.workspace.data.autopilot.AutopilotReplySender
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
+import com.omnidev.workspace.data.autopilot.WakeNotificationPolicy
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -267,7 +268,8 @@ object BackgroundChatRuntime {
             if (outcome.success) {
                 finish(run, BackgroundChatRun.STATE_COMPLETED, "Task completed",
                     outcome.result.ifBlank { "Omni finished the background task." }, null, outcome.resultMessageId,
-                    replyCandidate = outcome.result.takeIf { it.isNotBlank() })
+                    replyCandidate = outcome.result.takeIf { it.isNotBlank() },
+                    didWork = outcome.toolsUsed > 0)
                 return
             }
 
@@ -354,6 +356,8 @@ object BackgroundChatRuntime {
         replyCandidate: String? = null,
         context: Context? = appContext,
         expireAtMs: Long? = null,
+        /** Whether the run actually did something; a wake that only read stays quiet. */
+        didWork: Boolean = true,
     ): BackgroundChatRun? {
         context ?: return null
         var transitioned = false
@@ -384,7 +388,8 @@ object BackgroundChatRuntime {
         runCatching { BackgroundChatWatchdogWorker.cancel(context, run.token) }
         val nm = NotificationManagerCompat.from(context)
         runCatching { nm.cancel(run.notificationId) }
-        if (canPostNotifications(context)) {
+        val notify = if (run.eventTriggered) WakeNotificationPolicy.shouldNotify(state, didWork) else true
+        if (notify && canPostNotifications(context)) {
             val success = state == BackgroundChatRun.STATE_COMPLETED
             val notification = NotificationCompat.Builder(context, FINISHED_CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
