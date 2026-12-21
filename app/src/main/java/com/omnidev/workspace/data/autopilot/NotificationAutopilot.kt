@@ -2,7 +2,6 @@ package com.omnidev.workspace.data.autopilot
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -16,8 +15,6 @@ import android.util.AtomicFile
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
-import androidx.core.content.ContextCompat
-import com.omnidev.workspace.R
 import com.omnidev.workspace.data.tools.AgentNotificationService
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
@@ -273,8 +270,9 @@ internal object NotificationAutopilot {
             }
             val next = matched ?: return@serializeWake
             mutable.update { it.copy(rule = next.rule, error = null) }
+            // Recording a wake is not news: the run's own outcome decides whether he hears about
+            // it (see WakeNotificationPolicy), and the history keeps the rest.
             runCatching { resumePending(app, store, nowMs) }
-            if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }
     }
 
@@ -426,25 +424,5 @@ internal object NotificationAutopilot {
         }
         // AtomicFile.finishWrite may log a rename error without throwing.
         if (!file.readFully().contentEquals(expected)) throw IOException("Autopilot state not committed")
-    }
-
-    @Suppress("MissingPermission")
-    private fun notifyOwner(context: Context) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
-        try {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Autopilot", NotificationManager.IMPORTANCE_LOW))
-            manager.notify(WAKE_NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("Autopilot")
-                .setContentText("A watched event was recorded. No reply was sent.")
-                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-                .setAutoCancel(true)
-                .build())
-        } catch (_: SecurityException) {
-            // The durable wake record remains authoritative if notification permission changes.
-        }
     }
 }
