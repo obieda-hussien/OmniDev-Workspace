@@ -54,9 +54,50 @@ def build_class(method: str, code_bytes: int) -> bytes:
     return bytes(out)
 
 
+def build_multi_class(methods: list) -> bytes:
+    """A class file with several methods, each body ``code_bytes`` of NOPs."""
+    pool = [
+        _utf8("Fixture"),                # 1
+        b"\x07" + struct.pack(">H", 1),  # 2 Class -> Fixture
+        _utf8("java/lang/Object"),       # 3
+        b"\x07" + struct.pack(">H", 3),  # 4 Class -> Object
+        _utf8("()V"),                    # 5
+        _utf8("Code"),                   # 6
+    ]
+    name_index = {}
+    for name, _ in methods:
+        name_index[name] = len(pool) + 1
+        pool.append(_utf8(name))
+    out = bytearray()
+    out += struct.pack(">IHH", 0xCAFEBABE, 0, 52)
+    out += struct.pack(">H", len(pool) + 1)
+    for entry in pool:
+        out += entry
+    out += struct.pack(">HHH", 0x0021, 2, 4)  # access, this, super
+    out += struct.pack(">H", 0)               # interfaces
+    out += struct.pack(">H", 0)               # fields
+    out += struct.pack(">H", len(methods))    # methods
+    for name, code_bytes in methods:
+        code = b"\x00" * code_bytes
+        attribute_body = struct.pack(">HHI", 0, 0, len(code)) + code
+        out += struct.pack(">HHHH", 0x0009, name_index[name], 5, 1)
+        out += struct.pack(">HI", 6, len(attribute_body))
+        out += attribute_body
+    out += struct.pack(">H", 0)               # class attributes
+    return bytes(out)
+
+
 def run(root: Path, max_bytes: int, require: bool = False) -> subprocess.CompletedProcess:
     command = [sys.executable, str(CHECKER), "--root", str(root), "--class-name", CLASS_NAME,
                "--method", METHOD, "--max-bytes", str(max_bytes)]
+    if require:
+        command.append("--require")
+    return subprocess.run(command, capture_output=True, text=True)
+
+
+def run_any(root: Path, max_bytes: int, require: bool = False) -> subprocess.CompletedProcess:
+    command = [sys.executable, str(CHECKER), "--root", str(root), "--class-name", CLASS_NAME,
+               "--any-method", "--max-bytes", str(max_bytes)]
     if require:
         command.append("--require")
     return subprocess.run(command, capture_output=True, text=True)
@@ -126,11 +167,26 @@ def main() -> int:
         if run_prefix(Path(directory) / "absent", 60_000, require=True).returncode == 0:
             failures.append("prefix mode with --require accepted a tree with no matching class")
 
+        # Code moved out of invokeSuspend can land in a synthetic method on the same class.
+        # --any-method must guard that method too, or the number improves while the risk moves.
+        shape = Path(directory) / "shape"
+        flat = shape / "classes" / "oemRelease"
+        flat.mkdir(parents=True)
+        (flat / CLASS_NAME).write_bytes(build_multi_class([(METHOD, 40_000), ("handleFinalAnswerPath", 51_000)]))
+        any_over = run_any(shape, 45_000)
+        print("any-method over the guard:", (any_over.stdout + any_over.stderr).strip())
+        if any_over.returncode == 0:
+            failures.append("--any-method missed a 51000-byte synthetic method beside a 40000-byte invokeSuspend")
+        if "51000 bytes" not in any_over.stderr:
+            failures.append("--any-method did not name the oversized method and its size")
+        if run_any(shape, 60_000).returncode != 0:
+            failures.append("--any-method rejected a class whose methods are all under the guard")
+
     for failure in failures:
         print(f"error: {failure}", file=sys.stderr)
     if failures:
         return 1
-    print("method-size guard: 10 checks passed")
+    print("method-size guard: 13 checks passed")
     return 0
 
 
