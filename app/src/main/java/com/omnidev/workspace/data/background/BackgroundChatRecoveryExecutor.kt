@@ -1,8 +1,8 @@
 package com.omnidev.workspace.data.background
 
 import android.content.Context
-import com.omnidev.workspace.data.autopilot.EventRunToolGuard
 import com.omnidev.workspace.data.autopilot.EventRunToolPolicy
+import com.omnidev.workspace.data.autopilot.WakeMoneyLedger
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.MessageRole
@@ -64,9 +64,14 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val mode = resolveMode(EventRunToolPolicy.mode(run.mode), origin.content)
         val recentHistory = allMessages.takeLast(30)
         val scope = resolveScope(runtime, run)
-        // A wake has nobody to confirm spending, booking or overwriting something that already
-        // exists, so those calls are held back and the run reports them instead.
-        if (run.eventTriggered) runtime.toolManager.wakeToolGuard = EventRunToolGuard(scope)
+        // A wake acts like an in-app run: same tools, same gates, and money it spends is his call.
+        // The only addition is the record of it, because the run history is where he reads it.
+        if (run.eventTriggered) {
+            val app = context.applicationContext
+            runtime.toolManager.wakeMoneyNote = { name, arguments, result ->
+                WakeMoneyLedger.note(app, run.token, name, arguments, result.isError, result.classification)
+            }
+        }
         val firstEventAttempt = run.eventTriggered && run.attempts == 1
         val resumePrompt = if (firstEventAttempt) {
             origin.content

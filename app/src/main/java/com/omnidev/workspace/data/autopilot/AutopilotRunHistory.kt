@@ -74,6 +74,23 @@ internal class AutopilotRunHistoryStore(
         write(next.take(MAX_ENTRIES))
     }
 
+    /** Appends to the detail of a wake that is still running. */
+    fun note(token: String, note: String) {
+        val current = read()
+        if (current.none { it.token == token }) return
+        write(
+            current.map {
+                if (it.token != token) {
+                    it
+                } else {
+                    val line = note.lineSequence().firstOrNull()?.trim()?.take(MAX_DETAIL_CHARS).orEmpty()
+                    it.copy(detail = listOf(it.detail, line).filter { part -> part.isNotEmpty() }
+                        .joinToString(" • ").take(MAX_DETAIL_CHARS))
+                }
+            }
+        )
+    }
+
     /** Records how a wake ended. A token that is no longer in the list is ignored. */
     fun finish(token: String, outcome: String, detail: String?) {
         val current = read()
@@ -129,6 +146,11 @@ internal object AutopilotRunHistory {
                 )
             )
         }
+    }
+
+    /** Appends a line to what a running wake has done, keeping the outcome as it is. */
+    fun note(context: Context, token: String, note: String) {
+        runCatching { store(context).note(token, note) }
     }
 
     fun finish(context: Context, token: String, outcome: String, detail: String?) {
