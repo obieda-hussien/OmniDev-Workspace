@@ -32,6 +32,10 @@ internal data class AutopilotControlState(
     val instruction: String? = null,
     /** How late a notification may arrive and still be judged. A dozing phone delivers late by default. */
     val eventWindowMinutes: Int = DEFAULT_EVENT_WINDOW_MINUTES,
+    /** Wakes that failed since the last one that finished, so a broken watch cannot fail forever. */
+    val consecutiveFailures: Int = 0,
+    /** What the newest failure said, shown once when the watch is stopped. */
+    val lastFailure: String? = null,
 ) {
     companion object {
         const val DEFAULT_EVENT_WINDOW_MINUTES = 15
@@ -83,6 +87,13 @@ internal object AutopilotControl {
 
     suspend fun recordRunState(context: Context, token: String, state: String) =
         withContext(Dispatchers.IO) { store(context).recordRunState(token, state) }
+
+    /** Counts a failed wake and clears the count on a finished one. Returns the new failure count. */
+    suspend fun recordOutcome(context: Context, state: String, failure: String?): Int =
+        withContext(Dispatchers.IO) {
+            store(context).recordOutcome(state, failure)
+            store(context).state.value.consecutiveFailures
+        }
 
     @Synchronized
     private fun store(context: Context): AutopilotControlStore {
@@ -178,6 +189,22 @@ internal class AutopilotControlStore(
         it.copy(eventWindowMinutes = AutopilotControlState.clampWindowMinutes(minutes))
     }
 
+    fun recordOutcome(runState: String, failure: String?) = update {
+        when (runState) {
+            BackgroundChatRun.STATE_COMPLETED -> it.copy(consecutiveFailures = 0, lastFailure = null)
+            BackgroundChatRun.STATE_FAILED -> it.copy(
+                consecutiveFailures = if (it.consecutiveFailures == Int.MAX_VALUE) {
+                    Int.MAX_VALUE
+                } else {
+                    it.consecutiveFailures + 1
+                },
+                lastFailure = failure?.filterNot(Char::isISOControl)?.trim()?.take(200)
+                    ?.takeIf { text -> text.isNotEmpty() } ?: it.lastFailure,
+            )
+            else -> it
+        }
+    }
+
     fun recordRun(token: String, state: String, atMs: Long) = update {
         it.copy(lastRunToken = token, lastRunState = state, lastRunAtMs = atMs)
     }
@@ -200,6 +227,8 @@ internal class AutopilotControlStore(
                 .put("lastRunAtMs", next.lastRunAtMs)
                 .put("instruction", next.instruction ?: JSONObject.NULL)
                 .put("eventWindowMinutes", next.eventWindowMinutes)
+                .put("consecutiveFailures", next.consecutiveFailures)
+                .put("lastFailure", next.lastFailure ?: JSONObject.NULL)
                 .toString()
         )
         mutable.value = next
@@ -219,6 +248,12 @@ internal class AutopilotControlStore(
             if (json.has("eventWindowMinutes")) json.getInt("eventWindowMinutes")
             else AutopilotControlState.DEFAULT_EVENT_WINDOW_MINUTES
         ),
+        consecutiveFailures = if (json.has("consecutiveFailures")) {
+            json.getInt("consecutiveFailures").coerceAtLeast(0)
+        } else {
+            0
+        },
+        lastFailure = json.nullableString("lastFailure"),
     )
 
     private fun JSONObject.nullableString(key: String): String? =
