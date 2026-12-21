@@ -19,6 +19,7 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.omnidev.workspace.R
 import com.omnidev.workspace.data.tools.AgentNotificationService
+import com.omnidev.workspace.domain.autopilot.NotificationLabelPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
@@ -238,15 +239,26 @@ internal object NotificationAutopilot {
         if (!isIncoming(sender) || !fresh(latest.timestamp, now)) return
         val pkg = sbn.packageName
         val key = conversationKey(pkg, shortcutId)
+        // The owner asked to know who woke the run. A direct chat's conversation is the sender, so
+        // the two labels agree here; both are sanitized identifiers, never message text.
+        val conversationLabel = NotificationLabelPolicy.sanitize(latest.person?.name?.toString())
         val events = style.messages.asSequence()
             .filter { isIncoming(it.person) && fresh(it.timestamp, now) }
             .sortedBy { it.timestamp }
-            .map { NotificationWakeEvent(pkg, key, it.timestamp) }
+            .map {
+                NotificationWakeEvent(
+                    pkg,
+                    key,
+                    it.timestamp,
+                    senderLabel = NotificationLabelPolicy.sanitize(it.person?.name?.toString()),
+                    conversationLabel = conversationLabel,
+                )
+            }
             .toList()
         val app = context.applicationContext
         val request = change.get()
         val candidate = if (snapshot.discovering) {
-            val label = sender.name.toString().filterNot(Char::isISOControl).trim().take(72)
+            val label = NotificationLabelPolicy.sanitize(sender.name?.toString()).orEmpty()
             if (label.isBlank() || snapshot.discoveryScope?.acceptsCandidate(pkg, label) == false) null
             else AutopilotCandidate(pkg, key, label, now, directReplyOffered = whatsappReplyPreview(sbn))
         } else null
@@ -260,7 +272,7 @@ internal object NotificationAutopilot {
             val store = wakeStore(app)
             val control = AutopilotControl.state(app).value
             val nowMs = System.currentTimeMillis()
-            val plan = AutopilotWakeRun.plan(control, pkg, null, nowMs)
+            val plan = AutopilotWakeRun.plan(control, pkg, conversationLabel, nowMs)
             var matched: NotificationWakeState? = null
             try {
                 for (event in events) {

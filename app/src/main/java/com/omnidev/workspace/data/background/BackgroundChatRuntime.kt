@@ -411,7 +411,9 @@ object BackgroundChatRuntime {
     private suspend fun deliverReply(context: Context, run: BackgroundChatRun, text: String): Boolean {
         val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
         val control = AutopilotControl.state(context).value
-        val decision = AutopilotWakeRun.replyDecision(control, event.packageName, text)
+        val decision = AutopilotWakeRun.replyDecision(
+            control, event.packageName, event.conversationLabel, text
+        )
         val service = NotificationAutopilot.listenerService()
         if (decision != null && service != null) {
             AutopilotReplySender.send(

@@ -2,7 +2,6 @@ package com.omnidev.workspace.data.autopilot
 
 import com.omnidev.workspace.data.autopilot.ReplyGate.Decision
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,11 +45,26 @@ class AutopilotWakeRunTest {
         assertEquals(Decision.NotCovered, plan.replyDecision)
     }
 
-    @Test fun eventLineOmitsConversationLabel() {
+    @Test fun eventLineNamesTheConversationThatWokeTheRun() {
         val conversationLabel = "Riley"
         val plan = AutopilotWakeRun.plan(armed, whatsapp, conversationLabel, nowMs) as WakeRunPlan.Start
+        assertEquals("New notification from com.whatsapp, conversation \"Riley\"", plan.eventLine)
+    }
+
+    @Test fun eventLineStaysPlainWhenTheNotificationNamedNoOne() {
+        val plan = AutopilotWakeRun.plan(armed, whatsapp, null, nowMs) as WakeRunPlan.Start
         assertEquals("New notification from com.whatsapp", plan.eventLine)
-        assertFalse(plan.eventLine.contains(conversationLabel))
+    }
+
+    @Test fun eventLineCarriesTheSenderOnlyWhenItDiffersFromTheConversation() {
+        assertEquals(
+            "New notification from com.whatsapp, conversation \"Design team\", from Riley",
+            AutopilotWakeRun.eventLine(whatsapp, "Design team", "Riley")
+        )
+        assertEquals(
+            "New notification from com.whatsapp, conversation \"Riley\"",
+            AutopilotWakeRun.eventLine(whatsapp, "Riley", "Riley")
+        )
     }
 
     @Test fun runRecordedTenSecondsAgoIsTooSoon() {
@@ -70,26 +84,39 @@ class AutopilotWakeRunTest {
 
     @Test fun replyDecisionDisabledWithInstructionReturnsNull() {
         val state = armed.copy(enabled = false, instruction = instruction)
-        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
+        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, null, "Hello"))
     }
 
     @Test fun replyDecisionEnabledWithBlankTextReturnsNull() {
         val state = armed.copy(instruction = instruction)
-        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, " \t\n"))
+        assertNull(AutopilotWakeRun.replyDecision(state, whatsapp, null, " \t\n"))
     }
 
     @Test fun replyDecisionAllowsWhatsAppForWhatsAppInstruction() {
         val state = armed.copy(instruction = instruction)
-        assertEquals(Decision.Allowed, AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
+        assertEquals(Decision.Allowed, AutopilotWakeRun.replyDecision(state, whatsapp, null, "Hello"))
     }
 
     @Test fun replyDecisionDoesNotCoverTelegramForWhatsAppInstruction() {
         val state = armed.copy(instruction = instruction)
-        assertEquals(Decision.NotCovered, AutopilotWakeRun.replyDecision(state, "org.telegram.messenger", "Hello"))
+        assertEquals(Decision.NotCovered, AutopilotWakeRun.replyDecision(state, "org.telegram.messenger", null, "Hello"))
     }
 
     @Test fun replyDecisionWithNullInstructionReturnsNoInstruction() {
         val state = armed.copy(instruction = null)
-        assertEquals(Decision.NoInstruction, AutopilotWakeRun.replyDecision(state, whatsapp, "Hello"))
+        assertEquals(Decision.NoInstruction, AutopilotWakeRun.replyDecision(state, whatsapp, null, "Hello"))
+    }
+
+    @Test fun aGrantForOneContactMatchesOnlyThatContact() {
+        val state = armed.copy(instruction = "reply to Riley")
+        assertEquals(Decision.Allowed, AutopilotWakeRun.replyDecision(state, whatsapp, "Riley", "Hello"))
+        assertEquals(Decision.NotCovered, AutopilotWakeRun.replyDecision(state, whatsapp, "Sam", "Hello"))
+        // Without a label the contact grant cannot be matched, and the app-wide grant does not exist.
+        assertEquals(Decision.NotCovered, AutopilotWakeRun.replyDecision(state, whatsapp, null, "Hello"))
+    }
+
+    @Test fun anAppWideGrantStillCoversEveryContact() {
+        val state = armed.copy(instruction = instruction)
+        assertEquals(Decision.Allowed, AutopilotWakeRun.replyDecision(state, whatsapp, "Riley", "Hello"))
     }
 }

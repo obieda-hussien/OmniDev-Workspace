@@ -61,6 +61,15 @@ class AutopilotRunEventStoreTest {
     }
 
     @Test
+    fun theSenderAndConversationSurviveTheRoundTrip() {
+        val store = store()
+        val labelled = event.copy(senderLabel = "Riley", conversationLabel = "Design team")
+        store.put("token-1", labelled)
+
+        assertEquals(labelled, store.take("token-1"))
+    }
+
+    @Test
     fun entryWithShortDigestIsIgnored() {
         val store = store()
 

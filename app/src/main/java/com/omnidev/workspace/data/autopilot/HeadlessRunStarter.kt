@@ -43,7 +43,11 @@ object HeadlessRunStarter {
         events: List<NotificationWakeEvent>,
     ): String? {
         val first = events.first()
-        val eventLine = "New notification from ${first.packageName}"
+        val eventLine = AutopilotWakeRun.eventLine(
+            first.packageName,
+            first.conversationLabel,
+            first.senderLabel,
+        )
         val prompt = buildPrompt(taskPrompt, eventLine) +
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()

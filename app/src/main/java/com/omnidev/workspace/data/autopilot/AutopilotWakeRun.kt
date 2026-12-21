@@ -5,6 +5,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.AtomicFile
 import com.omnidev.workspace.data.background.BackgroundChatRun
+import com.omnidev.workspace.domain.autopilot.NotificationLabelPolicy
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -71,15 +72,39 @@ internal object AutopilotWakeRun {
         }
         return WakeRunPlan.Start(
             taskPrompt = taskPrompt,
-            eventLine = "New notification from $packageName",
+            eventLine = eventLine(packageName, conversationLabel),
             replyDecision = ReplyGate.decide(state.instruction, packageName, conversationLabel),
         )
     }
 
-    fun replyDecision(control: AutopilotControlState, packageName: String, text: String?): ReplyGate.Decision? {
+    /**
+     * What woke the run, in the identifiers the watch already holds: the app, the conversation and,
+     * when the notification names someone different, the sender. Message text is never part of it.
+     */
+    internal fun eventLine(packageName: String, conversationLabel: String?, senderLabel: String? = null): String {
+        val conversation = NotificationLabelPolicy.sanitize(conversationLabel)
+        val sender = NotificationLabelPolicy.sanitize(senderLabel)
+        return buildString {
+            append("New notification from ").append(packageName)
+            if (conversation != null) append(", conversation \"").append(conversation).append('"')
+            if (sender != null && sender != conversation) append(", from ").append(sender)
+        }
+    }
+
+    /**
+     * The reply decision for a finished run. [conversationLabel] is the name the watch saw, so an
+     * owner grant written for one contact ("reply to Riley") can be matched; a null label can only
+     * match a grant written for the whole app.
+     */
+    fun replyDecision(
+        control: AutopilotControlState,
+        packageName: String,
+        conversationLabel: String?,
+        text: String?,
+    ): ReplyGate.Decision? {
         if (!control.enabled) return null
         if (text.isNullOrBlank()) return null
-        return ReplyGate.decide(control.instruction, packageName, conversationLabel = null)
+        return ReplyGate.decide(control.instruction, packageName, conversationLabel)
     }
 
     suspend fun startBatch(
@@ -100,6 +125,8 @@ internal object AutopilotWakeRun {
                     packageName = event.packageName,
                     conversationDigest = event.conversationDigest,
                     createdAtMs = System.currentTimeMillis(),
+                    senderLabel = event.senderLabel,
+                    conversationLabel = event.conversationLabel,
                 ),
             )
         } catch (_: Exception) {

@@ -79,6 +79,22 @@ class NotificationWakeStoreTest {
     }
 
     @Test
+    fun aLabelledWakeStoresTheIdentifiersAndNoMessageText() {
+        val labelled = event.copy(senderLabel = "Riley", conversationLabel = "Riley")
+        val store = openStore()
+        assertNotNull(store.recordMatch(store.read(), labelled, now))
+
+        val stored = JSONObject(snapshot.readText()).getJSONArray("pending").getJSONObject(0)
+        assertEquals(
+            setOf("package", "digest", "timestamp", "sender", "conversation"),
+            stored.keys().asSequence().toSet()
+        )
+        assertEquals("Riley", stored.getString("sender"))
+        assertEquals("Riley", stored.getString("conversation"))
+        assertEquals(labelled, openStore().read().pending.single())
+    }
+
+    @Test
     fun backlogStaysBoundedOnABusyWatch() {
         val store = openStore()
         var state = store.read()
