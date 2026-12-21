@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChatMessageDao {
+    /** Total recorded model cost for one session. Read only, used by the measurement panel. */
+    @Query("SELECT COALESCE(SUM(costUSD), 0.0) FROM chat_messages WHERE sessionId = :sessionId")
+    suspend fun costForSession(sessionId: Long): Double
+
 
     @Query("UPDATE chat_messages SET content = :content, consoleEntriesJson = :console WHERE id = :id")
     suspend fun updateProgress(id: Long, content: String, console: String)
