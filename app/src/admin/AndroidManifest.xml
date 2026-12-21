@@ -198,6 +198,7 @@
     </queries>
     <application tools:ignore="MissingApplicationIcon">
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:enabled="true" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <service android:name=".data.mcp.server.DeviceMcpService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".data.accessibility.OmniAccessibilityService" android:exported="false" android:directBootAware="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

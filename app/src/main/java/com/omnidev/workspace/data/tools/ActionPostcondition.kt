@@ -142,6 +142,19 @@ data class UiSnapshot(
     }
 }
 
+/**
+ * The verdict as data, so a caller other than the model (the device bridge, a report) reads the
+ * comparison instead of parsing the sentence written for the model.
+ */
+@kotlinx.serialization.Serializable
+data class PostconditionReport(
+    val held: Boolean,
+    val expected: String,
+    val observed: String,
+    val elapsedMs: Long,
+    val label: String
+)
+
 sealed interface PostconditionVerdict {
     data class Held(val evidence: String) : PostconditionVerdict
     data class Failed(val expected: String, val observed: String) : PostconditionVerdict

@@ -197,6 +197,7 @@
     <uses-permission android:name="android.permission.ACCESS_KEYGUARD_SECURE_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.CONTROL_KEYGUARD" tools:node="remove" />
     <application>
+        <service android:name=".data.mcp.server.DeviceMcpService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".data.accessibility.OmniAccessibilityService" android:exported="false" android:directBootAware="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
