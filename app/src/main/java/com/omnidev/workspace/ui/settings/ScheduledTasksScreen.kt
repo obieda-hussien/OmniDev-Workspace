@@ -190,6 +190,7 @@ fun ScheduledTasksScreen(onNavigateBack: () -> Unit = {}) {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 NotificationAutopilotEntry()
                 WorkActivityEntry()
+                ScorecardEntry()
             }
             YouTubeWatchEntry()
             // ── Filter tabs ───────────────────────────────────────────
