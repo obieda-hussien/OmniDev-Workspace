@@ -2,13 +2,13 @@ package com.omnidev.workspace.data.autopilot
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * A wake may pay on its own, so the history line is the only place the owner learns what it spent.
- * These cases pin that the line names the amount and what it was for, and that ordinary calls stay
- * out of the history.
+ * These cases pin three things: the line names the amount and what it was for, only a step that
+ * could actually reach a checkout and says it is paying counts as money, and a call that did not
+ * complete never claims a charge.
  */
 class WakeMoneyPolicyTest {
 
@@ -16,43 +16,123 @@ class WakeMoneyPolicyTest {
     fun aCheckoutIsRecordedWithItsAmountAndWhatItWasFor() {
         val line = WakeMoneyPolicy.describe(
             "headless_browser",
-            mapOf("action" to "click", "text" to "Pay now 250 EGP")
+            mapOf("action" to "click", "text" to "Pay now", "amount" to "250"),
+            isError = false,
+            classification = null,
         )
         assertEquals("Spent: 250 (pay via headless_browser)", line)
     }
 
     @Test
-    fun theAmountIsTheLargestNumberInTheStep() {
-        val line = WakeMoneyPolicy.describe(
-            "headless_browser",
-            mapOf("action" to "type", "text" to "order 3 items, total 1,250.00")
-        )
-        assertEquals("Spent: 1250 (order now via headless_browser)".let { line }, line)
-    }
-
-    @Test
     fun aMoneyStepWithNoReadableAmountSaysSoInsteadOfGuessing() {
-        val line = WakeMoneyPolicy.describe("omni_link", mapOf("action" to "checkout"))
+        val line = WakeMoneyPolicy.describe(
+            "omni_link",
+            mapOf("action" to "checkout"),
+            isError = false,
+            classification = null,
+        )
         assertEquals("Spent: amount not readable (checkout via omni_link)", line)
     }
 
     @Test
-    fun anOrdinaryCallIsNotRecorded() {
-        assertNull(WakeMoneyPolicy.describe("read_file", mapOf("path" to "notes.txt")))
-        assertNull(WakeMoneyPolicy.describe("web_search", mapOf("query" to "weather tomorrow")))
-        assertNull(WakeMoneyPolicy.describe("create_file", mapOf("path" to "summary.txt", "content" to "done")))
+    fun aRefusedStepIsNotReportedAsSpent() {
+        val line = WakeMoneyPolicy.describe(
+            "headless_browser",
+            mapOf("action" to "checkout", "amount" to "250"),
+            isError = true,
+            classification = "USER_ACTION_REQUIRED",
+        )
+        assertEquals("Spent: not confirmed (USER_ACTION_REQUIRED) - checkout via headless_browser", line)
+    }
+
+    @Test
+    fun aFailedStepIsNotReportedAsSpent() {
+        val line = WakeMoneyPolicy.describe(
+            "headless_browser",
+            mapOf("action" to "checkout", "amount" to "250"),
+            isError = true,
+            classification = null,
+        )
+        assertEquals("Spent: not confirmed (error) - checkout via headless_browser", line)
+    }
+
+    @Test
+    fun readingAnOrderIsNotSpending() {
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "headless_browser",
+                mapOf("action" to "get_text", "text" to "order status"),
+                isError = false,
+                classification = null,
+            )
+        )
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "web_search",
+                mapOf("query" to "order status"),
+                isError = false,
+                classification = null,
+            )
+        )
+    }
+
+    @Test
+    fun aToolThatCannotReachACheckoutIsNeverAMoneyStep() {
+        // A branch switch, not a purchase.
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "git_manager",
+                mapOf("action" to "checkout"),
+                isError = false,
+                classification = null,
+            )
+        )
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "search_messages",
+                mapOf("query" to "ادفع"),
+                isError = false,
+                classification = null,
+            )
+        )
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "read_file",
+                mapOf("path" to "pay.txt"),
+                isError = false,
+                classification = null,
+            )
+        )
+    }
+
+    @Test
+    fun anOrdinaryBrowserCallIsNotRecorded() {
+        assertNull(
+            WakeMoneyPolicy.describe(
+                "headless_browser",
+                mapOf("action" to "navigate", "url" to "https://example.com/checkout"),
+                isError = false,
+                classification = null,
+            )
+        )
     }
 
     @Test
     fun anArabicMoneyStepIsRecognised() {
-        val line = WakeMoneyPolicy.describe("ui_automation", mapOf("action" to "tap", "target" to "ادفع الآن 300"))
-        assertTrue(line!!.startsWith("Spent: 300"))
+        val line = WakeMoneyPolicy.describe(
+            "ui_automation",
+            mapOf("action" to "tap", "text" to "ادفع الآن", "amount" to "300"),
+            isError = false,
+            classification = null,
+        )
+        assertEquals("Spent: 300 (ادفع via ui_automation)", line)
     }
 
     @Test
-    fun amountsAreReadAsWholeUnits() {
-        assertEquals(1250L, WakeMoneyPolicy.amountIn("total 1,250.00 EGP"))
-        assertEquals(0L, WakeMoneyPolicy.amountIn("0"))
-        assertNull(WakeMoneyPolicy.amountIn("no numbers here"))
+    fun amountsAreReadAsWholeUnitsFromMoneyArguments() {
+        assertEquals(1250L, WakeMoneyPolicy.amountIn(mapOf("total" to "1,250.00 EGP")))
+        assertEquals(0L, WakeMoneyPolicy.amountIn(mapOf("amount" to "0")))
+        assertNull(WakeMoneyPolicy.amountIn(mapOf("timeout_ms" to "3000")))
+        assertNull(WakeMoneyPolicy.amountIn(mapOf("amount" to "no numbers here")))
     }
 }

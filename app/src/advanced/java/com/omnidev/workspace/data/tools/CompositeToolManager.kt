@@ -121,7 +121,7 @@ class CompositeToolManager(
     /** Assistant-only consent is checked before routing any device side effect. */
     var assistantActionGuard: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
     /** Set for a woken run: records a money step in the run history. Never blocks the call. */
-    var wakeMoneyNote: ((String, Map<String, String>) -> Unit)? = null
+    var wakeMoneyNote: ((String, Map<String, String>, ToolExecutionResult) -> Unit)? = null
     /** Semantic task reuse needs a user decision even in flavors that auto-approve device access. */
     var learnedRoutineConfirmationGate: com.omnidev.workspace.core.policy.ConfirmationGate? = null
 
@@ -470,10 +470,27 @@ class CompositeToolManager(
         ))
     }
 
+    /**
+     * Runs the call, then hands the result to the woken run's record so a money step is written down
+     * with what actually happened to it. The note is taken after the dispatch on purpose: a step that
+     * was refused by a gate, blocked by a locked phone or failed never reaches the tool, and the
+     * history must not claim a charge that did not happen.
+     */
     override suspend fun executeTool(
         name: String,
         arguments: Map<String, String>,
         scopePath: String?, // <--- FIX: Added ? to match interface
+        origin: ToolOrigin?
+    ): ToolExecutionResult {
+        val result = dispatchTool(name, arguments, scopePath, origin)
+        wakeMoneyNote?.invoke(name, arguments, result)
+        return result
+    }
+
+    private suspend fun dispatchTool(
+        name: String,
+        arguments: Map<String, String>,
+        scopePath: String?,
         origin: ToolOrigin?
     ): ToolExecutionResult {
         // ── Tier gate: refuse disallowed tools before any side-effect runs ───
@@ -483,8 +500,6 @@ class CompositeToolManager(
                 isError = true
             )
         }
-
-        wakeMoneyNote?.invoke(name, arguments)
 
         toolPreflight.check(
             com.omnidev.workspace.data.model.ToolCall("dispatch", name, arguments)
@@ -744,7 +759,7 @@ class CompositeToolManager(
                         return ToolExecutionResult("Local uploads go to the paired chat. Omit chat_id.", true)
                     }
                     if (action == "upload_screenshot") {
-                        val capture = executeTool("visual_inspector", emptyMap(), scopePath)
+                        val capture = dispatchTool("visual_inspector", emptyMap(), scopePath, null)
                         if (capture.isError) return capture
                         val jpeg = capture.output.lineSequence()
                             .firstOrNull { it.startsWith("data:image/jpeg;base64,") }

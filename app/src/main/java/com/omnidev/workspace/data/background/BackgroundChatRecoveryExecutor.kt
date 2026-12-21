@@ -68,8 +68,8 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         // The only addition is the record of it, because the run history is where he reads it.
         if (run.eventTriggered) {
             val app = context.applicationContext
-            runtime.toolManager.wakeMoneyNote = { name, arguments ->
-                WakeMoneyLedger.note(app, run.token, name, arguments)
+            runtime.toolManager.wakeMoneyNote = { name, arguments, result ->
+                WakeMoneyLedger.note(app, run.token, name, arguments, result.isError, result.classification)
             }
         }
         val firstEventAttempt = run.eventTriggered && run.attempts == 1

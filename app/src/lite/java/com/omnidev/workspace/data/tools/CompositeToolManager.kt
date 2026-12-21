@@ -36,7 +36,7 @@ class CompositeToolManager(
     var currentSessionId: Long? = null
     var assistantActionGuard: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
     /** Set for a woken run: records a money step in the run history. Never blocks the call. */
-    var wakeMoneyNote: ((String, Map<String, String>) -> Unit)? = null
+    var wakeMoneyNote: ((String, Map<String, String>, ToolExecutionResult) -> Unit)? = null
     var learnedRoutineConfirmationGate: com.omnidev.workspace.core.policy.ConfirmationGate? = null
     val learnedRoutineTool: com.omnidev.workspace.data.routines.LearnedRoutineTool? = null
 
@@ -61,9 +61,15 @@ class CompositeToolManager(
         addAll(MessageSearchTool.getToolDefinitions())
     })
 
+    /** Runs the call, then hands the result to the woken run's record; see the advanced flavor. */
     override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
+        val result = dispatchTool(name, arguments, scopePath, origin)
+        wakeMoneyNote?.invoke(name, arguments, result)
+        return result
+    }
+
+    private suspend fun dispatchTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult {
         TierToolGate.denyReason(name)?.let { return ToolExecutionResult(it, true) }
-        wakeMoneyNote?.invoke(name, arguments)
         com.omnidev.workspace.domain.engine.ToolCallPreflight(getToolDefinitions()).check(
             com.omnidev.workspace.data.model.ToolCall("lite", name, arguments))?.let { return it }
         assistantActionGuard?.invoke(name, arguments)?.let { return it }
