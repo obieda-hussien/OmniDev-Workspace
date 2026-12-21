@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 CHECKER = HERE / "check_method_size.py"
 
 CLASS_NAME = "AgentPipeline$execute$1.class"
+CLASS_PREFIX = "AgentPipeline$execute$1$"
 METHOD = "invokeSuspend"
 
 
@@ -61,6 +62,14 @@ def run(root: Path, max_bytes: int, require: bool = False) -> subprocess.Complet
     return subprocess.run(command, capture_output=True, text=True)
 
 
+def run_prefix(root: Path, max_bytes: int, require: bool = False) -> subprocess.CompletedProcess:
+    command = [sys.executable, str(CHECKER), "--root", str(root), "--class-name-prefix", CLASS_PREFIX,
+               "--method", METHOD, "--max-bytes", str(max_bytes)]
+    if require:
+        command.append("--require")
+    return subprocess.run(command, capture_output=True, text=True)
+
+
 def main() -> int:
     failures = []
     with tempfile.TemporaryDirectory() as directory:
@@ -95,11 +104,33 @@ def main() -> int:
         if run(empty, 60_000, require=True).returncode == 0:
             failures.append("--require accepted an empty tree, so a moved build path would disable the guard")
 
+        # A block moved out of the lambda lands in a new class. Prefix mode must follow it and
+        # guard the largest of them, not the one class name the extraction started with.
+        moved_root = Path(directory) / "moved"
+        nested = moved_root / "classes" / "oemRelease"
+        nested.mkdir(parents=True)
+        (nested / CLASS_NAME).write_bytes(build_class(METHOD, 40_000))
+        (nested / (CLASS_PREFIX + "handleFinalAnswerPath$1.class")).write_bytes(build_class(METHOD, 50_000))
+        (nested / (CLASS_PREFIX + "phase$1.class")).write_bytes(build_class(METHOD, 900))
+        prefix_over = run_prefix(moved_root, 45_000)
+        print("prefix over the guard:", (prefix_over.stdout + prefix_over.stderr).strip())
+        if prefix_over.returncode == 0:
+            failures.append("prefix mode passed a 50000-byte method under a 45000-byte guard")
+        if "50000 bytes" not in prefix_over.stderr:
+            failures.append("prefix mode did not name the oversized method and its size")
+        prefix_under = run_prefix(moved_root, 60_000)
+        if prefix_under.returncode != 0:
+            failures.append("prefix mode rejected methods under the guard")
+        if "50000 bytes" not in prefix_under.stdout:
+            failures.append("prefix mode did not report the largest matching method")
+        if run_prefix(Path(directory) / "absent", 60_000, require=True).returncode == 0:
+            failures.append("prefix mode with --require accepted a tree with no matching class")
+
     for failure in failures:
         print(f"error: {failure}", file=sys.stderr)
     if failures:
         return 1
-    print("method-size guard: 7 checks passed")
+    print("method-size guard: 10 checks passed")
     return 0
 
 
