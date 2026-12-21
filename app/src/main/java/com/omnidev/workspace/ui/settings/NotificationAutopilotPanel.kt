@@ -304,6 +304,10 @@ private fun AutopilotControls() {
                 // ReplyGate still refuses anything that is not a plain, affirmative instruction.
                 save {
                     AutopilotControl.arm(context, task, by = "user", instruction = task)
+                    // Arming is the same state the tool writes, so it turns the switch on here too:
+                    // an armed task with the switch off would never run. The switch stays the one
+                    // place to turn it off again.
+                    AutopilotControl.setEnabled(context, true)
                     draft = ""
                 }
             },
