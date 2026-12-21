@@ -375,7 +375,7 @@ object BackgroundChatRuntime {
         if (!transitioned) return terminal
         if (expireAtMs != null) jobs[run.token]?.cancel()
         if (terminal.isTerminal && run.eventTriggered) {
-            NotificationAutopilot.onRunFinished(context, run.token, terminal.state) {
+            NotificationAutopilot.onRunFinished(context, run.token, terminal.state, error) {
                 if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
                     deliverReply(context, run, replyCandidate)
                 } else false

@@ -69,6 +69,7 @@ internal object NotificationAutopilot {
     private const val FILE_NAME = "omni-notification-autopilot-v1.json"
     private const val CHANNEL_ID = "omni_autopilot_wake"
     private const val WAKE_NOTIFICATION_ID = 0x4f41
+    private const val STOPPED_NOTIFICATION_ID = 0x4f43
     private const val CANDIDATE_LIMIT = 8
     @OptIn(ExperimentalCoroutinesApi::class)
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -358,9 +359,16 @@ internal object NotificationAutopilot {
         }
     }
 
-    fun onRunFinished(context: Context, token: String, state: String, reply: suspend () -> Boolean) {
+    fun onRunFinished(
+        context: Context,
+        token: String,
+        state: String,
+        failure: String? = null,
+        reply: suspend () -> Boolean,
+    ) {
         serializeWake {
             runCatching { AutopilotControl.recordRunState(context, token, state) }
+            runCatching { noteFailure(context, state, failure) }
             val hadReplyMapping = runCatching { reply() }.getOrDefault(false)
             if (!available(context) || !ensureLoaded(context)) return@serializeWake
             val control = AutopilotControl.state(context).value
@@ -373,6 +381,45 @@ internal object NotificationAutopilot {
             ) {
                 AutopilotControl.disarm(context, "the run finished")
             }
+        }
+    }
+
+    /**
+     * Counts failed wakes across runs and stops a watch that keeps failing. One notification names
+     * the count and the last failure, then the watch is off; nothing else is said about it.
+     */
+    private suspend fun noteFailure(context: Context, state: String, failure: String?) {
+        val failures = AutopilotControl.recordOutcome(context, state, failure)
+        if (!AutopilotFailurePolicy.shouldStop(failures)) return
+        val lastFailure = AutopilotControl.state(context).value.lastFailure
+        AutopilotControl.disarm(context, "stopped after repeated failures")
+        AutopilotControl.setEnabled(context, false)
+        notifyStopped(context, failures, lastFailure)
+    }
+
+    @Suppress("MissingPermission")
+    private fun notifyStopped(context: Context, failures: Int, lastFailure: String?) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!manager.areNotificationsEnabled()) return
+        val text = AutopilotFailurePolicy.stopMessage(failures, lastFailure)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "Autopilot", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            manager.notify(STOPPED_NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle("Autopilot stopped")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+                .build())
+        } catch (_: SecurityException) {
+            // The stored state is authoritative; the watch stays off either way.
         }
     }
 
