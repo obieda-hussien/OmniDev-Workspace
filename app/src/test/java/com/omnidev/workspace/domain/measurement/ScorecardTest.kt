@@ -122,7 +122,9 @@ class ScorecardTest {
                 run("c", verified = false, cost = 0.60)
             )
         )
-        assertEquals(0.2, card.costPerVerifiedTask!!, 1e-9)
+        // 0.30 + 0.10 + 0.60 = 1.00 over two verified runs. The unverified run's cost is in the total
+        // because it was still spent.
+        assertEquals(0.5, card.costPerVerifiedTask!!, 1e-9)
 
         val noneVerified = Scorecard.of(listOf(run("a", verified = false, cost = 0.60)))
         assertNull(noneVerified.costPerVerifiedTask)

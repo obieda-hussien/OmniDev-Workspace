@@ -91,7 +91,9 @@ class ScorecardReplayTest {
             val call = ToolCall(id, name, arguments)
             calls += call
             results += result
-            ledger.record(call, ToolCallResult(id, name, result.output, result.isError))
+            // The classification travels with the result: that is how the real tool reports a goal it declared
+            // and did not reach, and the ledger keys its unresolved-goal rule off it.
+            ledger.record(call, ToolCallResult(id, name, result.output, result.isError), result.classification)
             return id
         }
 
@@ -125,12 +127,14 @@ class ScorecardReplayTest {
             mapOf("action" to "click", "node_id" to "N2", "postcondition" to pairing.label),
             clickResult("clicked", pairing, pairing.evaluate(screen("Bluetooth", "Mobile data")))
         )
-        replay.call(
+        val retryId = replay.call(
             "semantic_ui",
             mapOf("action" to "click", "node_id" to "N2", "postcondition" to pairing.label),
             clickResult("clicked", pairing, pairing.evaluate(screen("Bluetooth pairing", "Bluetooth")))
         )
-        return replay to replay.finish("completed", "Pairing screen is open", "c1,c2")
+        // The retry is the same call, which is what closes the missed goal: the ledger matches recovery on the
+        // same tool and the same target. The claim cites the retry only, because a failed entry is not evidence.
+        return replay to replay.finish("completed", "Pairing screen is open", retryId)
     }
 
     /** A claim with no work behind it. The bridge refuses a locked phone before any call, which is why this
