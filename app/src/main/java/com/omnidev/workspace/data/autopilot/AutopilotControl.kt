@@ -30,7 +30,18 @@ internal data class AutopilotControlState(
     val lastRunState: String? = null,
     val lastRunAtMs: Long = 0,
     val instruction: String? = null,
-)
+    /** How late a notification may arrive and still be judged. A dozing phone delivers late by default. */
+    val eventWindowMinutes: Int = DEFAULT_EVENT_WINDOW_MINUTES,
+) {
+    companion object {
+        const val DEFAULT_EVENT_WINDOW_MINUTES = 15
+        const val MIN_EVENT_WINDOW_MINUTES = 1
+        const val MAX_EVENT_WINDOW_MINUTES = 120
+
+        fun clampWindowMinutes(minutes: Int): Int =
+            minutes.coerceIn(MIN_EVENT_WINDOW_MINUTES, MAX_EVENT_WINDOW_MINUTES)
+    }
+}
 
 internal fun shouldDisarmOnRunEnd(state: AutopilotControlState, runState: String): Boolean =
     state.armedBy == "agent" && runState == BackgroundChatRun.STATE_COMPLETED
@@ -65,6 +76,10 @@ internal object AutopilotControl {
         withContext(Dispatchers.IO) {
             store(context).recordRun(token, state, atMs)
         }
+
+    suspend fun setEventWindow(context: Context, minutes: Int) = withContext(Dispatchers.IO) {
+        store(context).setEventWindow(minutes)
+    }
 
     suspend fun recordRunState(context: Context, token: String, state: String) =
         withContext(Dispatchers.IO) { store(context).recordRunState(token, state) }
@@ -159,6 +174,10 @@ internal class AutopilotControlStore(
         it.copy(armedTaskPrompt = null, armedBy = null, armedAtMs = 0, instruction = null)
     }
 
+    fun setEventWindow(minutes: Int) = update {
+        it.copy(eventWindowMinutes = AutopilotControlState.clampWindowMinutes(minutes))
+    }
+
     fun recordRun(token: String, state: String, atMs: Long) = update {
         it.copy(lastRunToken = token, lastRunState = state, lastRunAtMs = atMs)
     }
@@ -180,6 +199,7 @@ internal class AutopilotControlStore(
                 .put("lastRunState", next.lastRunState ?: JSONObject.NULL)
                 .put("lastRunAtMs", next.lastRunAtMs)
                 .put("instruction", next.instruction ?: JSONObject.NULL)
+                .put("eventWindowMinutes", next.eventWindowMinutes)
                 .toString()
         )
         mutable.value = next
@@ -194,6 +214,11 @@ internal class AutopilotControlStore(
         lastRunState = json.nullableString("lastRunState"),
         lastRunAtMs = json.getLong("lastRunAtMs"),
         instruction = json.nullableString("instruction"),
+        // Older records have no window; the generous default applies and is written on next change.
+        eventWindowMinutes = AutopilotControlState.clampWindowMinutes(
+            if (json.has("eventWindowMinutes")) json.getInt("eventWindowMinutes")
+            else AutopilotControlState.DEFAULT_EVENT_WINDOW_MINUTES
+        ),
     )
 
     private fun JSONObject.nullableString(key: String): String? =

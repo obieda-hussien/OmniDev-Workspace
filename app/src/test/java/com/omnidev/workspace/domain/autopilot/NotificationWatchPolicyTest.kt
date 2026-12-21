@@ -2,6 +2,7 @@ package com.omnidev.workspace.domain.autopilot
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +42,16 @@ class NotificationWatchPolicyTest {
     }
 
     @Test fun ignoresStaleOrFutureEventsAndSaturatesTheWakeCount() {
-        assertNull(NotificationWatchPolicy.match(rule, pkg, identity, event, event + 120_001L))
+        // The window is the caller's now. With the strict two-minute window this event is stale,
+        // which is still the rule that refuses a stale repost...
+        assertNull(
+            NotificationWatchPolicy.match(
+                rule, pkg, identity, event, event + 120_001L, maxEventAgeMs = 120_000L
+            )
+        )
+        // ...and with the default generous window the same event is judged instead of dropped,
+        // which is the change: a dozing phone delivers late and the wake still happens.
+        assertNotNull(NotificationWatchPolicy.match(rule, pkg, identity, event, event + 120_001L))
         assertNull(NotificationWatchPolicy.match(rule, pkg, identity, now + 1, now))
         assertNull(NotificationWatchPolicy.match(rule.copy(matchedCount = -1), pkg, identity, event, now))
         val saturated = rule.copy(matchedCount = Int.MAX_VALUE)
