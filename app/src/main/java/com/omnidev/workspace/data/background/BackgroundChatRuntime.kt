@@ -18,6 +18,7 @@ import com.omnidev.workspace.MainActivity
 import com.omnidev.workspace.R
 import com.omnidev.workspace.data.autopilot.AutopilotControl
 import com.omnidev.workspace.data.autopilot.AutopilotReplySender
+import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
 import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
@@ -379,6 +380,7 @@ object BackgroundChatRuntime {
         if (!transitioned) return terminal
         if (expireAtMs != null) jobs[run.token]?.cancel()
         if (terminal.isTerminal && run.eventTriggered) {
+            AutopilotRunHistory.finish(context, run.token, terminal.state, error ?: text)
             NotificationAutopilot.onRunFinished(context, run.token, terminal.state, error) {
                 if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
                     deliverReply(context, run, replyCandidate)
