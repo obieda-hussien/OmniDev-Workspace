@@ -28,7 +28,7 @@ internal object EventRunToolPolicy {
         ownerDisabled + (chatTools - permittedChatTools(chatTools))
 
     /** A wake keeps the mode it was armed in instead of being forced into Chat. */
-    fun mode(recorded: String): String = recorded.trim().ifBlank { OmniMode.AGENT.name }
+    fun mode(recorded: String): String = recorded.trim().ifBlank { OmniMode.CHAT.name }
 }
 
 /**
@@ -63,8 +63,23 @@ internal val WAKE_EXECUTION_TOOLS = setOf(
     "system_launcher_tool",
 )
 
-/** Tools that change or remove something that was already there. Creating a new file is additive. */
-internal val WAKE_DESTRUCTIVE_FILE_TOOLS = setOf("patch_file_content", "delete_file")
+/**
+ * Tools that change or remove something that was already there. Creating a new file is additive;
+ * every one of these can overwrite, and the owner's rule is that an overwrite waits for him.
+ */
+internal val WAKE_DESTRUCTIVE_FILE_TOOLS = setOf(
+    "patch_file_content", "multi_patch_file_content", "delete_file",
+    "insert_lines", "replace_lines", "delete_lines", "clear_file", "copy_move",
+    "god_write_file", "god_delete_file", "god_copy_file", "secure_delete",
+)
+
+/**
+ * Tools that put words on someone else's screen. In this version a wake sends one thing: the reply
+ * a grant covers, and that goes through the reply path, not a tool. Everything else waits for him.
+ */
+internal val WAKE_SEND_TOOLS = setOf(
+    "gmail", "whatsapp", "telegram_bot", "sendgrid_email", "google_chat_send", "discord_bot", "slack",
+)
 
 internal const val WAKE_SPENDING_REFUSAL =
     "This needs someone to approve spending or booking, and no one is watching this run. " +
@@ -73,6 +88,10 @@ internal const val WAKE_SPENDING_REFUSAL =
 internal const val WAKE_EXECUTION_REFUSAL =
     "This drives the device, runs code or makes a request that acts, and no one is watching this " +
         "run to approve it. Nothing was executed. Report what you would have done and stop."
+
+internal const val WAKE_SEND_REFUSAL =
+    "A run nobody is watching sends only the reply a grant covers, and that goes through the reply " +
+        "path. Nothing was sent. Report what you would have said and stop."
 
 internal const val WAKE_DESTRUCTIVE_REFUSAL =
     "This would change or remove something that already exists, and no one is watching this run. " +
@@ -89,11 +108,15 @@ internal const val WAKE_OVERWRITE_REFUSAL =
 internal class EventRunToolGuard(private val scopePath: String?) : WakeToolGuard {
 
     override fun withheld(): Set<String> =
-        WAKE_SPENDING_TOOLS + WAKE_DESTRUCTIVE_FILE_TOOLS + WAKE_EXECUTION_TOOLS
+        WAKE_SPENDING_TOOLS + WAKE_EXECUTION_TOOLS + WAKE_SEND_TOOLS + WAKE_DESTRUCTIVE_FILE_TOOLS
 
     override fun denial(name: String, arguments: Map<String, String>): ToolExecutionResult? = when {
         name in WAKE_SPENDING_TOOLS -> ToolExecutionResult(
             WAKE_SPENDING_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
+        )
+
+        name in WAKE_SEND_TOOLS -> ToolExecutionResult(
+            WAKE_SEND_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
         )
 
         name in WAKE_DESTRUCTIVE_FILE_TOOLS -> ToolExecutionResult(

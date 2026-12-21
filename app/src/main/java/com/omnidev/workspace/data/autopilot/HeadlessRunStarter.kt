@@ -77,7 +77,10 @@ object HeadlessRunStarter {
                 userMessageId = message.messageId,
                 userTimestamp = message.timestamp,
                 // A wake runs with the action tools an in-app run has; the gates still decide execution.
-                mode = OmniMode.AGENT.name,
+                // Chat, not Agent: the Chat list is the set the wake guard was written against, and
+                // this version of the autopilot reads, writes files, remembers and sends a granted
+                // reply. Driving the screen comes back when there is an approval queue to hold it.
+                mode = OmniMode.CHAT.name,
                 scopePath = "",
                 ownerUi = false,
                 eventTriggered = true

@@ -35,10 +35,11 @@ class EventRunToolPolicyTest {
     }
 
     @Test
-    fun theArmedModeIsKeptAndABlankOneFallsBackToAgent() {
+    fun theArmedModeIsKeptAndABlankOneFallsBackToChat() {
         assertEquals("AGENT", EventRunToolPolicy.mode("AGENT"))
         assertEquals("CHAT", EventRunToolPolicy.mode("CHAT"))
-        assertEquals("AGENT", EventRunToolPolicy.mode("  "))
-        assertEquals("AGENT", EventRunToolPolicy.mode(""))
+        // No recorded mode runs in Chat, the list the wake guard was written against.
+        assertEquals("CHAT", EventRunToolPolicy.mode("  "))
+        assertEquals("CHAT", EventRunToolPolicy.mode(""))
     }
 }

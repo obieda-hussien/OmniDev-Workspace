@@ -44,6 +44,26 @@ class EventRunToolGuardTest {
     }
 
     @Test
+    fun anotherPersonsScreenIsNotReachedFromAWake() {
+        val withheld = guard.withheld()
+        listOf("gmail", "whatsapp", "telegram_bot", "sendgrid_email", "google_chat_send").forEach {
+            assertTrue("$it must be withheld from a wake", it in withheld)
+            val denial = guard.denial(it, mapOf("action" to "send_message"))
+            assertNotNull("$it must be refused", denial)
+            assertEquals("WAKE_NOT_ALLOWED", denial!!.classification)
+        }
+    }
+
+    @Test
+    fun everyToolThatCanOverwriteAnExistingFileIsRefused() {
+        val existing = folder.newFile("plan.md")
+        listOf(
+            "patch_file_content", "multi_patch_file_content", "delete_file", "insert_lines",
+            "replace_lines", "delete_lines", "clear_file", "god_write_file", "secure_delete",
+        ).forEach { assertNotNull("$it must be refused", guard.denial(it, mapOf("path" to existing.absolutePath))) }
+    }
+
+    @Test
     fun anExecutionCallIsRefusedWithItsReason() {
         val denial = guard.denial("ui_automation", mapOf("action" to "tap"))
         assertNotNull(denial)
