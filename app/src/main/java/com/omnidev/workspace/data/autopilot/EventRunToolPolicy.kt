@@ -50,12 +50,29 @@ interface WakeToolGuard {
 /** Tools that can spend, book or cancel: they reach his money or his commitments. */
 internal val WAKE_SPENDING_TOOLS = setOf("media_generation", "headless_browser", "omni_link")
 
+/**
+ * Tools that drive the device, run code or make a request that acts. With no gate in the way, a
+ * wake using one of these could tap through a checkout, POST to a booking endpoint or run a script;
+ * that is an unattended action nobody approved.
+ */
+internal val WAKE_EXECUTION_TOOLS = setOf(
+    "ui_automation", "semantic_ui", "autofill_assist",
+    "network_request", "api_request",
+    "python_runner", "python_runtime", "run_script",
+    "run_terminal", "direct_terminal", "agent_runtime", "install_tool",
+    "system_launcher_tool",
+)
+
 /** Tools that change or remove something that was already there. Creating a new file is additive. */
 internal val WAKE_DESTRUCTIVE_FILE_TOOLS = setOf("patch_file_content", "delete_file")
 
 internal const val WAKE_SPENDING_REFUSAL =
     "This needs someone to approve spending or booking, and no one is watching this run. " +
         "Nothing was spent or booked. Report what you would have done and stop."
+
+internal const val WAKE_EXECUTION_REFUSAL =
+    "This drives the device, runs code or makes a request that acts, and no one is watching this " +
+        "run to approve it. Nothing was executed. Report what you would have done and stop."
 
 internal const val WAKE_DESTRUCTIVE_REFUSAL =
     "This would change or remove something that already exists, and no one is watching this run. " +
@@ -71,7 +88,8 @@ internal const val WAKE_OVERWRITE_REFUSAL =
  */
 internal class EventRunToolGuard(private val scopePath: String?) : WakeToolGuard {
 
-    override fun withheld(): Set<String> = WAKE_SPENDING_TOOLS + WAKE_DESTRUCTIVE_FILE_TOOLS
+    override fun withheld(): Set<String> =
+        WAKE_SPENDING_TOOLS + WAKE_DESTRUCTIVE_FILE_TOOLS + WAKE_EXECUTION_TOOLS
 
     override fun denial(name: String, arguments: Map<String, String>): ToolExecutionResult? = when {
         name in WAKE_SPENDING_TOOLS -> ToolExecutionResult(
@@ -80,6 +98,10 @@ internal class EventRunToolGuard(private val scopePath: String?) : WakeToolGuard
 
         name in WAKE_DESTRUCTIVE_FILE_TOOLS -> ToolExecutionResult(
             WAKE_DESTRUCTIVE_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
+        )
+
+        name in WAKE_EXECUTION_TOOLS -> ToolExecutionResult(
+            WAKE_EXECUTION_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
         )
 
         name == "create_file" && targetExists(arguments["path"]) -> ToolExecutionResult(

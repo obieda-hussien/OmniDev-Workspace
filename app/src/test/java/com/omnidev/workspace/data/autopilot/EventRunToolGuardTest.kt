@@ -32,6 +32,32 @@ class EventRunToolGuardTest {
     }
 
     @Test
+    fun drivingTheDeviceOrRunningCodeIsNotOfferedAtAll() {
+        val withheld = guard.withheld()
+        listOf(
+            "ui_automation", "semantic_ui", "autofill_assist",
+            "network_request", "api_request",
+            "python_runner", "python_runtime", "run_script",
+            "run_terminal", "direct_terminal", "agent_runtime", "install_tool",
+            "system_launcher_tool",
+        ).forEach { assertTrue("$it must be withheld from a wake", it in withheld) }
+    }
+
+    @Test
+    fun anExecutionCallIsRefusedWithItsReason() {
+        val denial = guard.denial("ui_automation", mapOf("action" to "tap"))
+        assertNotNull(denial)
+        assertEquals("WAKE_NOT_ALLOWED", denial!!.classification)
+        assertTrue(denial.isError)
+    }
+
+    @Test
+    fun readingSearchingAndRememberingStayAvailable() {
+        listOf("read_file", "read_file_lines", "web_search", "fetch_page", "remember_fact", "search_knowledge")
+            .forEach { assertNull(guard.denial(it, mapOf("path" to "notes.txt"))) }
+    }
+
+    @Test
     fun aSpendingCallIsRefusedWithItsReason() {
         val denial = guard.denial("media_generation", mapOf("prompt" to "a poster"))
         assertNotNull(denial)
