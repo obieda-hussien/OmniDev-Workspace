@@ -1,6 +1,8 @@
 package com.omnidev.workspace.data.background
 
 import android.content.Context
+import com.omnidev.workspace.data.autopilot.EventRunToolGuard
+import com.omnidev.workspace.data.autopilot.EventRunToolPolicy
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.MessageRole
@@ -30,19 +32,6 @@ import java.io.IOException
  */
 class BackgroundChatRecoveryExecutor(private val context: Context) {
 
-    private companion object {
-        // Event runs can work locally. Browser, extension and network tools can reach recipients.
-        val EVENT_RUN_TOOLS = setOf(
-            "compress_context", "eval_expression",
-            "brain_reflexion_search", "brain_episode_search", "brain_recent_episodes",
-            "brain_stats", "get_trust_profile", "list_earned_capabilities",
-            "read_file", "read_file_lines",
-            "remember_fact", "search_knowledge", "update_memory", "delete_memory",
-            "vector_store", "vector_search", "vector_similar",
-            "list_chat_sessions", "search_messages", "read_chat_session", "read_chat_message"
-        )
-    }
-
     data class Progress(
         val status: String,
         val partialText: String = "",
@@ -70,9 +59,14 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val (allMessages, _) = runtime.chatRepository.loadMessages(run.sessionId)
         val origin = runtime.chatRepository.getMessageById(run.userMessageId)
             ?: return Outcome(false, "", "Original user message is no longer available.")
-        val mode = if (run.eventTriggered) OmniMode.CHAT else resolveMode(run.mode, origin.content)
+        // A wake keeps the mode it was armed in. It used to be forced into Chat, which cut it off
+        // from every action tool an in-app run has.
+        val mode = resolveMode(EventRunToolPolicy.mode(run.mode), origin.content)
         val recentHistory = allMessages.takeLast(30)
         val scope = resolveScope(runtime, run)
+        // A wake has nobody to confirm spending, booking or overwriting something that already
+        // exists, so those calls are held back and the run reports them instead.
+        if (run.eventTriggered) runtime.toolManager.wakeToolGuard = EventRunToolGuard(scope)
         val firstEventAttempt = run.eventTriggered && run.attempts == 1
         val resumePrompt = if (firstEventAttempt) {
             origin.content
@@ -265,7 +259,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             messages = history + ChatMessage(MessageRole.USER, resumePrompt),
             systemPrompt = ChatPromptAssembly.assemble(
                 if (eventTriggered) {
-                    "You are Omni. Run the standing task with the available local tools and put your reply in this conversation.\n"
+                    "You are Omni. Run the standing task with the tools available to you and put your reply in this conversation.\n"
                 } else {
                     "You are Omni. Continue the interrupted in-app conversation from its durable checkpoint. " +
                         "Use chat web tools when useful. Never repeat an already-finished external action merely because the process restarted.\n"
@@ -282,11 +276,13 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         )
         val result = ChatToolLoop(runtime.toolManager).run(
             base = request,
-            disabled = settings.disabledToolNames() + if (eventTriggered) {
-                ChatToolLoop.CHAT_TOOLS - EVENT_RUN_TOOLS
-            } else emptySet(),
-            // Recovery keeps the mode it always used. An event run is narrowed by the disabled set
-            // above, not by silently downgrading the mode a resumed run had before.
+            disabled = if (eventTriggered) {
+                EventRunToolPolicy.disabledForEventRun(settings.disabledToolNames(), ChatToolLoop.CHAT_TOOLS)
+            } else {
+                settings.disabledToolNames()
+            },
+            // Recovery keeps the mode it always used. A woken run is no longer narrowed to a
+            // read-only allow-list; its permissions are enforced by the gates on each tool.
             toolAccessMode = settings.toolAccessMode.name,
             originMessageId = origin.messageId,
             complete = { next ->
