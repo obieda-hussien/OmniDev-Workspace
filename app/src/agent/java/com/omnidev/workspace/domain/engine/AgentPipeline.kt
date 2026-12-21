@@ -756,13 +756,16 @@ When improving: keep every other sentence, the structure, the language and the l
                     brain = brain,
                     send = { event -> send(event) }
                 )) return@channelFlow
-            if (response.toolCalls.isEmpty()) {
+            // The final-answer path is its own local function so its bytecode stays out of
+            // invokeSuspend, which the JVM caps at 64 KB (see scripts/check_method_size.py).
+            // Returns true when the iteration loop should continue, false when the run ended.
+            suspend fun handleFinalAnswerPath(): Boolean {
                 if (runtimeBackends.hasBlocks() && (workerPersona != null || userMessage.contains("## Assigned Team Task"))) {
                     // A useful user-facing limitation report is not successful worker execution.
                     // Keep coordinator dependency gates closed for an unfinished assigned task.
                     brain?.onTaskEnd(EpisodeOutcome.BLOCKED, runtimeBackends.reportSummary())
                     send(AgentEvent.Error("RUNTIME_BACKEND_BLOCKED: " + runtimeBackends.reportSummary() + "\n" + response.content))
-                    return@channelFlow
+                    return false
                 }
                 if (permittedDefinitions.isNotEmpty() && !runtimeBackends.hasBlocks() && !evidenceLedger.fin.keepsText() &&
                     !stepOutcome.transientFailure &&
@@ -773,12 +776,12 @@ When improving: keep every other sentence, the structure, the language and the l
                         messages += ChatMessage(MessageRole.ASSISTANT, response.content)
                         messages += ChatMessage(MessageRole.USER, feedback)
                         phase(AgentExecutionPhase.ANALYZE, "Automatically retrieving tools after model stalled")
-                        continue
+                        return true
                     }
                     if (unresolvedToolFailure == null) {
                         // Always typed, so a ceiling-blocked retrieval is a failed run with a reason.
                         send(unresolvedTerminal(stepOutcome, userMessage))
-                        return@channelFlow
+                        return false
                     }
                 }
                 val failure = unresolvedToolFailure
@@ -789,24 +792,24 @@ When improving: keep every other sentence, the structure, the language and the l
                         messages += step.messages
                         pendingRecoveryNote = step.note
                         pendingRecoveryWaitMs = step.waitMs
-                        continue
+                        return true
                     }
                     brain?.onTaskEnd(EpisodeOutcome.FAILURE, "run ended with unresolved tool failure")
                     logUnresolvedFailure(failure)
                     send(unresolvedTerminal(stepOutcome, userMessage))
-                    return@channelFlow
+                    return false
                 }
                 val launcherFeedback = launcherEvidence.completionFeedback()
                 if (launcherFeedback != null && !runtimeBackends.hasBlocks()) {
                     if (launcherEvidence.exhausted) {
                         brain?.onTaskEnd(EpisodeOutcome.FAILURE, launcherEvidence.failureMessage())
                         send(AgentEvent.Error(launcherEvidence.failureMessage()))
-                        return@channelFlow
+                        return false
                     }
                     messages += ChatMessage(MessageRole.ASSISTANT, response.content)
                     messages += ChatMessage(MessageRole.USER, launcherFeedback)
                     phase(AgentExecutionPhase.IMPLEMENT, "Launcher execution still needs verification")
-                    continue
+                    return true
                 }
                 val stall = if (!runtimeBackends.hasBlocks() && !evidenceLedger.fin.hasVerdict()) {
                     PipelineRecovery.stall(recoveryGovernor, response.content, lastToolObservation, toolDefs.isNotEmpty(), actionProgressBudget)
@@ -816,14 +819,14 @@ When improving: keep every other sentence, the structure, the language and the l
                         messages += stall.messages
                         pendingRecoveryNote = stall.note
                         pendingRecoveryWaitMs = stall.waitMs
-                        continue
+                        return true
                     }
                     stall.fallbackContent?.let { response = response.copy(content = it) }
                 }
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
                     messages += finalStep.append
-                    continue
+                    return true
                 }
                 response = finalStep.response
                 phase(AgentExecutionPhase.VERIFY, if (runtimeBackends.hasBlocks()) "Preparing runtime limitation report" else "Checking final completeness")
@@ -851,14 +854,14 @@ When improving: keep every other sentence, the structure, the language and the l
                     // A draft has no tool side effects; remove it before continuing.
                     messages.removeAt(messages.lastIndex)
                     applySteering()
-                    continue
+                    return true
                 }
                 if (steering != null) {
                     if (steeringRevision != null) steering.check(revision)
                     else if (!steering.finish(revision)) {
                         messages.removeAt(messages.lastIndex)
                         applySteering()
-                        continue
+                        return true
                     }
                 }
 
@@ -882,7 +885,11 @@ When improving: keep every other sentence, the structure, the language and the l
                         failureReason = finalDisplay.failureReason
                     )
                 )
-                return@channelFlow
+                return false
+            }
+
+            if (response.toolCalls.isEmpty()) {
+                if (handleFinalAnswerPath()) continue else return@channelFlow
             }
 
             messages += ChatMessage(
