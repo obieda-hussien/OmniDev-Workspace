@@ -67,7 +67,6 @@ internal object NotificationAutopilot {
     private const val CHANNEL_ID = "omni_autopilot_wake"
     private const val WAKE_NOTIFICATION_ID = 0x4f41
     private const val CANDIDATE_LIMIT = 8
-    private const val MAX_EVENT_AGE_MS = 120_000L
     @OptIn(ExperimentalCoroutinesApi::class)
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val mutable = MutableStateFlow(AutopilotStatus())
@@ -78,6 +77,13 @@ internal object NotificationAutopilot {
     private val service = AtomicReference<NotificationListenerService?>()
     private val stopped = AtomicBoolean(false)
     @Volatile private var storageLoaded = false
+
+    /**
+     * The acceptance window, in one place: the callback-side prefilter and the stored policy both
+     * read this value, so the panel setting cannot disagree with itself. A dozing phone delivers
+     * notifications minutes late, so the default is generous.
+     */
+    @Volatile private var eventWindowMs = NotificationWatchPolicy.DEFAULT_MAX_EVENT_AGE_MS
     private var loadFailed = false
     private val wakeLock = Mutex()
 
@@ -104,10 +110,20 @@ internal object NotificationAutopilot {
         val app = context.applicationContext
         serializeWake {
             if (!ensureLoaded(app) || stopped.get()) return@serializeWake
+            runCatching { refreshEventWindow(AutopilotControl.state(app).value) }
             runCatching {
                 resumePending(app, wakeStore(app), System.currentTimeMillis())
             }
         }
+    }
+
+    /** The panel writes the same value the prefilter reads, so a change applies at once. */
+    fun setEventWindow(minutes: Int) {
+        eventWindowMs = AutopilotControlState.clampWindowMinutes(minutes) * 60_000L
+    }
+
+    private fun refreshEventWindow(control: AutopilotControlState) {
+        eventWindowMs = AutopilotControlState.clampWindowMinutes(control.eventWindowMinutes) * 60_000L
     }
 
     fun setDiscovery(enabled: Boolean, scope: WhatsAppWatchCommand? = null) {
@@ -238,7 +254,14 @@ internal object NotificationAutopilot {
         val events = style.messages.asSequence()
             .filter { isIncoming(it.person) && fresh(it.timestamp, now) }
             .sortedBy { it.timestamp }
-            .map { NotificationWakeEvent(pkg, key, it.timestamp) }
+            .map {
+                NotificationWakeEvent(
+                    pkg,
+                    key,
+                    it.timestamp,
+                    lateByMs = NotificationWatchPolicy.latenessMs(it.timestamp, now),
+                )
+            }
             .toList()
         val app = context.applicationContext
         val request = change.get()
@@ -257,11 +280,17 @@ internal object NotificationAutopilot {
             val store = wakeStore(app)
             val control = AutopilotControl.state(app).value
             val nowMs = System.currentTimeMillis()
+            refreshEventWindow(control)
             val plan = AutopilotWakeRun.plan(control, pkg, null, nowMs)
             var matched: NotificationWakeState? = null
             try {
                 for (event in events) {
-                    val next = store.receive(event, now, mayStart = plan is WakeRunPlan.Start)
+                    val next = store.receive(
+                        event,
+                        now,
+                        mayStart = plan is WakeRunPlan.Start,
+                        maxEventAgeMs = eventWindowMs,
+                    )
                     if (next != null) matched = next
                 }
             } catch (_: Exception) {
@@ -374,7 +403,7 @@ internal object NotificationAutopilot {
         return WhatsAppReplyPreview.available(sbn.packageName, actions)
     }
 
-    private fun fresh(at: Long, now: Long): Boolean = at > 0 && at <= now && now - at <= MAX_EVENT_AGE_MS
+    private fun fresh(at: Long, now: Long): Boolean = at > 0 && at <= now && now - at <= eventWindowMs
 
     private fun available(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !context.applicationContext.isDeviceProtectedStorage &&

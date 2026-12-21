@@ -11,6 +11,8 @@ internal data class NotificationWakeEvent(
     val packageName: String,
     val conversationDigest: String,
     val timestampMs: Long,
+    /** How far beyond on-time delivery this event arrived; 0 means on time. */
+    val lateByMs: Long = 0,
     val owedRun: Boolean = false,
     val handledByRun: String? = null,
     val handledAtMs: Long? = null,
@@ -59,6 +61,7 @@ internal class NotificationWakeStore(
                 event.getString("package"),
                 event.getString("digest"),
                 event.getLong("timestamp"),
+                lateByMs = if (event.has("late")) event.getLong("late") else 0,
                 owedRun = event.optBoolean("owedRun"),
                 handledByRun = if (event.has("handledByRun")) event.getString("handledByRun") else null,
                 handledAtMs = if (event.has("handledAt")) event.getLong("handledAt") else null,
@@ -82,6 +85,7 @@ internal class NotificationWakeStore(
             events.put(JSONObject().put("package", event.packageName)
                 .put("digest", event.conversationDigest).put("timestamp", event.timestampMs)
                 .apply {
+                    if (event.lateByMs > 0) put("late", event.lateByMs)
                     if (event.owedRun) put("owedRun", true)
                     event.handledByRun?.let { put("handledByRun", it) }
                     event.handledAtMs?.let { put("handledAt", it) }
@@ -95,17 +99,28 @@ internal class NotificationWakeStore(
         state: NotificationWakeState,
         event: NotificationWakeEvent,
         nowMs: Long,
+        maxEventAgeMs: Long = NotificationWatchPolicy.DEFAULT_MAX_EVENT_AGE_MS,
     ): NotificationWakeState? {
         val rule = state.rule ?: return null
         val next = NotificationWatchPolicy.match(
-            rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs,
+            rule, event.packageName, event.conversationDigest, event.timestampMs, nowMs, maxEventAgeMs,
         ) ?: return null
         return state.copy(rule = next, pending = retainWakes(state.pending + event)).also(::save)
     }
 
-    fun receive(event: NotificationWakeEvent, nowMs: Long, mayStart: Boolean): NotificationWakeState? {
+    fun receive(
+        event: NotificationWakeEvent,
+        nowMs: Long,
+        mayStart: Boolean,
+        maxEventAgeMs: Long = NotificationWatchPolicy.DEFAULT_MAX_EVENT_AGE_MS,
+    ): NotificationWakeState? {
         val state = read()
-        return recordMatch(state, event.copy(owedRun = mayStart || state.activeRunToken != null), nowMs)
+        return recordMatch(
+            state,
+            event.copy(owedRun = mayStart || state.activeRunToken != null),
+            nowMs,
+            maxEventAgeMs,
+        )
     }
 
     /** Callers serialize arrivals, dispatch and terminal callbacks across suspension points. */

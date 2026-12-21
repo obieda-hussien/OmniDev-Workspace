@@ -320,6 +320,30 @@ private fun AutopilotControls() {
             enabled = !saving,
             onClick = { save { AutopilotControl.disarm(context, "Disarmed in settings") } },
         ) { Text("Disarm") }
+        // A dozing phone delivers notifications late. The window is the same value the listener
+        // and the stored watch policy read, so the setting cannot disagree with itself.
+        suspend fun applyWindow(minutes: Int) {
+            val clamped = AutopilotControlState.clampWindowMinutes(minutes)
+            AutopilotControl.setEventWindow(context, clamped)
+            NotificationAutopilot.setEventWindow(clamped)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Late events: judged up to ${state.eventWindowMinutes} min")
+            Row {
+                TextButton(
+                    enabled = !saving && state.eventWindowMinutes > AutopilotControlState.MIN_EVENT_WINDOW_MINUTES,
+                    onClick = { save { applyWindow(state.eventWindowMinutes - 5) } },
+                ) { Text("-5") }
+                TextButton(
+                    enabled = !saving && state.eventWindowMinutes < AutopilotControlState.MAX_EVENT_WINDOW_MINUTES,
+                    onClick = { save { applyWindow(state.eventWindowMinutes + 5) } },
+                ) { Text("+5") }
+            }
+        }
     }
     state.lastRunState?.let { runState ->
         val label = runState.lowercase().replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
