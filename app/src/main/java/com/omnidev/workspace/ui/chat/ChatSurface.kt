@@ -90,7 +90,8 @@ internal fun ModeSelector(activeMode: OmniMode, onModeSelected: (OmniMode) -> Un
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             // The title stays the title; a past run's ending is its own label beside it.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(conversationTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                Text(conversationTitle, style = MaterialTheme.typography.titleMedium.copy(textDirection = baseTextDirection(conversationTitle)),
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (conversationStatus.isNotBlank()) {
                     Text(conversationStatus, style = MaterialTheme.typography.labelSmall,
