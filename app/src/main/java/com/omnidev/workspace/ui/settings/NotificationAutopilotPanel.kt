@@ -36,14 +36,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.omnidev.workspace.data.autopilot.AutopilotCandidate
+import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
+import com.omnidev.workspace.data.autopilot.AutopilotRunHistoryStore
+import com.omnidev.workspace.data.autopilot.WakeHistoryEntry
 import com.omnidev.workspace.data.autopilot.AutopilotControl
 import com.omnidev.workspace.data.autopilot.AutopilotControlState
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
+import com.omnidev.workspace.data.background.BackgroundChatRuntime
 import com.omnidev.workspace.domain.autopilot.WhatsAppWatchCommand
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -345,6 +350,34 @@ private fun AutopilotControls() {
             }
         }
     }
+    // What the autopilot has been doing, and a way to stop a run from here.
+    var wakes by remember(context) { mutableStateOf<List<WakeHistoryEntry>>(emptyList()) }
+    LaunchedEffect(context) {
+        while (true) {
+            wakes = AutopilotRunHistory.read(context)
+            delay(5_000L)
+        }
+    }
+    if (wakes.isNotEmpty()) {
+        Text("Recent wakes")
+        wakes.forEach { entry ->
+            val who = entry.conversationLabel?.let { "$it on ${appName(entry.packageName)}" }
+                ?: appName(entry.packageName)
+            Text("$who • ${formatAutopilotTime(entry.startedAtMs)}")
+            val late = if (entry.lateByMs > 0) " • late by ${entry.lateByMs / 60_000L} min" else ""
+            val detail = entry.detail.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+            Text("${wakeOutcomeLabel(entry.outcome)}$late$detail")
+            if (entry.outcome == AutopilotRunHistoryStore.RUNNING) {
+                TextButton(
+                    onClick = {
+                        BackgroundChatRuntime.ensureStarted(context)
+                        BackgroundChatRuntime.cancel(entry.token)
+                        wakes = AutopilotRunHistory.read(context)
+                    },
+                ) { Text("Stop this wake") }
+            }
+        }
+    }
     state.lastRunState?.let { runState ->
         val label = runState.lowercase().replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
         Text("Last run: $label on ${formatAutopilotTime(state.lastRunAtMs)}")
@@ -353,6 +386,14 @@ private fun AutopilotControls() {
 }
 
 private const val AUTOPILOT_TASK_CHARS = 2_000
+
+private fun wakeOutcomeLabel(outcome: String): String = when (outcome) {
+    AutopilotRunHistoryStore.RUNNING -> "Running"
+    "COMPLETED" -> "Finished"
+    "FAILED" -> "Failed"
+    "CANCELLED" -> "Stopped"
+    else -> outcome.lowercase().replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
+}
 
 private fun formatAutopilotTime(timeMs: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timeMs))
