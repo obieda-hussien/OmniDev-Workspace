@@ -2,8 +2,8 @@
 
 | Metric | Count |
 | --- | ---: |
-| Unique declared local tool names | 165 |
-| Catalog names excluding hidden legacy aliases | 163 |
+| Unique declared local tool names | 166 |
+| Catalog names excluding hidden legacy aliases | 164 |
 | Bundled skills | 7 |
 
 ## Count scope
@@ -49,6 +49,7 @@ The inventory is the union of shipped flavor asset packages; each APK includes o
 | `append_to_file` | `app/src/advanced/java/com/omnidev/workspace/data/tools/FileToolManager.kt` |
 | `archive_tool` | `app/src/main/java/com/omnidev/workspace/data/tools/AdvancedFileTools.kt` |
 | `autofill_assist` | `app/src/main/java/com/omnidev/workspace/data/tools/AutofillAssistTool.kt` |
+| `autopilot_control` | `app/src/main/java/com/omnidev/workspace/data/autopilot/AutopilotArmTool.kt` |
 | `brain_recall_episodes` | `app/src/main/java/com/omnidev/workspace/data/tools/AgentBrainTools.kt` |
 | `brain_recall_lessons` | `app/src/main/java/com/omnidev/workspace/data/tools/AgentBrainTools.kt` |
 | `brain_record_episode` | `app/src/main/java/com/omnidev/workspace/data/tools/AgentBrainTools.kt` |
