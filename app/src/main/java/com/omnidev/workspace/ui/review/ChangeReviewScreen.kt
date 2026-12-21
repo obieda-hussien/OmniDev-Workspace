@@ -186,9 +186,20 @@ private fun ListPage(
             }
         }
         TabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, divider = {}) {
-            Tab(tab == ReviewTab.PENDING, { onTab(ReviewTab.PENDING) }, text = { Text("Pending (${pending.size})") })
-            Tab(tab == ReviewTab.HISTORY, { onTab(ReviewTab.HISTORY) }, text = { Text("History (${history.size})") })
-            Tab(tab == ReviewTab.ACTIVITY, { onTab(ReviewTab.ACTIVITY) }, text = { Text("Activity (${actions.size})") })
+            // The count in brackets is the tail of a Latin label; with no base direction the bracket jumps to
+            // the wrong side in an Arabic layout. The tab keeps its own text style, only the direction is set.
+            val pendingLabel = "Pending (${pending.size})"
+            val historyLabel = "History (${history.size})"
+            val activityLabel = "Activity (${actions.size})"
+            Tab(tab == ReviewTab.PENDING, { onTab(ReviewTab.PENDING) }, text = {
+                Text(pendingLabel, style = LocalTextStyle.current.copy(textDirection = baseTextDirection(pendingLabel)))
+            })
+            Tab(tab == ReviewTab.HISTORY, { onTab(ReviewTab.HISTORY) }, text = {
+                Text(historyLabel, style = LocalTextStyle.current.copy(textDirection = baseTextDirection(historyLabel)))
+            })
+            Tab(tab == ReviewTab.ACTIVITY, { onTab(ReviewTab.ACTIVITY) }, text = {
+                Text(activityLabel, style = LocalTextStyle.current.copy(textDirection = baseTextDirection(activityLabel)))
+            })
         }
         if (tab == ReviewTab.ACTIVITY && actions.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
