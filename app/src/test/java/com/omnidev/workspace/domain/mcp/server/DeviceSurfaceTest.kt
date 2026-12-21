@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -156,5 +157,46 @@ class DeviceSurfaceTest {
         )
         assertFalse(missed.ok)
         assertEquals("showed: Network & internet", missed.body["goal"]!!.jsonObject["observed"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a locked phone is refused before the action`() {
+        val refusal = requireNotNull(
+            DeviceSurface.deviceStateRefusal(DeviceSurface.DeviceState(locked = true, screenOn = true))
+        )
+        assertFalse(refusal.ok)
+        assertEquals("DEVICE_LOCKED", refusal.body["error"]!!.jsonPrimitive.content)
+        assertEquals("false", refusal.body["retryable"]!!.jsonPrimitive.content)
+        assertEquals("refused before action: device_locked", refusal.body["receipt"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `an off screen is refused before the action`() {
+        val refusal = requireNotNull(
+            DeviceSurface.deviceStateRefusal(DeviceSurface.DeviceState(locked = false, screenOn = false))
+        )
+        assertFalse(refusal.ok)
+        assertEquals("SCREEN_OFF", refusal.body["error"]!!.jsonPrimitive.content)
+        assertEquals("false", refusal.body["retryable"]!!.jsonPrimitive.content)
+        assertEquals("refused before action: screen_off", refusal.body["receipt"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `a refusal carries no goal and no wait`() {
+        val body = requireNotNull(
+            DeviceSurface.deviceStateRefusal(DeviceSurface.DeviceState(locked = true, screenOn = false))
+        ).body
+        assertNull(body["goal"])
+        assertFalse(body.toString().contains("elapsed_ms"))
+        assertTrue(body["message"]!!.jsonPrimitive.content.contains("nothing was attempted"))
+    }
+
+    @Test fun `an awake unlocked phone is not refused`() {
+        assertNull(DeviceSurface.deviceStateRefusal(DeviceSurface.DeviceState(locked = false, screenOn = true)))
+    }
+
+    @Test fun `a well formed click is stopped by the lock and not by the plan`() {
+        val plan = DeviceSurface.planAct(
+            args("""{"action":"click","node_id":"N3","postcondition":{"appears":"Wi-Fi"}}""")
+        )
+        assertTrue(plan is DeviceSurface.Plan.Call)
+        assertNotNull(DeviceSurface.deviceStateRefusal(DeviceSurface.DeviceState(locked = true, screenOn = true)))
     }
 }

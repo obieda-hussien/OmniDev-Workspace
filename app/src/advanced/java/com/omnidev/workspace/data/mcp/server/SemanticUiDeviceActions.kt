@@ -20,6 +20,7 @@ import kotlinx.serialization.json.contentOrNull
  */
 class SemanticUiDeviceActions(
     private val actionsEnabled: () -> Boolean,
+    private val deviceState: () -> DeviceSurface.DeviceState,
     private val execute: suspend (String, Map<String, String>) -> ToolExecutionResult = { action, params ->
         SemanticUITool.execute(action, params)
     },
@@ -28,6 +29,7 @@ class SemanticUiDeviceActions(
 
     override suspend fun observe(arguments: JsonObject): DeviceActions.Outcome {
         if (!AccessibilityStateManager.isServiceConnected.value) return accessibilityOff()
+        stateRefusal()?.let { return it }
         val full = (arguments["full"] as? JsonPrimitive)?.contentOrNull?.equals("true", ignoreCase = true) == true
         return DeviceSurface.shapeObserve(execute(if (full) "dump_tree" else "get_summary", emptyMap()))
     }
@@ -40,6 +42,7 @@ class SemanticUiDeviceActions(
             )
         }
         if (!AccessibilityStateManager.isServiceConnected.value) return accessibilityOff()
+        stateRefusal()?.let { return it }
         val plan = DeviceSurface.planAct(arguments)
         if (plan is DeviceSurface.Plan.Invalid) return DeviceActions.Outcome.failed(plan.code, plan.message)
         plan as DeviceSurface.Plan.Call
@@ -55,6 +58,9 @@ class SemanticUiDeviceActions(
             ?: return DeviceActions.Outcome.failed("POSTCONDITION_REQUIRED", "device_verify needs a postcondition.")
         return DeviceSurface.shapeVerify(goal, goal.evaluate(snapshot()))
     }
+
+    /** A locked phone or an off screen refuses the call before anything is planned or run. */
+    private fun stateRefusal(): DeviceActions.Outcome? = DeviceSurface.deviceStateRefusal(deviceState())
 
     private fun accessibilityOff() = DeviceActions.Outcome.failed(
         "ACCESSIBILITY_OFF",

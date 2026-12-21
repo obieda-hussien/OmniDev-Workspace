@@ -1,5 +1,6 @@
 package com.omnidev.workspace.data.mcp.server
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -15,6 +17,7 @@ import com.omnidev.workspace.MainActivity
 import com.omnidev.workspace.R
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.core.policy.OmniAuditLog
+import com.omnidev.workspace.domain.mcp.server.DeviceSurface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,7 +58,16 @@ class DeviceMcpService : Service() {
     }
 
     private fun startServer() {
-        val device = SemanticUiDeviceActions(actionsEnabled = { DeviceMcpSettings.actionsEnabled(this) })
+        val device = SemanticUiDeviceActions(
+            actionsEnabled = { DeviceMcpSettings.actionsEnabled(this) },
+            deviceState = {
+                val keyguard = getSystemService(KeyguardManager::class.java)
+                DeviceSurface.DeviceState(
+                    locked = keyguard?.isDeviceLocked == true || keyguard?.isKeyguardLocked == true,
+                    screenOn = getSystemService(PowerManager::class.java)?.isInteractive == true
+                )
+            }
+        )
         server = McpSocketServer(
             socketName = DeviceMcpSettings.socketName(this),
             token = DeviceMcpSettings.token(this),
