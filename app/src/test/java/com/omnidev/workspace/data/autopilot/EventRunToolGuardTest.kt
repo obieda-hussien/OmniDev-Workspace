@@ -16,7 +16,8 @@ import org.junit.rules.TemporaryFolder
 class EventRunToolGuardTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val guard = EventRunToolGuard(folder.root.absolutePath)
+    // A getter, not a field: the rule creates the folder after the test instance is built.
+    private val guard get() = EventRunToolGuard(folder.root.absolutePath)
 
     @Test
     fun spendingBookingAndCancellingAreNotOfferedAtAll() {
