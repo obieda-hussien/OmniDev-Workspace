@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -281,9 +282,32 @@ private fun AutopilotControls() {
             modifier = Modifier.semantics { contentDescription = "Autopilot" },
         )
     }
+    var draft by remember { mutableStateOf("") }
     val prompt = state.armedTaskPrompt
     if (prompt == null) {
         Text("No task armed.")
+        Text("Write the standing task once. It runs each time the watched conversation posts a new message.")
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.take(AUTOPILOT_TASK_CHARS) },
+            label = { Text("Standing task") },
+            minLines = 2,
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = "Standing autopilot task" },
+        )
+        TextButton(
+            enabled = !saving && draft.isNotBlank(),
+            onClick = {
+                val task = draft.trim()
+                // The owner typed these words himself, so they also carry his limit for a wake;
+                // ReplyGate still refuses anything that is not a plain, affirmative instruction.
+                save {
+                    AutopilotControl.arm(context, task, by = "user", instruction = task)
+                    draft = ""
+                }
+            },
+        ) { Text("Arm task") }
     } else {
         val armedBy = if (state.armedBy == "agent") "the agent" else "you"
         Text("Armed task: $prompt")
@@ -299,6 +323,8 @@ private fun AutopilotControls() {
     }
     if (saveFailed) Text("Couldn't save the autopilot change.", color = MaterialTheme.colorScheme.error)
 }
+
+private const val AUTOPILOT_TASK_CHARS = 2_000
 
 private fun formatAutopilotTime(timeMs: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timeMs))
