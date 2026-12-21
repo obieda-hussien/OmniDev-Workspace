@@ -89,8 +89,28 @@ class ReplyGateTest {
 
     @Test
     fun aGrantFollowsTheConversationThroughARename() {
-        val renamed = listOf(Conversation(riley, "Riley Work", granted = true))
+        // The book keeps the name it was granted under, so the rename changes only the label shown.
+        val renamed = listOf(Conversation(riley, "Riley Work", granted = true, grantLabel = "Riley"))
         assertEquals(Decision.Allowed, decision("reply to Riley", digest = riley, known = renamed))
+    }
+
+    @Test
+    fun aConditionalInstructionIsNotReadAsAPlainGrant() {
+        val granted = listOf(Conversation(riley, "Riley", granted = true, grantLabel = "Riley"))
+        assertEquals(
+            Decision.NotCovered,
+            decision("Reply to Riley only on weekdays", digest = riley, known = granted)
+        )
+        assertEquals(
+            Decision.NotCovered,
+            decision("Do not reply to Riley", digest = riley, known = granted)
+        )
+    }
+
+    @Test
+    fun theNameIsMatchedWithoutRegardToCase() {
+        val known = listOf(Conversation(riley, "Riley", false))
+        assertEquals(Decision.Allowed, decision("Please reply to rILEY.", digest = riley, known = known))
     }
 
     @Test

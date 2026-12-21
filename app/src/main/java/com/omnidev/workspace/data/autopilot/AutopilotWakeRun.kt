@@ -113,7 +113,12 @@ internal object AutopilotWakeRun {
         if (!control.enabled) return null
         if (text.isNullOrBlank()) return null
         val known = AutopilotConversations.read(context).map {
-            ReplyGate.Conversation(digest = it.digest, label = it.label, granted = it.granted)
+            ReplyGate.Conversation(
+                digest = it.digest,
+                label = it.label,
+                granted = it.granted,
+                grantLabel = it.grantLabel,
+            )
         }
         val resolution = ReplyGate.resolve(control.instruction, packageName, conversationDigest, known)
         resolution.bind?.let { bind -> AutopilotConversations.grant(context, bind.digest, bind.label) }

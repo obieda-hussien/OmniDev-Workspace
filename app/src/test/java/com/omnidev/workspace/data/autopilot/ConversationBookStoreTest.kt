@@ -35,6 +35,7 @@ class ConversationBookStoreTest {
         val saved = store().read().single()
         assertTrue(saved.granted)
         assertEquals("Riley Work", saved.label)
+        assertEquals("Riley", saved.grantLabel)
         assertEquals(2_000L, saved.lastSeenMs)
     }
 

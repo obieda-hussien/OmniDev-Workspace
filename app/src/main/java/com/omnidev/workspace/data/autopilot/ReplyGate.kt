@@ -16,8 +16,16 @@ internal object ReplyGate {
         data object Allowed : Decision
     }
 
-    /** A conversation the watch has seen, with the label the notification showed for it. */
-    data class Conversation(val digest: String, val label: String?, val granted: Boolean)
+    /**
+     * A conversation the watch has seen: the label the notification shows now, whether a reply
+     * grant is bound to it, and the name it was granted under (kept so a rename cannot revoke it).
+     */
+    data class Conversation(
+        val digest: String,
+        val label: String?,
+        val granted: Boolean,
+        val grantLabel: String? = null,
+    )
 
     /** The decision, plus the conversation to bind when a name first resolved to exactly one chat. */
     data class Resolution(val decision: Decision, val bind: Conversation? = null)
@@ -36,12 +44,17 @@ internal object ReplyGate {
         if (conversationDigest.isNullOrBlank()) return Resolution(Decision.NotCovered)
 
         // A conversation he picked stays granted whatever it is called now: the grant follows the
-        // conversation, not the name.
-        if (known.any { it.granted && it.digest == conversationDigest }) {
+        // conversation, not the name. The instruction must still name the conversation it was
+        // granted under, so "reply to Riley only on weekdays" is not read as a plain grant.
+        if (known.any {
+                it.granted && it.digest == conversationDigest &&
+                    name.equals(it.grantLabel ?: it.label, ignoreCase = true)
+            }
+        ) {
             return Resolution(Decision.Allowed)
         }
 
-        val named = known.filter { it.label != null && it.label == name }
+        val named = known.filter { it.label != null && it.label.equals(name, ignoreCase = true) }
         return if (named.size == 1 && named.single().digest == conversationDigest) {
             Resolution(Decision.Allowed, bind = named.single())
         } else {

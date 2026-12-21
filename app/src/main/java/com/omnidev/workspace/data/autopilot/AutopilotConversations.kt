@@ -14,6 +14,8 @@ internal data class WatchedConversation(
     val label: String?,
     val granted: Boolean,
     val lastSeenMs: Long,
+    /** The name this conversation was granted under, so a later rename keeps the grant matchable. */
+    val grantLabel: String? = null,
 )
 
 /**
@@ -47,6 +49,7 @@ internal class ConversationBookStore(
                             label = item.optString("label").takeIf { it.isNotEmpty() },
                             granted = item.optBoolean("granted"),
                             lastSeenMs = item.optLong("lastSeen"),
+                            grantLabel = item.optString("grantLabel").takeIf { it.isNotEmpty() },
                         )
                     )
                 }
@@ -63,6 +66,7 @@ internal class ConversationBookStore(
             label = label ?: existing?.label,
             granted = existing?.granted == true,
             lastSeenMs = nowMs,
+            grantLabel = existing?.grantLabel,
         )
     }
 
@@ -73,6 +77,7 @@ internal class ConversationBookStore(
             label = label ?: existing?.label,
             granted = true,
             lastSeenMs = existing?.lastSeenMs ?: nowMs,
+            grantLabel = label ?: existing?.grantLabel,
         )
     }
 
@@ -91,7 +96,10 @@ internal class ConversationBookStore(
                     .put("digest", conversation.digest)
                     .put("granted", conversation.granted)
                     .put("lastSeen", conversation.lastSeenMs)
-                    .apply { conversation.label?.let { put("label", it) } }
+                    .apply {
+                        conversation.label?.let { put("label", it) }
+                        conversation.grantLabel?.let { put("grantLabel", it) }
+                    }
             )
         }
         writeSnapshot(JSONObject().put("conversations", array).toString())
