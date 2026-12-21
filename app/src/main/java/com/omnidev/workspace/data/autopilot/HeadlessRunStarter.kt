@@ -45,6 +45,8 @@ object HeadlessRunStarter {
         val first = events.first()
         val eventLine = "New notification from ${first.packageName}"
         val prompt = buildPrompt(taskPrompt, eventLine) +
+            "\n\nUse the tools an in-app run uses. Anything that needs the owner's approval is refused " +
+            "while he is away: report what you would have done instead of assuming it happened." +
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()
             }
@@ -74,7 +76,8 @@ object HeadlessRunStarter {
                 sessionId = id,
                 userMessageId = message.messageId,
                 userTimestamp = message.timestamp,
-                mode = OmniMode.CHAT.name,
+                // A wake runs with the action tools an in-app run has; the gates still decide execution.
+                mode = OmniMode.AGENT.name,
                 scopePath = "",
                 ownerUi = false,
                 eventTriggered = true
