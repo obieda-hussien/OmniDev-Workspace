@@ -177,7 +177,7 @@ def check(paths: list, method: str, max_bytes: int) -> int:
     return 1 if failures else 0
 
 
-def check_largest(paths: list, method: str, max_bytes: int) -> int:
+def check_largest(paths: list, method: str | None, max_bytes: int) -> int:
     """Guard the largest matching method across every class in ``paths``.
 
     A block moved out of a lambda lands in a new class, so a single fixed class name stops
@@ -193,24 +193,25 @@ def check_largest(paths: list, method: str, max_bytes: int) -> int:
             failures.append(f"{path}: {error}")
             continue
         for entry in methods:
-            if entry.name == method:
-                measured.append((entry.code_bytes, path.name, entry.descriptor))
+            if method is None or entry.name == method:
+                measured.append((entry.code_bytes, path.name, entry.name + entry.descriptor))
     if not measured:
-        print(f"note: no method named {method!r} in {len(paths)} class file(s); nothing to check")
+        label = "any method" if method is None else repr(method)
+        print(f"note: no method matching {label} in {len(paths)} class file(s); nothing to check")
         for failure in failures:
             print(f"error: {failure}", file=sys.stderr)
         return 1 if failures else 0
     measured.sort(reverse=True)
-    for size, name, descriptor in measured[:5]:
+    for size, name, signature in measured[:5]:
         verdict = "ok" if size <= max_bytes else "FAIL"
         print(
-            f"{verdict} {name} {method}{descriptor}: {size} bytes "
+            f"{verdict} {name} {signature}: {size} bytes "
             f"(guard {max_bytes}, JVM limit {JVM_METHOD_LIMIT}, headroom {max_bytes - size})"
         )
-    largest, name, _ = measured[0]
+    largest, name, signature = measured[0]
     if largest > max_bytes:
         failures.append(
-            f"{name}: {method} is {largest} bytes, above the {max_bytes}-byte guard "
+            f"{name}: {signature} is {largest} bytes, above the {max_bytes}-byte guard "
             f"(the JVM refuses a method over {JVM_METHOD_LIMIT}). Move another block out of that lambda."
         )
     for failure in failures:
@@ -226,6 +227,9 @@ def main(argv=None) -> int:
                         help="match every class file whose name starts with this prefix and guard the largest "
                              "matching method, so a block moved into a new lambda cannot hide a second oversized method")
     parser.add_argument("--method", default="invokeSuspend", help="method to measure (default: invokeSuspend)")
+    parser.add_argument("--any-method", action="store_true",
+                        help="measure every method in the matched class and guard the largest, so code moved out of "
+                             "invokeSuspend into a synthetic method on the same class is still watched")
     parser.add_argument("--max-bytes", type=int, default=60000, help="fail above this bytecode size (default: 60000)")
     parser.add_argument("--require", action="store_true",
                         help="fail when no matching class file is found, so a moved build path cannot silently disable the guard")
@@ -256,6 +260,10 @@ def main(argv=None) -> int:
             return 0
         return check_largest(candidates, args.method, args.max_bytes)
 
+    if args.any_method and args.class_name_prefix:
+        print("error: --any-method measures one named class; give --class-name", file=sys.stderr)
+        return 2
+
     paths = sorted(path for path in root.rglob(args.class_name) if path.is_file())
     if not paths:
         message = f"no {args.class_name} under {root}; the guard did not run"
@@ -264,6 +272,8 @@ def main(argv=None) -> int:
             return 1
         print(f"note: {message}")
         return 0
+    if args.any_method:
+        return check_largest(paths, None, args.max_bytes)
     return check(paths, args.method, args.max_bytes)
 
 
