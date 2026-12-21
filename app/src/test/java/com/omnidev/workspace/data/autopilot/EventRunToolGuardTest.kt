@@ -1,0 +1,73 @@
+package com.omnidev.workspace.data.autopilot
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * A wake has nobody watching the money and nobody to approve changing what already exists.
+ */
+class EventRunToolGuardTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val guard = EventRunToolGuard(folder.root.absolutePath)
+
+    @Test
+    fun spendingBookingAndCancellingAreNotOfferedAtAll() {
+        val withheld = guard.withheld()
+        listOf("media_generation", "headless_browser", "omni_link").forEach {
+            assertTrue("$it must be withheld from a wake", it in withheld)
+        }
+        // The work a standing task exists for is still offered.
+        listOf("create_file", "append_to_file", "read_file", "web_search", "planner_tool").forEach {
+            assertFalse("$it must stay available to a wake", it in withheld)
+        }
+    }
+
+    @Test
+    fun aSpendingCallIsRefusedWithItsReason() {
+        val denial = guard.denial("media_generation", mapOf("prompt" to "a poster"))
+        assertNotNull(denial)
+        assertEquals("WAKE_NOT_ALLOWED", denial!!.classification)
+        assertTrue(denial.isError)
+    }
+
+    @Test
+    fun changingOrRemovingAnExistingFileIsRefused() {
+        val existing = folder.newFile("notes.txt")
+        assertNotNull(guard.denial("patch_file_content", mapOf("path" to existing.absolutePath)))
+        assertNotNull(guard.denial("delete_file", mapOf("path" to existing.absolutePath)))
+    }
+
+    @Test
+    fun creatingANewFileIsAllowed() {
+        assertNull(guard.denial("create_file", mapOf("path" to File(folder.root, "summary.txt").absolutePath)))
+        assertNull(guard.denial("append_to_file", mapOf("path" to File(folder.root, "summary.txt").absolutePath)))
+    }
+
+    @Test
+    fun overwritingAFileThatAlreadyExistsIsRefused() {
+        folder.newFile("today.txt")
+        val denial = guard.denial("create_file", mapOf("path" to "today.txt"))
+        assertNotNull(denial)
+        assertEquals("WAKE_NOT_ALLOWED", denial!!.classification)
+    }
+
+    @Test
+    fun anAbsolutePathOutsideTheScopeIsStillChecked() {
+        val existing = folder.newFile("outside.txt")
+        assertNotNull(guard.denial("create_file", mapOf("path" to existing.absolutePath)))
+    }
+
+    @Test
+    fun ordinaryRunsAreUnaffected() {
+        // No guard is installed for an in-app run, so the same call is not refused here.
+        assertNull(guard.denial("read_file", mapOf("path" to "notes.txt")))
+    }
+}

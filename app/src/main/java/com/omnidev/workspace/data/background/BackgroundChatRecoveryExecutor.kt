@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.background
 
 import android.content.Context
+import com.omnidev.workspace.data.autopilot.EventRunToolGuard
 import com.omnidev.workspace.data.autopilot.EventRunToolPolicy
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
@@ -61,6 +62,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val mode = resolveMode(EventRunToolPolicy.mode(run.mode), origin.content)
         val recentHistory = allMessages.takeLast(30)
         val scope = resolveScope(runtime, run)
+        // A wake has nobody to confirm spending, booking or overwriting something that already
+        // exists, so those calls are held back and the run reports them instead.
+        if (run.eventTriggered) runtime.toolManager.wakeToolGuard = EventRunToolGuard(scope)
         val firstEventAttempt = run.eventTriggered && run.attempts == 1
         val resumePrompt = if (firstEventAttempt) {
             origin.content

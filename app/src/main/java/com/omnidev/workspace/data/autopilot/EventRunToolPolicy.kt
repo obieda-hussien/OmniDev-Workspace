@@ -1,6 +1,8 @@
 package com.omnidev.workspace.data.autopilot
 
+import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.domain.engine.OmniMode
+import java.io.File
 
 /**
  * What a woken run may use.
@@ -27,4 +29,70 @@ internal object EventRunToolPolicy {
 
     /** A wake keeps the mode it was armed in instead of being forced into Chat. */
     fun mode(recorded: String): String = recorded.trim().ifBlank { OmniMode.AGENT.name }
+}
+
+/**
+ * What a woken run may not do while nobody is watching it.
+ *
+ * The rule the owner gave is "act within permissions I already gave". A wake has no one to confirm
+ * a purchase, a booking or a change to something that already exists, so those are held back and
+ * the run reports what it would have done. Additive work (creating a new file, appending, writing
+ * memory) stays available: that is what a standing task is for.
+ */
+interface WakeToolGuard {
+    /** Tools this run is not offered at all, so the model does not plan around them. */
+    fun withheld(): Set<String>
+
+    /** A refusal for one call, or null when the call may proceed to the normal gates. */
+    fun denial(name: String, arguments: Map<String, String>): ToolExecutionResult?
+}
+
+/** Tools that can spend, book or cancel: they reach his money or his commitments. */
+internal val WAKE_SPENDING_TOOLS = setOf("media_generation", "headless_browser", "omni_link")
+
+/** Tools that change or remove something that was already there. Creating a new file is additive. */
+internal val WAKE_DESTRUCTIVE_FILE_TOOLS = setOf("patch_file_content", "delete_file")
+
+internal const val WAKE_SPENDING_REFUSAL =
+    "This needs someone to approve spending or booking, and no one is watching this run. " +
+        "Nothing was spent or booked. Report what you would have done and stop."
+
+internal const val WAKE_DESTRUCTIVE_REFUSAL =
+    "This would change or remove something that already exists, and no one is watching this run. " +
+        "Nothing was changed. Report what you would have done and stop."
+
+internal const val WAKE_OVERWRITE_REFUSAL =
+    "That file already exists, and no one is watching this run to approve overwriting it. " +
+        "Nothing was written. Write to a new file or report what you would have changed."
+
+/**
+ * The guard for one wake. [scopePath] is the run's target context, so a relative path is checked
+ * against the same directory the file tools would write into.
+ */
+internal class EventRunToolGuard(private val scopePath: String?) : WakeToolGuard {
+
+    override fun withheld(): Set<String> = WAKE_SPENDING_TOOLS + WAKE_DESTRUCTIVE_FILE_TOOLS
+
+    override fun denial(name: String, arguments: Map<String, String>): ToolExecutionResult? = when {
+        name in WAKE_SPENDING_TOOLS -> ToolExecutionResult(
+            WAKE_SPENDING_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
+        )
+
+        name in WAKE_DESTRUCTIVE_FILE_TOOLS -> ToolExecutionResult(
+            WAKE_DESTRUCTIVE_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
+        )
+
+        name == "create_file" && targetExists(arguments["path"]) -> ToolExecutionResult(
+            WAKE_OVERWRITE_REFUSAL, isError = true, classification = "WAKE_NOT_ALLOWED"
+        )
+
+        else -> null
+    }
+
+    private fun targetExists(path: String?): Boolean {
+        val raw = path?.trim().orEmpty()
+        if (raw.isEmpty()) return false
+        val file = File(raw).let { if (it.isAbsolute) it else File(scopePath.orEmpty(), raw) }
+        return file.exists()
+    }
 }
