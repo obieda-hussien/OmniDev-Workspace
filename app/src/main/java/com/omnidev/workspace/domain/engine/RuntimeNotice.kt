@@ -63,6 +63,9 @@ sealed class RuntimeNotice {
     /** A mutation may or may not have happened. */
     data object Uncertain : RuntimeNotice()
 
+    /** The label above the draft a stopped run had already written. */
+    data object DraftKept : RuntimeNotice()
+
     /** Anything else that stopped the run. */
     data object Generic : RuntimeNotice()
 }

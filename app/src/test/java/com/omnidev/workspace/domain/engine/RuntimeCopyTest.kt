@@ -147,4 +147,76 @@ class RuntimeCopyTest {
         assertTrue(sentence, sentence.contains("Settings"))
         assertFalse(sentence, sentence.contains("GITHUB_"))
     }
+
+    /**
+     * A conversation held in Arabic must not read an English runtime sentence. The provider stands
+     * in for the app's resources, so a sentence that comes back English proves the code kept its
+     * English constant instead of asking the provider with the conversation's language.
+     */
+    @Test
+    fun `an Arabic conversation gets Arabic from every runtime sentence path`() {
+        val asked = mutableListOf<Pair<RuntimeNotice, ConversationLanguage>>()
+        RuntimeCopy.installTextProvider { notice, language ->
+            asked += notice to language
+            when (language) {
+                ConversationLanguage.ENGLISH -> null
+                ConversationLanguage.ARABIC -> "AR:" + notice::class.simpleName
+            }
+        }
+        try {
+            val arabic = listOf(
+                RuntimeCopy.errorSummary("NO_VERIFIED_PROGRESS: recovery reached its limit", ConversationLanguage.ARABIC),
+                RuntimeCopy.errorSummary("USER_ACTION_REQUIRED: awaiting approval", ConversationLanguage.ARABIC),
+                RuntimeCopy.errorSummary("", ConversationLanguage.ARABIC),
+                RuntimeCopy.interruption("TOOL_TRANSIENT_FAILURE", ConversationLanguage.ARABIC),
+                RuntimeCopy.exhausted(null, ConversationLanguage.ARABIC),
+                RuntimeCopy.toolFailure("social_media_video", "TOOL_TRANSIENT_FAILURE", "HTTP 502", ConversationLanguage.ARABIC),
+            )
+            for (sentence in arabic) {
+                assertTrue(sentence, sentence.startsWith("AR:"))
+            }
+            assertTrue("the provider must be asked in the conversation's language", asked.isNotEmpty())
+            assertTrue(asked.all { it.second == ConversationLanguage.ARABIC })
+        } finally {
+            RuntimeCopy.installTextProvider(null)
+        }
+    }
+
+    @Test
+    fun `the English path is unchanged and still asks in English`() {
+        val asked = mutableListOf<ConversationLanguage>()
+        RuntimeCopy.installTextProvider { _, language ->
+            asked += language
+            null
+        }
+        try {
+            assertEquals(
+                RuntimeCopy.english(RuntimeNotice.Unavailable),
+                RuntimeCopy.errorSummary("TOOL_TRANSIENT_FAILURE", ConversationLanguage.ENGLISH),
+            )
+            assertEquals(
+                RuntimeCopy.english(RuntimeNotice.UserAction),
+                RuntimeCopy.errorSummary("USER_ACTION_REQUIRED: awaiting approval", ConversationLanguage.ENGLISH),
+            )
+            assertEquals(
+                RuntimeCopy.english(RuntimeNotice.Exhausted()),
+                RuntimeCopy.exhausted(null, ConversationLanguage.ENGLISH),
+            )
+            assertEquals(
+                RuntimeCopy.english(RuntimeNotice.Generic),
+                RuntimeCopy.interruption(null, ConversationLanguage.ENGLISH),
+            )
+        } finally {
+            RuntimeCopy.installTextProvider(null)
+        }
+        assertTrue(asked.isNotEmpty())
+        assertTrue(asked.all { it == ConversationLanguage.ENGLISH })
+    }
+
+    @Test
+    fun `a tool failure sentence is English only when no resources are installed`() {
+        val sentence = ToolFailureNotice.sentence("social_media_video", "TOOL_TRANSIENT_FAILURE", "HTTP 503", action = "search_youtube")
+
+        assertEquals(ToolFailureNotice.english("search YouTube", transient = true, detail = "HTTP 503"), sentence)
+    }
 }

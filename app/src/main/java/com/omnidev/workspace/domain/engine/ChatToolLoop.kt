@@ -82,6 +82,8 @@ class ChatToolLoop(
             ?: base.messages.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty())
     ): Result {
         val userRequest = base.messages.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty()
+        // The sentence a failed tool leaves behind is the user's answer, so it follows their language.
+        val language = ConversationLanguage.of(userRequest)
         val startedAt = System.currentTimeMillis()
         var roundsObserved = 0
         var calls = 0
@@ -427,6 +429,7 @@ class ChatToolLoop(
                         toolName = call.name,
                         classification = normalized.classification,
                         detail = ToolFailureNotice.detail(normalized.output),
+                        language = language,
                         action = call.arguments["action"],
                     )
                 }

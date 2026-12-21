@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import com.omnidev.workspace.ui.text.baseTextDirection
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
 
 /** One transcript renderer for full chat and the screen assistant; console always precedes output. */
@@ -57,7 +58,7 @@ internal fun LazyListScope.conversationItems(
                 onDeny = { onModeDecision(message.messageId, null) })
         }
     }
-    state.errorMessage?.let { error -> item(key = "error", contentType = "error") { ChatErrorBanner(error, onClearError) } }
+    state.errorMessage?.let { error -> item(key = "error", contentType = "error") { ChatErrorBanner(error, onClearError, ConversationLanguage.of(state.messages.lastOrNull { it.role == MessageRole.USER }?.content)) } }
     if (state.isProcessing && runningConsole.isNotEmpty() && AgentConsoleVisibility.visible()) item(key = "live-console", contentType = "console") {
         AgentLiveConsole(runningConsole, true, onOpenBrowser = onBrowser)
     }

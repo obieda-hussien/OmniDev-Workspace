@@ -48,4 +48,23 @@ class RunEndingTest {
         assertEquals("Completed", RunEnding.COMPLETED)
         assertTrue(RunEnding.INTERRUPTED != RunEnding.FAILED)
     }
+
+    @Test fun anArabicConversationReadsAnArabicCheckpoint() {
+        val label = "\u0627\u0644\u0644\u064a \u0643\u0646\u062a \u0643\u062a\u0628\u062a\u0647 \u0642\u0628\u0644 \u0645\u0627 \u0623\u0642\u0641:"
+        RuntimeCopy.installTextProvider { notice, language ->
+            when {
+                notice is RuntimeNotice.DraftKept && language == ConversationLanguage.ARABIC -> label
+                language == ConversationLanguage.ARABIC -> "\u062a\u0639\u0630\u0631\u062a\u060c \u0645\u0641\u064a\u0634 \u062d\u0627\u062c\u0629 \u0627\u062a\u063a\u064a\u0631\u062a."
+                else -> null
+            }
+        }
+        try {
+            val content = RunEnding.message(null, internalReason, "Half a paragraph", ConversationLanguage.ARABIC).content
+            assertTrue(content, content.contains(label))
+            assertFalse(content, content.contains("What I had written before I stopped"))
+            assertFalse(content, content.contains("NO_VERIFIED_PROGRESS"))
+        } finally {
+            RuntimeCopy.installTextProvider(null)
+        }
+    }
 }

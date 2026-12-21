@@ -1413,7 +1413,7 @@ class ChatViewModel(
         }
         val state = _uiState.value
         val checkpoint = buildInterruptionCheckpointMessage(USER_STOPPED_MESSAGE, state)
-        val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE)
+        val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)
         val persistableSessionId = state.currentSessionId?.takeIf { it >= 0L }
         val console = state.consoleEntries
 
@@ -2067,7 +2067,8 @@ class ChatViewModel(
                 // A known cause is a failure the runtime can explain: its sentence is the answer and
                 // no checkpoint is built. Anything else keeps the interruption account.
                 val terminal = event.terminal
-                val status = RunEnding.message(terminal, event.message, _uiState.value.streamingContent)
+                val language = conversationLanguage(_uiState.value)
+                val status = RunEnding.message(terminal, event.message, _uiState.value.streamingContent, language)
                 val console = _uiState.value.consoleEntries
                 _uiState.update {
                     it.copy(
@@ -2076,7 +2077,7 @@ class ChatViewModel(
                         else it.messageConsoleEntries + (status.timestamp to console),
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = if (terminal != null) null else RuntimeCopy.errorSummary(event.message),
+                        errorMessage = if (terminal != null) null else RuntimeCopy.errorSummary(event.message, language),
                         streamingContent = null,
                         consoleEntries = console +
                             AgentConsoleEntry.ErrorEntry(terminal?.diagnostics() ?: event.message)
@@ -2198,13 +2199,13 @@ class ChatViewModel(
                 )
             }
             is SwarmEvent.Error -> {
-                val status = buildRunStatusMessage(event.message)
+                val status = buildRunStatusMessage(event.message, _uiState.value)
                 _uiState.update {
                     it.copy(
                         messages = it.messages + status,
                         isProcessing = false, canSteer = false,
                         agentStatus = null,
-                        errorMessage = RuntimeCopy.errorSummary(event.message),
+                        errorMessage = RuntimeCopy.errorSummary(event.message, conversationLanguage(_uiState.value)),
                         streamingContent = null,
                         consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(event.message)
                     )
@@ -2224,11 +2225,17 @@ class ChatViewModel(
      * uses to talk to itself. Console steps, token counts and model instructions stay in the log.
      */
     private fun buildInterruptionCheckpointMessage(reason: String, state: ChatUiState): ChatMessage? =
-        RunEnding.message(null, reason, state.streamingContent).takeIf { it.content.isNotBlank() }
+        RunEnding.message(null, reason, state.streamingContent, conversationLanguage(state))
+            .takeIf { it.content.isNotBlank() }
 
-    private fun buildRunStatusMessage(statusText: String) = ChatMessage(
+    private fun buildRunStatusMessage(statusText: String, state: ChatUiState) = ChatMessage(
         role = MessageRole.ASSISTANT,
-        content = RuntimeCopy.errorSummary(statusText)
+        content = RuntimeCopy.errorSummary(statusText, conversationLanguage(state))
+    )
+
+    /** The language the conversation is being held in, from the person's own last message. */
+    private fun conversationLanguage(state: ChatUiState): ConversationLanguage = ConversationLanguage.of(
+        state.messages.lastOrNull { it.role == MessageRole.USER }?.content
     )
 
     private val AgentExecutionPhase.displayLabel: String

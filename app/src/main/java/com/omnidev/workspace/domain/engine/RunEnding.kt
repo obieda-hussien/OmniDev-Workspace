@@ -21,8 +21,13 @@ object RunEnding {
     fun status(terminal: TerminalOutcome?): String = if (terminal != null) FAILED else INTERRUPTED
 
     /** The one message the conversation keeps for a run that stopped. */
-    fun message(terminal: TerminalOutcome?, reason: String?, draft: String?): ChatMessage = ChatMessage(
+    fun message(
+        terminal: TerminalOutcome?,
+        reason: String?,
+        draft: String?,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): ChatMessage = ChatMessage(
         role = MessageRole.ASSISTANT,
-        content = terminal?.sentence ?: InterruptionCheckpoint.render(reason, draft),
+        content = terminal?.sentence ?: InterruptionCheckpoint.render(reason, draft, language),
     )
 }

@@ -55,6 +55,7 @@ internal object AndroidRuntimeText {
                 }
             )
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
+            RuntimeNotice.DraftKept -> localized.getString(R.string.runtime_draft_kept)
             RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)
             RuntimeNotice.Authentication -> localized.getString(R.string.runtime_authentication)
             RuntimeNotice.Generic -> localized.getString(R.string.runtime_generic)
