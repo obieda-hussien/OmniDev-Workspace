@@ -49,7 +49,7 @@ object HeadlessRunStarter {
             first.senderLabel,
         )
         val prompt = buildPrompt(taskPrompt, eventLine) +
-            "\n\nUse the tools an in-app run uses. Anything that needs the owner's approval is refused " +
+            "\n\nUse the tools an in-app run uses. A step that needs the owner's approval is refused " +
             "while he is away: report what you would have done instead of assuming it happened." +
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()
@@ -81,10 +81,9 @@ object HeadlessRunStarter {
                 userMessageId = message.messageId,
                 userTimestamp = message.timestamp,
                 // A wake runs with the action tools an in-app run has; the gates still decide execution.
-                // Chat, not Agent: the Chat list is the set the wake guard was written against, and
-                // this version of the autopilot reads, writes files, remembers and sends a granted
-                // reply. Driving the screen comes back when there is an approval queue to hold it.
-                mode = OmniMode.CHAT.name,
+                // Agent, like an in-app action run: the owner asked for a wake that acts normally,
+                // and nothing is withheld from it for being a wake.
+                mode = OmniMode.AGENT.name,
                 scopePath = "",
                 ownerUi = false,
                 eventTriggered = true

@@ -7,6 +7,10 @@
     "sha256": "563ffc4a4722ca358ca4cc20e2332ed63169e43cb89d5b290993bef33ba284b2",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/data/autopilot/WakeMoneyPolicy.kt": {
+    "sha256": "4de481f672cd60bcafe034e3d6d079ccc74fb9b3b4a175fc1e429c2ec5337106",
+    "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
+  },
   "app/src/main/java/com/omnidev/workspace/data/chatmedia/MediaReferenceParser.kt": {
     "sha256": "f9aec020b9429e3b15d0f65de29f0180c5f3527232ff5cffe0b6cbe639d3425d",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -103,6 +107,14 @@
     "sha256": "5528d59883f8d754e5b79443d6443fc546bcfd4119c57e660b6d88dec1e248fc",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatActionClaimGuard.kt": {
+    "sha256": "488eae038af6f1b72d2c8ee1a78b1d8158e414ea37fba0fe657c682e6b54388c",
+    "purpose": "Match Arabic action promises and success claims so a run with no tool result cannot publish one."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatDeviceIntent.kt": {
+    "sha256": "7171ee8cc140a0e648dce7db91d86bf553fbb19802f8e65762d5a53662199f68",
+    "purpose": "Match Arabic requests that need the phone itself so they are routed to execution instead of answered in prose."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/ChatToolLoop.kt": {
     "sha256": "7295b57e4bd6aa2b018603b8e312efa5a10a3b22927ba55764e8e4d5bdbedbaf",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
@@ -167,16 +179,20 @@
     "sha256": "256d506c826cb48eb16f5728a0a727acbaa8b4362762b25bd31a7cc6db4f8696",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
-  "app/src/main/java/com/omnidev/workspace/domain/engine/VideoRequest.kt": {
-    "sha256": "89f47d69ab11beaeac1378ef07341bf8e2d7faaa25485c6fbf0b616c531c7c8a",
-    "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
-  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/UnfulfilledPromiseDetector.kt": {
     "sha256": "626de8d74c5cc24885325d6d5a473f313fb839386a20271473c4408dcc491463",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/VideoRequest.kt": {
+    "sha256": "89f47d69ab11beaeac1378ef07341bf8e2d7faaa25485c6fbf0b616c531c7c8a",
+    "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishGate.kt": {
     "sha256": "3f72237c4da32444078da648ab4832338fd04dc045a99e19971d77861f3c4571",
+    "purpose": "Functional multilingual input matching only; no localized display prose."
+  },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishVerifier.kt": {
+    "sha256": "df473a846db84616e17e3dfeaf5f188f2c6d906be1a7cee044f380af160f4a2a",
     "purpose": "Functional multilingual input matching only; no localized display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/teamcompletion/TeamCompletionProtocol.kt": {
@@ -190,17 +206,5 @@
   "app/src/main/java/com/omnidev/workspace/ui/settings/SettingsCatalog.kt": {
     "sha256": "326546fae5f661806d1ce238f531f205dd3f7ff5027ff3bab1bf93e75bf1d59b",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
-  },
-  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatDeviceIntent.kt": {
-    "sha256": "7171ee8cc140a0e648dce7db91d86bf553fbb19802f8e65762d5a53662199f68",
-    "purpose": "Match Arabic requests that need the phone itself so they are routed to execution instead of answered in prose."
-  },
-  "app/src/main/java/com/omnidev/workspace/domain/engine/ChatActionClaimGuard.kt": {
-    "sha256": "488eae038af6f1b72d2c8ee1a78b1d8158e414ea37fba0fe657c682e6b54388c",
-    "purpose": "Match Arabic action promises and success claims so a run with no tool result cannot publish one."
-  },
-  "app/src/main/java/com/omnidev/workspace/domain/engine/completion/FinishVerifier.kt": {
-    "sha256": "df473a846db84616e17e3dfeaf5f188f2c6d906be1a7cee044f380af160f4a2a",
-    "purpose": "Functional multilingual input matching only; no localized display prose."
   }
 }
