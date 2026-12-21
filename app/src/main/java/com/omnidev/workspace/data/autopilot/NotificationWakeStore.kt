@@ -16,6 +16,10 @@ internal data class NotificationWakeEvent(
     val owedRun: Boolean = false,
     val handledByRun: String? = null,
     val handledAtMs: Long? = null,
+    /** Who the notification showed as the sender, sanitized. Never message text. */
+    val senderLabel: String? = null,
+    /** The conversation the notification belonged to, sanitized. For a direct chat this is the sender. */
+    val conversationLabel: String? = null,
 )
 
 internal data class NotificationWakeState(
@@ -65,6 +69,8 @@ internal class NotificationWakeStore(
                 owedRun = event.optBoolean("owedRun"),
                 handledByRun = if (event.has("handledByRun")) event.getString("handledByRun") else null,
                 handledAtMs = if (event.has("handledAt")) event.getLong("handledAt") else null,
+                senderLabel = event.optString("sender").takeIf { it.isNotEmpty() },
+                conversationLabel = event.optString("conversation").takeIf { it.isNotEmpty() },
             )
         }
         return NotificationWakeState(rule, pending,
@@ -89,6 +95,8 @@ internal class NotificationWakeStore(
                     if (event.owedRun) put("owedRun", true)
                     event.handledByRun?.let { put("handledByRun", it) }
                     event.handledAtMs?.let { put("handledAt", it) }
+                    event.senderLabel?.let { put("sender", it) }
+                    event.conversationLabel?.let { put("conversation", it) }
                 })
         }
         json.put("pending", events)

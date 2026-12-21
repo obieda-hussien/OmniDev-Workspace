@@ -16,6 +16,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.omnidev.workspace.data.tools.AgentNotificationService
+import com.omnidev.workspace.domain.autopilot.NotificationLabelPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchPolicy
 import com.omnidev.workspace.domain.autopilot.NotificationWatchRule
 import com.omnidev.workspace.domain.autopilot.WhatsAppReplyPreview
@@ -162,6 +163,8 @@ internal object NotificationAutopilot {
             try {
                 val next = NotificationWakeState(rule)
                 wakeStore(app).save(next)
+                // The conversation he picked is the only thing that creates a reply grant.
+                AutopilotConversations.grant(app, candidate.conversationKey, candidate.label)
                 if (change.get() == requested) stopped.set(false)
                 mutable.update { it.copy(rule = rule, discovering = false, discoveryScope = null, candidates = emptyList(), error = null) }
             } catch (_: Exception) {
@@ -251,6 +254,9 @@ internal object NotificationAutopilot {
         if (!isIncoming(sender) || !fresh(latest.timestamp, now)) return
         val pkg = sbn.packageName
         val key = conversationKey(pkg, shortcutId)
+        // The owner asked to know who woke the run. A direct chat's conversation is the sender, so
+        // the two labels agree here; both are sanitized identifiers, never message text.
+        val conversationLabel = NotificationLabelPolicy.sanitize(latest.person?.name?.toString())
         val events = style.messages.asSequence()
             .filter { isIncoming(it.person) && fresh(it.timestamp, now) }
             .sortedBy { it.timestamp }
@@ -259,6 +265,8 @@ internal object NotificationAutopilot {
                     pkg,
                     key,
                     it.timestamp,
+                    senderLabel = NotificationLabelPolicy.sanitize(it.person?.name?.toString()),
+                    conversationLabel = conversationLabel,
                     lateByMs = NotificationWatchPolicy.latenessMs(it.timestamp, now),
                 )
             }
@@ -266,7 +274,7 @@ internal object NotificationAutopilot {
         val app = context.applicationContext
         val request = change.get()
         val candidate = if (snapshot.discovering) {
-            val label = sender.name.toString().filterNot(Char::isISOControl).trim().take(72)
+            val label = NotificationLabelPolicy.sanitize(sender.name?.toString()).orEmpty()
             if (label.isBlank() || snapshot.discoveryScope?.acceptsCandidate(pkg, label) == false) null
             else AutopilotCandidate(pkg, key, label, now, directReplyOffered = whatsappReplyPreview(sbn))
         } else null
@@ -281,7 +289,7 @@ internal object NotificationAutopilot {
             val control = AutopilotControl.state(app).value
             val nowMs = System.currentTimeMillis()
             refreshEventWindow(control)
-            val plan = AutopilotWakeRun.plan(control, pkg, null, nowMs)
+            val plan = AutopilotWakeRun.plan(control, pkg, conversationLabel, nowMs)
             var matched: NotificationWakeState? = null
             try {
                 for (event in events) {
@@ -299,6 +307,8 @@ internal object NotificationAutopilot {
             }
             val next = matched ?: return@serializeWake
             mutable.update { it.copy(rule = next.rule, error = null) }
+            // The book is how a name can later resolve to one conversation instead of a guess.
+            AutopilotConversations.remember(app, key, conversationLabel)
             // Recording a wake is not news: the run's own outcome decides whether he hears about
             // it (see WakeNotificationPolicy), and the history keeps the rest.
             runCatching { resumePending(app, store, nowMs) }

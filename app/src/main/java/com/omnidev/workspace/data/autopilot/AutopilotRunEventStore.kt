@@ -6,6 +6,10 @@ internal data class AutopilotRunEvent(
     val packageName: String,
     val conversationDigest: String,
     val createdAtMs: Long,
+    /** Who the notification showed as the sender, sanitized. Never message text. */
+    val senderLabel: String? = null,
+    /** The conversation that woke the run, sanitized; lets a per-contact grant match a reply. */
+    val conversationLabel: String? = null,
 )
 
 internal class AutopilotRunEventStore(
@@ -68,7 +72,11 @@ internal class AutopilotRunEventStore(
                 JSONObject()
                     .put("package", event.packageName)
                     .put("digest", event.conversationDigest)
-                    .put("createdAt", event.createdAtMs),
+                    .put("createdAt", event.createdAtMs)
+                    .apply {
+                        event.senderLabel?.let { put("sender", it) }
+                        event.conversationLabel?.let { put("conversation", it) }
+                    },
             )
         }
         out.put("events", entries)
@@ -93,6 +101,8 @@ internal class AutopilotRunEventStore(
                 packageName = getString("package"),
                 conversationDigest = getString("digest"),
                 createdAtMs = getLong("createdAt"),
+                senderLabel = optString("sender").takeIf { it.isNotEmpty() },
+                conversationLabel = optString("conversation").takeIf { it.isNotEmpty() },
             )
             if (event.isValid()) event else null
         } catch (_: Exception) {

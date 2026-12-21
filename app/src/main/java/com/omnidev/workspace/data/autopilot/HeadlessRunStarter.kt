@@ -43,7 +43,11 @@ object HeadlessRunStarter {
         events: List<NotificationWakeEvent>,
     ): String? {
         val first = events.first()
-        val eventLine = "New notification from ${first.packageName}"
+        val eventLine = AutopilotWakeRun.eventLine(
+            first.packageName,
+            first.conversationLabel,
+            first.senderLabel,
+        )
         val prompt = buildPrompt(taskPrompt, eventLine) +
             "\n\nUse the tools an in-app run uses. Anything that needs the owner's approval is refused " +
             "while he is away: report what you would have done instead of assuming it happened." +
