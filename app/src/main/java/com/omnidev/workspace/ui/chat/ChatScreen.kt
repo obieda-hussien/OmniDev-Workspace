@@ -38,6 +38,7 @@ import com.omnidev.workspace.ui.review.PendingChangesPill
 import com.omnidev.workspace.ui.review.ReviewTab
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.domain.engine.RuntimeCopy
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.ModeSwitchPermissionStore
 import com.omnidev.workspace.domain.engine.OmniMode
 import com.omnidev.workspace.domain.model.ChatSettings
@@ -329,8 +330,12 @@ internal fun ChatConversation(
 }
 
 @Composable
-internal fun ChatErrorBanner(error: String, onDismiss: () -> Unit) {
-    val sentence = remember(error) { RuntimeCopy.errorSummary(error) }
+internal fun ChatErrorBanner(
+    error: String,
+    onDismiss: () -> Unit,
+    language: ConversationLanguage = ConversationLanguage.ENGLISH,
+) {
+    val sentence = remember(error, language) { RuntimeCopy.errorSummary(error, language) }
     val diagnostics = AgentConsoleVisibility.visible()
     var details by rememberSaveable(error) { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(16.dp),

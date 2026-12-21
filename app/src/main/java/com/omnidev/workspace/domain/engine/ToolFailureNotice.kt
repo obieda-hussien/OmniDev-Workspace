@@ -99,12 +99,24 @@ object ToolFailureNotice {
         toolName: String,
         classification: String?,
         detail: String? = null,
-        @Suppress("UNUSED_PARAMETER") language: ConversationLanguage = ConversationLanguage.ENGLISH,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
         action: String? = null,
-    ): String {
-        val subject = subject(toolName, action)
+    ): String = RuntimeCopy.text(
+        RuntimeNotice.ToolFailure(
+            subject = subject(toolName, action),
+            detail = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+            transient = isTransient(classification),
+        ),
+        language,
+    )
+
+    /**
+     * The English sentence, used when no resource provider is installed (JVM tests, early startup).
+     * The app itself reads its sentences from resources, so a conversation in Arabic gets Arabic.
+     */
+    fun english(subject: String, transient: Boolean, detail: String?): String {
         val note = detail?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
-        return if (classification != null && classification.uppercase() in TRANSIENT) {
+        return if (transient) {
             buildString {
                 append("I couldn't reach $subject")
                 if (note != null) append(" ($note)") else append(" (the service kept returning a temporary error)")

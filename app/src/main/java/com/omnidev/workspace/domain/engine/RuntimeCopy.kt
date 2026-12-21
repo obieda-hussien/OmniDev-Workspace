@@ -56,6 +56,7 @@ object RuntimeCopy {
             "opened or changed. Check the device setup for it, then tell me to continue."
     private const val UNCERTAIN =
         "I could not confirm whether that change went through. Check the result before repeating it."
+    private const val DRAFT_KEPT = "What I had written before I stopped:"
 
     /**
      * Installed by the app so every sentence comes from Android resources. Null in a JVM test,
@@ -73,9 +74,9 @@ object RuntimeCopy {
 
     /** The English sentence for a notice, used when no resource provider is installed. */
     fun english(notice: RuntimeNotice): String = when (notice) {
-        is RuntimeNotice.ToolFailure -> ToolFailureNotice.sentence(
+        is RuntimeNotice.ToolFailure -> ToolFailureNotice.english(
             notice.subject,
-            if (notice.transient) "TOOL_TRANSIENT_FAILURE" else null,
+            notice.transient,
             notice.detail,
         )
         is RuntimeNotice.Exhausted -> when {
@@ -99,6 +100,7 @@ object RuntimeCopy {
             RuntimeNotice.BackendUnavailable.Backend.OTHER -> BACKEND_OTHER
         }
         RuntimeNotice.Uncertain -> UNCERTAIN
+        RuntimeNotice.DraftKept -> DRAFT_KEPT
         RuntimeNotice.UserAction -> USER_ACTION
         RuntimeNotice.Authentication -> AUTHENTICATION
         RuntimeNotice.Generic -> GENERIC
@@ -133,7 +135,7 @@ object RuntimeCopy {
      */
     fun exhausted(lastFailure: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String {
         val known = lastFailure?.trim()?.takeIf { it.isNotEmpty() && !looksMachine(it) }
-        return known ?: localized(EXHAUSTED, language)
+        return known ?: text(RuntimeNotice.Exhausted(), language)
     }
 
     /**
@@ -141,38 +143,33 @@ object RuntimeCopy {
      * unchanged; anything carrying a runtime code is replaced by what it means for the user.
      */
     fun errorSummary(raw: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String {
-        val text = raw?.trim().orEmpty()
-        if (text.isEmpty()) return localized(GENERIC, language)
-        if (!looksMachine(text)) return text
-        val code = MACHINE_CODE.find(text)?.value?.uppercase().orEmpty()
-        val sentence = when {
-            code.contains("USER_ACTION_REQUIRED") || code.contains("CONFIRMATION_REQUIRED") -> USER_ACTION
-            code.startsWith("GITHUB_") && (code.contains("AUTH") || code.contains("PERMISSION")) -> AUTHENTICATION
-            code.startsWith("TOOL_") || code in TRANSIENT_CODES -> UNAVAILABLE
-            code.contains("MUTATION_OUTCOME_UNKNOWN") -> UNCERTAIN
-            code.contains("PERMISSION") || code.contains("DENIED") -> PERMISSION
-            code.contains("RUNTIME_BACKEND") || code.contains("UNAVAILABLE") ||
-                code.contains("CAPABILITY") || code.contains("MISSING") -> CAPABILITY
-            else -> GENERIC
-        }
-        return localized(sentence, language)
+        val rawText = raw?.trim().orEmpty()
+        if (rawText.isEmpty()) return text(RuntimeNotice.Generic, language)
+        // Prose the runtime already wrote for a person passes through unchanged.
+        if (!looksMachine(rawText)) return rawText
+        val code = MACHINE_CODE.find(rawText)?.value?.uppercase().orEmpty()
+        return text(noticeFor(code), language)
+    }
+
+    /**
+     * The notice a machine code means. The sentence then comes from the same resources as every
+     * other runtime sentence, so the code is never shown and the conversation's language decides
+     * the wording.
+     */
+    private fun noticeFor(code: String): RuntimeNotice = when {
+        code.contains("USER_ACTION_REQUIRED") || code.contains("CONFIRMATION_REQUIRED") -> RuntimeNotice.UserAction
+        code.startsWith("GITHUB_") && (code.contains("AUTH") || code.contains("PERMISSION")) -> RuntimeNotice.Authentication
+        code.startsWith("TOOL_") || code in TRANSIENT_CODES -> RuntimeNotice.Unavailable
+        code.contains("MUTATION_OUTCOME_UNKNOWN") -> RuntimeNotice.Uncertain
+        code.contains("PERMISSION") || code.contains("DENIED") -> RuntimeNotice.Permission
+        code.contains("RUNTIME_BACKEND") || code.contains("UNAVAILABLE") ||
+            code.contains("CAPABILITY") || code.contains("MISSING") -> RuntimeNotice.Capability
+        else -> RuntimeNotice.Generic
     }
 
     /** The first line of a run that stopped before finishing. */
     fun interruption(reason: String?, language: ConversationLanguage = ConversationLanguage.ENGLISH): String =
         errorSummary(reason, language)
-
-    /**
-     * Selects the sentence for the conversation's language.
-     *
-     * Only English runtime copy exists today: the repository's language gate rejects authored
-     * Arabic prose outside reviewed input literals, so an Arabic variant needs a policy decision
-     * before it can be written here. The language is threaded through now so that decision
-     * changes this function alone.
-     */
-    private fun localized(sentence: String, language: ConversationLanguage): String = when (language) {
-        ConversationLanguage.ENGLISH, ConversationLanguage.ARABIC -> sentence
-    }
 
     private val TRANSIENT_CODES = setOf(
         "TOOL_TRANSIENT_FAILURE",
