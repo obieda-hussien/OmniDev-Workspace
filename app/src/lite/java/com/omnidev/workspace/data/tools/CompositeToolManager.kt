@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.tools
 
 import android.content.Context
+import com.omnidev.workspace.data.autopilot.AutopilotArmTool
 import com.omnidev.workspace.data.repository.SettingsRepository
 import com.omnidev.workspace.data.tools.research.PageFetchTool
 import com.omnidev.workspace.data.tools.research.MessageSearchTool
@@ -54,6 +55,7 @@ class CompositeToolManager(
         addAll(GitHubManagerTool.getToolDefinitions())
         addAll(PlannerTool.getToolDefinitions())
         add(ContextCompressionTool.definition())
+        addAll(AutopilotArmTool.definitions())
         addAll(ScriptRunnerTool().getDefinitions())
         if (context != null) add(MediaGenerationTool.definition())
         addAll(MessageSearchTool.getToolDefinitions())
@@ -81,6 +83,7 @@ class CompositeToolManager(
         if (name.startsWith("vector_")) return vectorMemoryManager?.executeTool(name, arguments) ?: ToolExecutionResult("Memory unavailable", true)
         return when (name) {
             "compress_context" -> ContextCompressionTool.result()
+            "autopilot_control" -> AutopilotArmTool.execute(context, arguments)
             "eval_expression" -> requireNotNull(ScriptRunnerTool().execute(name, arguments))
             "web_search", "web_search_deep" -> if (name == "web_search") WebSearchTool.execute(arguments["query"].orEmpty(), null, null, null) else WebSearchTool.executeDeep(arguments["query"].orEmpty(), arguments["max_sites"]?.toIntOrNull() ?: 5, null, null, null)
             "fetch_page" -> PageFetchTool.execute(arguments["url"].orEmpty())

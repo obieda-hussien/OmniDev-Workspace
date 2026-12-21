@@ -43,7 +43,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val result: String,
         val error: String? = null,
         val transientFailure: Boolean = false,
-        val resultMessageId: String? = null
+        val resultMessageId: String? = null,
+        /** Tools the run actually used, so a wake that only read does not announce itself. */
+        val toolsUsed: Int = 0
     )
 
     suspend fun execute(
@@ -195,7 +197,12 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             runtime.chatRepository.updateSessionRunStatus(run.sessionId, "Completed")
             runtime.chatRepository.touchSession(run.sessionId, sessionTitle(allMessages, origin))
             onProgress(Progress("Completed", result.content.takeLast(1_500), toolsUsed))
-            Outcome(true, result.content, resultMessageId = assistant.messageId.takeIf { run.eventTriggered })
+            Outcome(
+                success = true,
+                result = result.content,
+                resultMessageId = assistant.messageId.takeIf { run.eventTriggered },
+                toolsUsed = toolsUsed
+            )
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 runtime.chatRepository.updateRun(
@@ -218,7 +225,8 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                 success = false,
                 result = partial,
                 error = message,
-                transientFailure = isTransient(failure, message)
+                transientFailure = isTransient(failure, message),
+                toolsUsed = toolsUsed
             )
         }
     }

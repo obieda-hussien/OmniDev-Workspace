@@ -17,7 +17,8 @@ internal object TierToolGate {
         "vector_store", "vector_search", "vector_similar", "brain_reflexion_search",
         "brain_episode_search", "brain_recent_episodes", "brain_stats",
         "causal_plan_analyze", "causal_plan_simulate", "causal_plan_what_if",
-        "causal_plan_clear", "get_trust_profile", "list_earned_capabilities", "eval_expression"
+        "causal_plan_clear", "get_trust_profile", "list_earned_capabilities", "eval_expression",
+        "autopilot_control"
     )
 
     internal val PRO_ONLY_TOOLS: Set<String> = setOf(

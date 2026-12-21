@@ -29,6 +29,7 @@ import java.util.Locale
 import android.content.pm.PackageManager
 import android.os.Build
 import com.omnidev.workspace.data.brain.ProgressiveTrustEngine
+import com.omnidev.workspace.data.autopilot.AutopilotArmTool
 
 /**
  * Delegates tool execution to [FileToolManager], [MemoryManager], and the suite of
@@ -171,6 +172,7 @@ class CompositeToolManager(
         addAll(CommunicationTool.getToolDefinitions())
         addAll(PlannerTool.getToolDefinitions())
         add(ContextCompressionTool.definition())
+        addAll(AutopilotArmTool.definitions())
         addAll(HardwareToggleTool.getToolDefinitions())
         addAll(LocationTool.getToolDefinitions())
         addAll(DeviceInfoTool.getToolDefinitions())
@@ -521,6 +523,7 @@ class CompositeToolManager(
 
         return when (name) {
             "compress_context" -> ContextCompressionTool.result()
+            "autopilot_control" -> AutopilotArmTool.execute(context, arguments)
             "oem_system" -> context?.let { OemSystemTools.execute(it, arguments, confirmationGate) } ?: ToolExecutionResult("Context unavailable", true)
             // ── Execution Diagnostics tool ──
             "execution_diagnostics" -> {
