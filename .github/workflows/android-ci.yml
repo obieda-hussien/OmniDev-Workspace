@@ -131,20 +131,23 @@ jobs:
             :oem-system:compileReleaseKotlin \
             --stacktrace
 
-      - name: Check the pipeline lambda against the JVM method limit
+      - name: Check every method in the pipeline lambda against the JVM limit
         # One channelFlow lambda compiles into one JVM method, and the JVM refuses a method over
-        # 65535 bytes of bytecode. This measures the compiled class and fails below that, so the
-        # wall is visible before it is hit instead of as "Method too large" on an untouched lambda.
+        # 65535 bytes of bytecode. Kotlin also moves a block lifted out of invokeSuspend into a
+        # synthetic method on the same class, so measuring invokeSuspend alone reports an
+        # improvement while the code, and the risk, sits in a method nothing watches. This
+        # measures every method in the class and fails on the largest of them.
         #
-        # Measured on 22 Dec: invokeSuspend is 65293 bytes, 242 below the hard limit. 65400 is a
-        # tripwire, not a comfort zone: it fails before the compiler does and prints the number.
-        # The extraction in #557 lowers this to 60000, which is the real budget.
+        # 65400 was a temporary tripwire, used only while the method sat 242 bytes under the hard
+        # limit: it failed before the compiler did and printed the number. The extraction took
+        # invokeSuspend from 65293 to 50245 (run 2461, 22 Dec), so the budget here is 60000, which
+        # is the real ceiling rather than a tripwire.
         run: |
           python3 scripts/check_method_size.py \
             --root app/build/tmp/kotlin-classes \
             --class-name 'AgentPipeline$execute$1.class' \
-            --method invokeSuspend \
-            --max-bytes 65400 \
+            --any-method \
+            --max-bytes 60000 \
             --require
 
       - name: Guard every lambda the pipeline method splits into
@@ -152,12 +155,14 @@ jobs:
         # class name above would stop watching it. This measures the largest invokeSuspend in
         # every class under AgentPipeline$execute$1$ and fails on that, which is also how the
         # step proves the extraction happened: with --require it fails if no such class exists.
+        # The lambdas nested inside a moved block live here; the block itself is covered by the
+        # --any-method step above, which measures the class it lands on.
         run: |
           python3 scripts/check_method_size.py \
             --root app/build/tmp/kotlin-classes \
             --class-name-prefix 'AgentPipeline$execute$1$' \
             --method invokeSuspend \
-            --max-bytes 65400 \
+            --max-bytes 60000 \
             --require
 
       - name: Test OmniLink discovery and launcher capability policies
