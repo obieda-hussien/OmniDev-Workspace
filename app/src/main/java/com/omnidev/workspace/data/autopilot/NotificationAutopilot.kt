@@ -150,6 +150,8 @@ internal object NotificationAutopilot {
             try {
                 val next = NotificationWakeState(rule)
                 wakeStore(app).save(next)
+                // The conversation he picked is the only thing that creates a reply grant.
+                AutopilotConversations.grant(app, candidate.conversationKey, candidate.label)
                 if (change.get() == requested) stopped.set(false)
                 mutable.update { it.copy(rule = rule, discovering = false, discoveryScope = null, candidates = emptyList(), error = null) }
             } catch (_: Exception) {
@@ -285,6 +287,8 @@ internal object NotificationAutopilot {
             }
             val next = matched ?: return@serializeWake
             mutable.update { it.copy(rule = next.rule, error = null) }
+            // The book is how a name can later resolve to one conversation instead of a guess.
+            AutopilotConversations.remember(app, key, conversationLabel)
             runCatching { resumePending(app, store, nowMs) }
             if (!stopped.get() && change.get() == request && listener.get() === token) notifyOwner(app)
         }

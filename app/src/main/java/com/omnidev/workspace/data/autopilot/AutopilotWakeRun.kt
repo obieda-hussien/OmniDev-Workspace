@@ -73,7 +73,13 @@ internal object AutopilotWakeRun {
         return WakeRunPlan.Start(
             taskPrompt = taskPrompt,
             eventLine = eventLine(packageName, conversationLabel),
-            replyDecision = ReplyGate.decide(state.instruction, packageName, conversationLabel),
+            // A preview: an app-wide grant is decided here, and a grant bound to one conversation is
+            // decided when the run finishes, against that conversation's digest.
+            replyDecision = when {
+                state.instruction.isNullOrBlank() -> ReplyGate.Decision.NoInstruction
+                ReplyGate.appWideGrant(state.instruction, packageName) -> ReplyGate.Decision.Allowed
+                else -> ReplyGate.Decision.NotCovered
+            },
         )
     }
 
@@ -92,19 +98,26 @@ internal object AutopilotWakeRun {
     }
 
     /**
-     * The reply decision for a finished run. [conversationLabel] is the name the watch saw, so an
-     * owner grant written for one contact ("reply to Riley") can be matched; a null label can only
-     * match a grant written for the whole app.
+     * The reply decision for a finished run, matched on the conversation's digest.
+     *
+     * A name that resolves to exactly one known conversation binds that conversation, so a later
+     * rename keeps the grant. A name shared by two chats is never resolved by guessing.
      */
-    fun replyDecision(
+    suspend fun replyDecision(
+        context: Context,
         control: AutopilotControlState,
         packageName: String,
-        conversationLabel: String?,
+        conversationDigest: String?,
         text: String?,
     ): ReplyGate.Decision? {
         if (!control.enabled) return null
         if (text.isNullOrBlank()) return null
-        return ReplyGate.decide(control.instruction, packageName, conversationLabel)
+        val known = AutopilotConversations.read(context).map {
+            ReplyGate.Conversation(digest = it.digest, label = it.label, granted = it.granted)
+        }
+        val resolution = ReplyGate.resolve(control.instruction, packageName, conversationDigest, known)
+        resolution.bind?.let { bind -> AutopilotConversations.grant(context, bind.digest, bind.label) }
+        return resolution.decision
     }
 
     suspend fun startBatch(

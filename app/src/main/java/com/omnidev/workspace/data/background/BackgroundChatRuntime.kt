@@ -412,7 +412,7 @@ object BackgroundChatRuntime {
         val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
         val control = AutopilotControl.state(context).value
         val decision = AutopilotWakeRun.replyDecision(
-            control, event.packageName, event.conversationLabel, text
+            context, control, event.packageName, event.conversationDigest, text
         )
         val service = NotificationAutopilot.listenerService()
         if (decision != null && service != null) {
