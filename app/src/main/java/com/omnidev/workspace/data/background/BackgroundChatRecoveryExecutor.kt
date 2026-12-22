@@ -93,7 +93,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             // A task nothing in the scope recognises must never fail in silence: the run writes
             // down that it could not read the task, and the owner is told once, in his own words,
             // so he can re-arm it with wording the scope knows.
-            if (wakeScope.capabilities.isEmpty()) {
+            if (wakeScope.isUnreadable) {
                 AutopilotRunHistory.note(app, run.token, WakeScopeGate.unreadableLine(armedTask))
                 AutopilotControl.notifyUnreadableTask(app, armedTask)
             }

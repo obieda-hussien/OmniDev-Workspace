@@ -34,16 +34,14 @@ class HeadlessRunStarterTest {
     }
 
     @Test
-    fun theRunIsToldWhichStepsItsTaskAllows() {
-        assertEquals(
-            "\n\nWhat this task allows: delete files. Anything else irreversible is refused and reported.",
-            HeadlessRunStarter.authorityLine("Clean up the old build files")
-        )
-        assertEquals(
-            "\n\nWhat this task allows: nothing that deletes, changes, runs or spends. " +
-                "A step like that is refused and reported.",
-            HeadlessRunStarter.authorityLine("Watch the reports folder and stay quiet")
-        )
+    fun theRunIsToldWhichStepsItsTaskAllowsAndOnWhat() {
+        val allowed = HeadlessRunStarter.authorityLine("Clean up the old build files in builds")
+        assertTrue(allowed.contains("and only on the targets it names"))
+        assertTrue(allowed.contains("delete files (builds)"))
+        assertTrue(allowed.contains("A step on anything else is refused and reported"))
+
+        val none = HeadlessRunStarter.authorityLine("Watch the reports folder and stay quiet")
+        assertTrue(none.contains("What this task allows: nothing"))
     }
 
     @Test

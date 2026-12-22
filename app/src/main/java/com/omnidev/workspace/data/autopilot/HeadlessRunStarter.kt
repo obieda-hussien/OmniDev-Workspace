@@ -31,14 +31,21 @@ object HeadlessRunStarter {
      * knows its boundary before it acts instead of learning it from a refusal.
      */
     internal fun authorityLine(taskPrompt: String): String {
-        val allowed = WakeScope.of(taskPrompt).capabilities.map { it.describe() }
-        return if (allowed.isEmpty()) {
-            "\n\nWhat this task allows: nothing that deletes, changes, runs or spends. " +
-                "A step like that is refused and reported."
-        } else {
-            "\n\nWhat this task allows: " + allowed.joinToString(", ") + ". " +
-                "Anything else irreversible is refused and reported."
+        val scope = WakeScope.of(taskPrompt)
+        if (scope.isUnreadable) {
+            return "\n\nWhat this task allows: nothing. Nothing in it names a step it may take, " +
+                "so every change, command, message and payment is refused and reported."
         }
+        val parts = scope.grants.map { (capability, targets) ->
+            val named = targets.joinToString(", ") { it.text }
+            if (named.isBlank()) {
+                capability.describe() + " (no target named, so none is allowed)"
+            } else {
+                capability.describe() + " (" + named + ")"
+            }
+        }
+        return "\n\nWhat this task allows, and only on the targets it names: " +
+            parts.joinToString("; ") + ". A step on anything else is refused and reported."
     }
 
     suspend fun start(

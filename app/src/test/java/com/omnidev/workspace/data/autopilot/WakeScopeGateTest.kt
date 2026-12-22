@@ -11,9 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The two directions the owner asked to see proved: a wake armed to clean old build files deletes
- * them without asking anyone, and a wake armed only to reply to messages that tries to delete a
- * file is refused and reported.
+ * The two directions the owner asked to see proved: a wake armed to clean the build files deletes
+ * the ones the task names without asking anyone, and a wake that is not armed to delete refuses and
+ * reports it. The negative cases are the point: a recognised verb pointed at the wrong target, a
+ * negated task, and a task that names no target at all.
  */
 class WakeScopeGateTest {
 
@@ -23,20 +24,59 @@ class WakeScopeGateTest {
         WakeScopeGate(WakeScope.of(task)) { recorded += it }
 
     @Test
-    fun aCleanupWakeDeletesWithoutAsking() = runTest {
-        val gate = gate("Clean up the old build files in the builds folder")
-        assertTrue(gate.request(ConfirmationKind.GOD_MODE_FILE_DELETE, "delete_file\npath: builds/app.apk", null))
+    fun aCleanupWakeDeletesTheFilesItsTaskNames() = runTest {
+        val gate = gate("Clean up the old build files in /sdcard/OmniDev/builds")
+        assertTrue(
+            gate.request(
+                ConfirmationKind.GOD_MODE_FILE_DELETE,
+                "delete_file\npath: /sdcard/OmniDev/builds/app.apk",
+                null,
+            )
+        )
         assertEquals(1, recorded.size)
-        assertTrue(recorded.single().startsWith("Took: delete_file path: builds/app.apk"))
-        assertTrue(recorded.single().contains("required by the task (\"clean\")"))
+        assertTrue(recorded.single().startsWith("Took: delete_file path: /sdcard/OmniDev/builds/app.apk"))
+        assertTrue(recorded.single().contains("/sdcard/OmniDev/builds"))
+    }
+
+    @Test
+    fun theSameWakeCannotDeleteSomethingTheTaskDoesNotName() = runTest {
+        val gate = gate("Clean up the old build files in /sdcard/OmniDev/builds")
+        assertFalse(
+            gate.request(
+                ConfirmationKind.GOD_MODE_FILE_DELETE,
+                "delete_file\npath: /sdcard/DCIM/photo.jpg",
+                null,
+            )
+        )
+        assertTrue(recorded.single().startsWith("Refused: delete_file path: /sdcard/DCIM/photo.jpg"))
+        assertTrue(recorded.single().contains("the task names a different target"))
     }
 
     @Test
     fun aReplyWakeCannotDeleteAFile() = runTest {
         val gate = gate("Reply to any new message in the family group")
         assertFalse(gate.request(ConfirmationKind.GOD_MODE_FILE_DELETE, "delete_file\npath: notes.txt", null))
-        assertTrue(recorded.single().startsWith("Refused: delete_file path: notes.txt"))
         assertTrue(recorded.single().contains("the task does not ask for it"))
+    }
+
+    @Test
+    fun aNegatedTaskRefusesTheStepItNegates() = runTest {
+        val gate = gate("Do not delete anything")
+        assertFalse(
+            gate.request(
+                ConfirmationKind.GOD_MODE_FILE_DELETE,
+                "delete_file\npath: /sdcard/OmniDev/builds/app.apk",
+                null,
+            )
+        )
+        assertTrue(recorded.single().startsWith("Refused:"))
+    }
+
+    @Test
+    fun aTaskThatNamesNoTargetLicensesNothing() = runTest {
+        val gate = gate("Delete the old files")
+        assertFalse(gate.request(ConfirmationKind.GOD_MODE_FILE_DELETE, "delete_file\npath: notes.txt", null))
+        assertTrue(recorded.single().contains("the task names no target for it"))
     }
 
     @Test
@@ -49,17 +89,26 @@ class WakeScopeGateTest {
         assertTrue(recorded.all { it.startsWith("Refused:") })
 
         recorded.clear()
-        val cleanup = gate("Delete the old reports in the exports folder")
+        val cleanup = gate("Delete the old reports in exports")
         assertNull(cleanup.checkTool("delete_file", mapOf("path" to "exports/report.csv")))
+        assertNotNull(cleanup.checkTool("delete_file", mapOf("path" to "photos/holiday.jpg")))
+        // The task names no command, so a command that removes things is not licensed either.
         assertNotNull(cleanup.checkTool("run_terminal", mapOf("command" to "rm -rf exports")))
-        assertEquals(2, recorded.size)
+        assertEquals(3, recorded.size)
         assertTrue(recorded.first().startsWith("Took: delete_file exports/report.csv"))
-        assertTrue(recorded.last().startsWith("Refused: run_terminal rm -rf exports"))
+        assertTrue(recorded.drop(1).all { it.startsWith("Refused:") })
+    }
+
+    @Test
+    fun aReadingCommandNeedsNoTarget() {
+        val gate = gate("Build the project and tell me if it fails")
+        assertNull(gate.checkTool("run_terminal", mapOf("command" to "./gradlew assembleDebug")))
+        assertNotNull(gate.checkTool("run_terminal", mapOf("command" to "rm -rf /sdcard/builds")))
     }
 
     @Test
     fun aKindWithNoCapabilityIsRefused() = runTest {
-        val gate = gate("Clean up the old build files")
+        val gate = gate("Clean up the old build files in builds")
         assertFalse(gate.request(ConfirmationKind.LEARNED_TASK, "reuse a recipe", null))
         assertTrue(recorded.single().startsWith("Refused:"))
     }
@@ -90,7 +139,7 @@ class WakeScopeGateTest {
     @Test
     fun aTaskNothingInTheScopeUnderstandsSaysSoInWords() {
         val task = "ظبط الدنيا شوية"
-        assertTrue(WakeScope.of(task).capabilities.isEmpty())
+        assertTrue(WakeScope.of(task).isUnreadable)
         val line = WakeScopeGate.unreadableLine(task)
         assertTrue(line.startsWith("Could not read the armed task"))
         assertTrue(line.contains(task))
