@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import com.omnidev.workspace.data.accessibility.AccessibilityStateManager
 import com.omnidev.workspace.data.accessibility.OmniAccessibilityService
+import com.omnidev.workspace.data.vision.VisualFrameRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -87,12 +89,26 @@ object VisualInspectorTool {
             // Max dimension 1024px + 50% JPEG quality keeps text perfectly readable for Vision Models
             // but drastically reduces Base64 string generation time and LLM processing lag.
             val optimizedBitmap = optimizeBitmapForLLM(bitmap)
+            val screenWidth = bitmap.width
+            val screenHeight = bitmap.height
+            val imageWidth = optimizedBitmap.width
+            val imageHeight = optimizedBitmap.height
             val outStream = ByteArrayOutputStream()
             optimizedBitmap.compress(Bitmap.CompressFormat.JPEG, 50, outStream)
             val bytes = outStream.toByteArray()
             
             // Encode to Base64
             val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+            // The model can only point at what it was shown if it is told how the image relates to
+            // the screen, so the frame is recorded with both sizes before the pixels are recycled.
+            val frame = VisualFrameRegistry.record(
+                packageName = AccessibilityStateManager.activePackage.value,
+                screenWidth = screenWidth,
+                screenHeight = screenHeight,
+                imageWidth = imageWidth,
+                imageHeight = imageHeight
+            )
 
             // Step 4: Memory cleanup (Crucial to prevent OOM)
             if (optimizedBitmap != bitmap) {
@@ -102,7 +118,11 @@ object VisualInspectorTool {
 
             // The pixels travel as an image, not as base64 inside the observation text.
             ToolExecutionResult(
-                output = "Screenshot captured and optimized successfully (${bytes.size / 1024} KB).",
+                output = "Screenshot captured and optimized successfully (${bytes.size / 1024} KB). " +
+                    "Screen ${screenWidth}x${screenHeight}, image ${imageWidth}x$imageHeight, frame ${frame.id}. " +
+                    "To tap something you can see, use semantic_ui action=tap_image with x and y between 0 and 1 " +
+                    "(0,0 is the top-left corner, 1,1 the bottom-right) and a postcondition. " +
+                    "A tap is refused if the screen changed after this frame.",
                 images = listOf(ToolImage("image/jpeg", base64, "screenshot.jpg"))
             )
 

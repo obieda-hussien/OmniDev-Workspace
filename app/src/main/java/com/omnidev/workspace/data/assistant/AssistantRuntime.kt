@@ -42,7 +42,7 @@ object AssistantRuntime {
                     } else null
                 } else com.omnidev.workspace.data.tools.ToolExecutionResult(
                     "Could not minimize the assistant safely. No gesture was executed; retry after minimizing.", isError = true)
-            } else if (tool == "ui_automation" || args["action"] in setOf("routine_click", "routine_long_click", "routine_scroll", "tap_xy", "swipe", "force_click", "force_long_click", "force_type", "chain", "macro_play", "back", "home", "recents")) {
+            } else if (tool == "ui_automation" || args["action"] in setOf("routine_click", "routine_long_click", "routine_scroll", "tap_xy", "tap_image", "swipe", "force_click", "force_long_click", "force_type", "chain", "macro_play", "back", "home", "recents")) {
                 com.omnidev.workspace.data.tools.ToolExecutionResult("Minimize the assistant with the minus button and allow display over other apps before gesture actions. Then retry.", isError = true)
             } else null
         }

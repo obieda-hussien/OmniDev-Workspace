@@ -12,6 +12,8 @@ import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolParameter
 import com.omnidev.workspace.data.tools.UiSnapshot
+import com.omnidev.workspace.data.vision.VisualFrameRegistry
+import com.omnidev.workspace.data.vision.VisualTapPolicy
 import com.omnidev.workspace.data.tools.evaluate
 import com.omnidev.workspace.data.tools.nodeStateHolds
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +80,10 @@ Available actions:
 
 ⚡ Interaction (postcondition required, see below):
 • click / long_click — Click or long-click by node_id
-  click, force_click and tap_xy must say what the screen will show afterwards
+  click, force_click, tap_xy and tap_image must say what the screen will show afterwards
+• tap_image     — Tap what you saw in a visual_inspector screenshot, with normalized x/y (0..1)
+  For anything with no text or content description: canvas, video controls, a spot in a picture.
+  Needs a fresh frame; a tap is refused when the screen changed after that screenshot
 • type          — Type text in an input field
 • scroll        — Scroll a node
 • smart_fill    — Fill a form using a {nodeId: text} map
@@ -121,7 +126,7 @@ Available actions:
                         "have (checked/unchecked/focused/enabled/disabled/visible/clickable/editable). " +
                         "Name the state you expect AFTER the action; a goal that already holds is refused.",
                     required = false,
-                    requiredForActions = listOf("click", "force_click", "tap_xy")),
+                    requiredForActions = listOf("click", "force_click", "tap_xy", "tap_image")),
                 ToolParameter("form_data", "string",
                     "JSON: {\"N1\":\"text1\",\"N2\":\"text2\"} for smart_fill"),
                 ToolParameter("chain_steps", "string",
@@ -132,8 +137,11 @@ Available actions:
                     "Expected state (Checked/Focused/Enabled/etc.) for verify"),
                 ToolParameter("duration_ms", "string", "Swipe duration in milliseconds"),
                 ToolParameter("distance_ratio", "string", "Swipe distance ratio (0.1..0.9)"),
-                ToolParameter("x", "string", "X coordinate for tap_xy"),
-                ToolParameter("y", "string", "Y coordinate for tap_xy")
+                ToolParameter("x", "string", "X coordinate for tap_xy, or normalized x (0..1) for tap_image"),
+                ToolParameter("y", "string", "Y coordinate for tap_xy, or normalized y (0..1) for tap_image"),
+                ToolParameter("frame", "string",
+                    "Frame id reported by visual_inspector, for tap_image. A frame id that is not the " +
+                        "latest is refused rather than tapped against a screen that has changed.")
             )
         )
     )
@@ -182,6 +190,7 @@ Available actions:
                 "recents"      -> pressRecents()
                 "swipe"        -> swipe(params["direction"], params["duration_ms"], params["distance_ratio"], params["node_id"])
                 "tap_xy"       -> tapXY(params["x"], params["y"], params["postcondition"])
+                "tap_image"    -> tapImage(params["x"], params["y"], params["frame"], params["postcondition"])
                 "force_click"      -> forceClick(params["node_id"], params["postcondition"])
                 "force_long_click" -> forceLongClick(params["node_id"])
                 "force_type"       -> forceType(params["text"], params["node_id"])
@@ -573,6 +582,45 @@ Available actions:
         alreadyTrue(postcondition)?.let { return it }
         if (!service.tapAtCoordinates(xVal, yVal)) return ToolExecutionResult("❌ Tap failed.", isError = true)
         return awaitPostcondition("tapped at ($xVal, $yVal)", postcondition)
+    }
+
+    /**
+     * Taps a point the model saw in a screenshot.
+     *
+     * The point is normalized, not a pixel: the provider resizes the image before the model sees it,
+     * so the pixel the model measured is not the pixel on the screen. A frame that is older than the
+     * screen, from another app, or not the frame the model was given is refused instead of tapped.
+     */
+    private suspend fun tapImage(x: String?, y: String?, frameId: String?, postconditionRaw: String?): ToolExecutionResult {
+        val postcondition = when (val parsed = ActionPostcondition.parse(postconditionRaw)) {
+            is ParseOutcome.Invalid -> return invalidPostcondition(parsed.reason)
+            is ParseOutcome.Parsed -> parsed.postcondition
+        }
+        val service = OmniAccessibilityService.instance
+            ?: return ToolExecutionResult("Accessibility service is inactive.", isError = true)
+        // Omni's own overlay is expected on screen while it acts; only another app's arrival makes the frame stale.
+        val currentPackage = AccessibilityStateManager.activePackage.value?.takeIf { it != service.packageName }
+        when (val verdict = VisualTapPolicy.target(
+            frame = VisualFrameRegistry.latest(),
+            expectedFrameId = frameId?.trim()?.toLongOrNull(),
+            currentPackage = currentPackage,
+            nowMs = System.currentTimeMillis(),
+            x = x?.trim()?.toFloatOrNull(),
+            y = y?.trim()?.toFloatOrNull()
+        )) {
+            is VisualTapPolicy.Verdict.Refused -> return ToolExecutionResult(
+                "Refused: tap_image at (${x ?: "?"}, ${y ?: "?"}) - ${verdict.reason}. " +
+                    "Take a fresh screenshot with visual_inspector, then tap again.",
+                isError = true
+            )
+            is VisualTapPolicy.Verdict.Target -> {
+                alreadyTrue(postcondition)?.let { return it }
+                if (!service.tapAtCoordinates(verdict.x, verdict.y)) {
+                    return ToolExecutionResult("❌ Tap failed.", isError = true)
+                }
+                return awaitPostcondition("tapped at ${verdict.x.toInt()}, ${verdict.y.toInt()}", postcondition)
+            }
+        }
     }
 
     private fun swipe(direction: String?, durationMs: String?, distanceRatio: String?, nodeId: String?): ToolExecutionResult {
