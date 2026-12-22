@@ -193,7 +193,7 @@ object EvidenceKinds {
      */
     private val UI_ACTIONS = setOf(
         "click", "long_click", "type", "force_click", "force_long_click", "force_type",
-        "tap_xy", "swipe", "scroll", "scroll_to", "smart_fill", "chain", "chain_steps",
+        "tap_xy", "tap_image", "swipe", "scroll", "scroll_to", "smart_fill", "chain", "chain_steps",
         "back", "home", "recents", "macro_play", "record_start", "record_stop", "auto_enable",
         "tap", "long_press", "drag_and_drop", "press_and_drag", "input_text", "press_key"
     )
