@@ -21,7 +21,8 @@ import com.omnidev.workspace.data.autopilot.AutopilotReplySender
 import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
-import com.omnidev.workspace.data.autopilot.NotificationWakeEvent
+import com.omnidev.workspace.data.autopilot.WakeReplyEffect
+import com.omnidev.workspace.data.autopilot.WakeReplyRecipient
 import com.omnidev.workspace.data.autopilot.WakeNotificationPolicy
 import com.omnidev.workspace.data.sync.OmniSyncService
 import kotlinx.coroutines.CancellationException
@@ -417,19 +418,20 @@ object BackgroundChatRuntime {
 
     private suspend fun deliverReply(context: Context, run: BackgroundChatRun, text: String): Boolean {
         val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
-        val control = AutopilotControl.state(context).value
-        val decision = AutopilotWakeRun.replyDecision(
-            context, control, event.packageName, event.conversationDigest, text
-        )
+        val effect = WakeReplyEffect(WakeReplyRecipient(event.packageName, event.conversationDigest), text)
         val service = NotificationAutopilot.listenerService()
-        if (decision != null && service != null) {
-            AutopilotReplySender.send(
-                service,
-                NotificationWakeEvent(event.packageName, event.conversationDigest, event.createdAtMs),
-                decision,
-                text
-            )
+        val result = if (service == null) AutopilotReplySender.Outcome.NoLiveNotification else {
+            AutopilotReplySender.send(service, effect) { actual ->
+                AutopilotWakeRun.authorizeReply(context, event.armedAtMs, actual)
+            }
         }
+        val reason = when (result) {
+            AutopilotReplySender.Outcome.Sent -> "Sent reply: current armed task allowed this exact conversation and outgoing text."
+            AutopilotReplySender.Outcome.NotAllowed -> "Refused reply: the current armed task does not authorize this exact reply."
+            AutopilotReplySender.Outcome.NoLiveNotification -> "Refused reply: no single live notification for the watched conversation."
+            AutopilotReplySender.Outcome.NoReplyAction -> "Refused reply: no single supported reply action on the live notification."
+        }
+        AutopilotRunHistory.note(context, run.token, reason)
         return true
     }
 

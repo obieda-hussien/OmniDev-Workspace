@@ -103,15 +103,15 @@ internal object AutopilotWakeRun {
      * A name that resolves to exactly one known conversation binds that conversation, so a later
      * rename keeps the grant. A name shared by two chats is never resolved by guessing.
      */
-    suspend fun replyDecision(
+    suspend fun authorizeReply(
         context: Context,
-        control: AutopilotControlState,
-        packageName: String,
-        conversationDigest: String?,
-        text: String?,
-    ): ReplyGate.Decision? {
-        if (!control.enabled) return null
-        if (text.isNullOrBlank()) return null
+        armedAtMs: Long,
+        effect: WakeReplyEffect,
+    ): WakeReplyPermit? {
+        val controlFlow = AutopilotControl.state(context)
+        val control = controlFlow.value
+        if (!isSameReplyArm(control, armedAtMs) || !effect.isValid() ||
+            !NotificationAutopilot.isWatchingReply(effect.recipient)) return null
         val known = AutopilotConversations.read(context).map {
             ReplyGate.Conversation(
                 digest = it.digest,
@@ -120,36 +120,45 @@ internal object AutopilotWakeRun {
                 grantLabel = it.grantLabel,
             )
         }
-        val resolution = ReplyGate.resolve(control.instruction, packageName, conversationDigest, known)
+        val recipient = effect.recipient
+        val resolution = ReplyGate.resolve(control.instruction, recipient.packageName, recipient.conversationDigest, known)
+        if (!isSameReplyArm(controlFlow.value, armedAtMs) || !NotificationAutopilot.isWatchingReply(recipient)) return null
         resolution.bind?.let { bind -> AutopilotConversations.grant(context, bind.digest, bind.label) }
-        return resolution.decision
+        if (!isSameReplyArm(controlFlow.value, armedAtMs) || !NotificationAutopilot.isWatchingReply(recipient)) return null
+        return WakeReplyPermit.bind(resolution.decision, effect)
     }
+
+    internal fun isSameReplyArm(control: AutopilotControlState, armedAtMs: Long): Boolean =
+        armedAtMs > 0 && control.enabled && control.armedAtMs == armedAtMs && !control.armedTaskPrompt.isNullOrBlank()
 
     suspend fun startBatch(
         context: Context,
         taskPrompt: String,
         events: List<NotificationWakeEvent>,
+        armedAtMs: Long,
     ): String? {
         val event = events.first()
         val decision = BuildRepairTrigger.decide(taskPrompt)
         if (decision is BuildRepairTrigger.Decision.Repair) {
-            return startRepair(context, decision)
+            val token = startRepair(context, decision) ?: return null
+            AutopilotRunHistory.start(context, token, event.packageName, event.conversationLabel, event.lateByMs)
+            return token
         }
-        val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) ?: return null
-        try {
-            runEventStore(context).put(
-                token,
-                AutopilotRunEvent(
+        val token = HeadlessRunStarter.startWakeBatch(context, taskPrompt, events) { token ->
+            // Freeze the reply destination before the worker can finish. If this write fails,
+            // the wake can still produce its local result, but it cannot reply.
+            runCatching {
+                runEventStore(context).put(token, AutopilotRunEvent(
                     packageName = event.packageName,
                     conversationDigest = event.conversationDigest,
-                    createdAtMs = System.currentTimeMillis(),
+                    createdAtMs = event.timestampMs,
                     senderLabel = event.senderLabel,
                     conversationLabel = event.conversationLabel,
-                ),
-            )
-        } catch (_: Exception) {
-            // The run is already started; a missing reply mapping must not fail the wake.
-        }
+                    armedAtMs = armedAtMs,
+                ))
+            }
+            AutopilotRunHistory.start(context, token, event.packageName, event.conversationLabel, event.lateByMs)
+        } ?: return null
         runCatching {
             AutopilotControl.recordRun(context, token, BackgroundChatRun.STATE_RUNNING, System.currentTimeMillis())
         }

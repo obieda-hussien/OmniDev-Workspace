@@ -10,6 +10,8 @@ internal data class AutopilotRunEvent(
     val senderLabel: String? = null,
     /** The conversation that woke the run, sanitized; lets a per-contact grant match a reply. */
     val conversationLabel: String? = null,
+    /** Old run records cannot authorize a reply without an arming stamp. */
+    val armedAtMs: Long = 0,
 )
 
 internal class AutopilotRunEventStore(
@@ -24,6 +26,7 @@ internal class AutopilotRunEventStore(
         private val DIGEST = Regex("[0-9a-f]{64}")
     }
 
+    @Synchronized
     fun put(token: String, event: AutopilotRunEvent) {
         if (!token.isValidToken() || !event.isValid()) return
         val events = read().toMutableMap()
@@ -31,6 +34,7 @@ internal class AutopilotRunEventStore(
         write(pruneEvents(events, nowMs()))
     }
 
+    @Synchronized
     fun take(token: String): AutopilotRunEvent? {
         if (!token.isValidToken()) return null
         val events = read().toMutableMap()
@@ -39,6 +43,7 @@ internal class AutopilotRunEventStore(
         return event
     }
 
+    @Synchronized
     fun prune() {
         val events = read()
         val pruned = pruneEvents(events, nowMs())
@@ -73,6 +78,7 @@ internal class AutopilotRunEventStore(
                     .put("package", event.packageName)
                     .put("digest", event.conversationDigest)
                     .put("createdAt", event.createdAtMs)
+                    .put("armedAt", event.armedAtMs)
                     .apply {
                         event.senderLabel?.let { put("sender", it) }
                         event.conversationLabel?.let { put("conversation", it) }
@@ -101,6 +107,7 @@ internal class AutopilotRunEventStore(
                 packageName = getString("package"),
                 conversationDigest = getString("digest"),
                 createdAtMs = getLong("createdAt"),
+                armedAtMs = optLong("armedAt"),
                 senderLabel = optString("sender").takeIf { it.isNotEmpty() },
                 conversationLabel = optString("conversation").takeIf { it.isNotEmpty() },
             )

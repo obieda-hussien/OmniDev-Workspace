@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.autopilot
 
 import com.omnidev.workspace.data.autopilot.ReplyGate.Decision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,4 +87,14 @@ class AutopilotWakeRunTest {
         val plan = AutopilotWakeRun.plan(state, whatsapp, "Riley", nowMs) as WakeRunPlan.Start
         assertEquals(Decision.NotCovered, plan.replyDecision)
     }
+
+    @Test fun onlyTheArmThatStartedTheWakeCanAuthorizeItsReply() {
+        val startingArm = armed.copy(armedAtMs = nowMs)
+        assertTrue(AutopilotWakeRun.isSameReplyArm(startingArm, nowMs))
+        assertFalse(AutopilotWakeRun.isSameReplyArm(startingArm, 0L))
+        assertFalse(AutopilotWakeRun.isSameReplyArm(startingArm.copy(armedAtMs = nowMs + 1L), nowMs))
+        assertFalse(AutopilotWakeRun.isSameReplyArm(startingArm.copy(enabled = false), nowMs))
+        assertFalse(AutopilotWakeRun.isSameReplyArm(startingArm.copy(armedTaskPrompt = null), nowMs))
+    }
+
 }

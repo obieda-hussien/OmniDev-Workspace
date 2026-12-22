@@ -52,13 +52,14 @@ object HeadlessRunStarter {
         sessionId,
         taskPrompt,
         buildPrompt(taskPrompt, eventLine) + authorityLine(taskPrompt),
-        applicationContext,
+        applicationContext = applicationContext,
     )
 
     internal suspend fun startWakeBatch(
         context: Context,
         taskPrompt: String,
         events: List<NotificationWakeEvent>,
+        beforeKick: suspend (String) -> Unit,
     ): String? {
         val first = events.first()
         val eventLine = AutopilotWakeRun.eventLine(
@@ -70,13 +71,14 @@ object HeadlessRunStarter {
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()
             }
-        return startPrompt(null, taskPrompt, prompt) { context.applicationContext }
+        return startPrompt(null, taskPrompt, prompt, beforeKick) { context.applicationContext }
     }
 
     private suspend fun startPrompt(
         sessionId: Long?,
         taskPrompt: String,
         prompt: String,
+        beforeKick: suspend (String) -> Unit = {},
         applicationContext: () -> Context,
     ): String? {
         if (taskPrompt.isBlank()) return null
@@ -104,6 +106,7 @@ object HeadlessRunStarter {
                 ownerUi = false,
                 eventTriggered = true
             )
+            beforeKick(run.token)
             BackgroundChatRuntime.ensureStarted(app, pendingKickToken = run.token)
             BackgroundChatRuntime.kick(run.token)
             run.token

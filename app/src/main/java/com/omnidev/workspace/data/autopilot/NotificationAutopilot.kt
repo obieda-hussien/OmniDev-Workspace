@@ -218,6 +218,14 @@ internal object NotificationAutopilot {
 
     internal fun listenerService(): NotificationListenerService? = service.get()
 
+    internal fun isWatchingReply(recipient: WakeReplyRecipient): Boolean {
+        if (stopped.get()) return false
+        val snapshot = mutable.value
+        val rule = snapshot.rule ?: return false
+        return snapshot.connected && rule.packageName == recipient.packageName &&
+            rule.conversationKey == recipient.conversationDigest
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun posted(
         context: Context,
@@ -438,11 +446,7 @@ internal object NotificationAutopilot {
         val control = AutopilotControl.state(context).value
         val task = control.armedTaskPrompt
         if (stopped.get() || !control.enabled || task.isNullOrBlank()) return null
-        val token = AutopilotWakeRun.startBatch(context, task, batch) ?: return null
-        // Recorded the moment the wake starts, so a run that dies still leaves a trace he can read.
-        val first = batch.first()
-        AutopilotRunHistory.start(context, token, first.packageName, first.conversationLabel, first.lateByMs)
-        return token
+        return AutopilotWakeRun.startBatch(context, task, batch, control.armedAtMs)
     }
 
     /** Only observes action metadata; never retains or invokes the PendingIntent. */
