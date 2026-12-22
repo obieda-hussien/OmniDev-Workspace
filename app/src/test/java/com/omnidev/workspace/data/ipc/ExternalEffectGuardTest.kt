@@ -20,10 +20,14 @@ class ExternalEffectGuardTest {
     private val dispatched = mutableListOf<String>()
     private val recorded = mutableListOf<String>()
 
+    private val refusals = mutableListOf<ExternalRefusal>()
+
     private fun guard(grants: List<ExternalEffectGrant> = emptyList()) = ExternalEffectGuard(
         callerPackage = caller,
+        callerAppName = "Example",
         grants = ExternalEffectGrants(grants),
         record = { recorded += it },
+        onRefusal = { refusals += it },
     )
 
     /** Stands in for the dispatcher: a call only reaches a tool when the guard returns null. */
@@ -49,6 +53,27 @@ class ExternalEffectGuardTest {
         assertTrue("nothing may reach a tool without a grant: " + dispatched, dispatched.isEmpty())
         assertEquals(6, recorded.size)
         assertTrue(recorded.all { it.startsWith("Refused:") })
+    }
+
+    @Test
+    fun aRefusalIsAQuestionTheOwnerCanAnswer() {
+        val gate = guard()
+        gate.checkTool("delete_file", mapOf("path" to "/sdcard/Download/omni-scope-test/a.txt"))
+
+        assertEquals(1, refusals.size)
+        val refusal = refusals.single()
+        assertEquals(caller, refusal.callerPackage)
+        assertEquals("Example", refusal.callerAppName)
+        assertEquals(WakeScope.Capability.FILE_DELETE.name, refusal.capability)
+        assertEquals("/sdcard/Download/omni-scope-test/a.txt", refusal.target)
+        assertTrue(refusal.step.contains("delete_file"))
+    }
+
+    @Test
+    fun anAllowedStepIsNotAQuestion() {
+        val gate = guard(listOf(grant(WakeScope.Capability.FILE_DELETE, "/sdcard/Download/omni-scope-test")))
+        gate.checkTool("delete_file", mapOf("path" to "/sdcard/Download/omni-scope-test/a.txt"))
+        assertTrue(refusals.isEmpty())
     }
 
     @Test

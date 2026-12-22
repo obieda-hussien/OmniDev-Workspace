@@ -462,8 +462,10 @@ class ExternalAgentGatewayService : Service() {
         // covers this app and this target, and every decision is logged.
         val effectGuard = ExternalEffectGuard(
             callerPackage = caller.packageName,
-            grants = ExternalEffectGrants.read(applicationContext),
+            callerAppName = caller.appName,
+            grants = ExternalApprovals.effects(applicationContext),
             record = { line -> Log.w(TAG, line) },
+            onRefusal = { refusal -> ExternalApprovals.recordRefusal(applicationContext, refusal) },
         )
         runtime.toolManager.confirmationGate = effectGuard
         runtime.toolManager.wakeScopeCheck = { name, arguments -> effectGuard.checkTool(name, arguments) }
