@@ -241,7 +241,8 @@ data class WakeScope(
                 "|(?:في|داخل|جوه|من)\\s+([\\w][\\w-]{2,40})"
         )
         private val AMOUNT = Regex(
-            "\\d[\\d,.]*\\s*(?:egp|usd|eur|sar|aed|gbp|جنيه|دولار|يورو|ريال)|[$€]\\s?\\d[\\d,.]*"
+            "\\d[\\d,.]*\\s*(?:egp|usd|eur|sar|aed|gbp|جنيه|دولار|يورو|ريال)|[$€]\\s?\\d[\\d,.]*",
+            RegexOption.IGNORE_CASE,
         )
 
         /**
@@ -282,8 +283,12 @@ data class WakeScope(
             return " " + words.trim().replace(Regex("\\s+"), " ") + " "
         }
 
+        /**
+         * A phrase match pads the text it searches, because a clause is stored trimmed and a verb
+         * at the start of it ("Delete the old files") would otherwise never match " delete ".
+         */
         internal fun containsPhrase(normalizedText: String, phrase: String): Boolean =
-            normalizedText.contains(normalize(phrase))
+            (" " + normalizedText.trim() + " ").contains(normalize(phrase))
     }
 }
 
