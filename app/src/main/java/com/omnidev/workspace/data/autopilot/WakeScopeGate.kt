@@ -71,7 +71,7 @@ internal class WakeScopeGate(
         val target = arguments["path"] ?: arguments["file_path"] ?: arguments["source"]
             ?: arguments["command"] ?: arguments["script"] ?: ""
         val preview = if (target.isBlank()) name else name + " " + target
-        val destructive = capability != WakeScope.Capability.SHELL || isDestructiveCommand(target)
+        val destructive = capability != WakeScope.Capability.SHELL || isDestructiveTool(name, target)
         if (decide(capability, preview, destructive)) return null
         return ToolExecutionResult(refusal(preview), isError = true,
             classification = "TASK_SCOPE_DENIED", retryable = false)

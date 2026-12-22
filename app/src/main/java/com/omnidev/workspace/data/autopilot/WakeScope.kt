@@ -326,6 +326,16 @@ internal fun toolCapabilityFor(toolName: String): WakeScope.Capability? = when (
  * Whether a command changes something. A command that only reads needs no named target, which is
  * how a task can say "run the build" without naming a path.
  */
+/**
+ * Whether a tool call changes something.
+ *
+ * A terminal command is judged by what it runs, so `ls` passes and `rm` does not. A script runner
+ * is judged as destructive whatever it is handed: a script can do anything, and nothing in its text
+ * tells the reader it will not.
+ */
+internal fun isDestructiveTool(toolName: String, target: String): Boolean =
+    toolName == "python_runner" || isDestructiveCommand(target)
+
 internal fun isDestructiveCommand(command: String): Boolean {
     val text = " " + command.lowercase().replace(Regex("\\s+"), " ").trim() + " "
     return DESTRUCTIVE_SHELL.any { text.contains(it) }

@@ -456,6 +456,17 @@ class ExternalAgentGatewayService : Service() {
         // reuses process-wide Room and app engines, but its mutable per-run tool state is not shared
         // across concurrent connected-app tasks.
         val runtime = AgentRuntime(applicationContext)
+        // A connected app is not the owner. It holds a signature-level permission and it passed the
+        // identity check, and neither says he authorised this step on this target. The run starts
+        // read-only: a step that changes, runs, sends or spends is refused unless a grant he made
+        // covers this app and this target, and every decision is logged.
+        val effectGuard = ExternalEffectGuard(
+            callerPackage = caller.packageName,
+            grants = ExternalEffectGrants.read(applicationContext),
+            record = { line -> Log.w(TAG, line) },
+        )
+        runtime.toolManager.confirmationGate = effectGuard
+        runtime.toolManager.wakeScopeCheck = { name, arguments -> effectGuard.checkTool(name, arguments) }
 
         try {
             val sessionId = runtime.chatRepository.getOrCreateExternalSession(
