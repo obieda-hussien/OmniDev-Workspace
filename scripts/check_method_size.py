@@ -177,10 +177,54 @@ def check(paths: list, method: str, max_bytes: int) -> int:
     return 1 if failures else 0
 
 
+def check_largest(paths: list, method: str, max_bytes: int) -> int:
+    """Guard the largest matching method across every class in ``paths``.
+
+    A block moved out of a lambda lands in a new class, so a single fixed class name stops
+    watching it. With a name prefix the guard follows the code: whichever matching class now
+    holds the biggest method is the one that fails.
+    """
+    measured = []
+    failures = []
+    for path in paths:
+        try:
+            methods = read_methods(path)
+        except ClassFileError as error:
+            failures.append(f"{path}: {error}")
+            continue
+        for entry in methods:
+            if entry.name == method:
+                measured.append((entry.code_bytes, path.name, entry.descriptor))
+    if not measured:
+        print(f"note: no method named {method!r} in {len(paths)} class file(s); nothing to check")
+        for failure in failures:
+            print(f"error: {failure}", file=sys.stderr)
+        return 1 if failures else 0
+    measured.sort(reverse=True)
+    for size, name, descriptor in measured[:5]:
+        verdict = "ok" if size <= max_bytes else "FAIL"
+        print(
+            f"{verdict} {name} {method}{descriptor}: {size} bytes "
+            f"(guard {max_bytes}, JVM limit {JVM_METHOD_LIMIT}, headroom {max_bytes - size})"
+        )
+    largest, name, _ = measured[0]
+    if largest > max_bytes:
+        failures.append(
+            f"{name}: {method} is {largest} bytes, above the {max_bytes}-byte guard "
+            f"(the JVM refuses a method over {JVM_METHOD_LIMIT}). Move another block out of that lambda."
+        )
+    for failure in failures:
+        print(f"error: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, help="directory to search for class files")
-    parser.add_argument("--class-name", required=True, help="class file name, such as 'AgentPipeline$execute$1.class'")
+    parser.add_argument("--class-name", help="class file name, such as 'AgentPipeline$execute$1.class'")
+    parser.add_argument("--class-name-prefix",
+                        help="match every class file whose name starts with this prefix and guard the largest "
+                             "matching method, so a block moved into a new lambda cannot hide a second oversized method")
     parser.add_argument("--method", default="invokeSuspend", help="method to measure (default: invokeSuspend)")
     parser.add_argument("--max-bytes", type=int, default=60000, help="fail above this bytecode size (default: 60000)")
     parser.add_argument("--require", action="store_true",
@@ -195,6 +239,22 @@ def main(argv=None) -> int:
     if not root.is_dir():
         print(f"error: {root} is not a directory", file=sys.stderr)
         return 2
+
+    if bool(args.class_name) == bool(args.class_name_prefix):
+        print("error: give exactly one of --class-name or --class-name-prefix", file=sys.stderr)
+        return 2
+
+    if args.class_name_prefix:
+        prefix = args.class_name_prefix
+        candidates = sorted(path for path in root.rglob("*.class") if path.is_file() and path.name.startswith(prefix))
+        if not candidates:
+            message = f"no class file starting with {prefix!r} under {root}; the guard did not run"
+            if args.require:
+                print(f"error: {message}", file=sys.stderr)
+                return 1
+            print(f"note: {message}")
+            return 0
+        return check_largest(candidates, args.method, args.max_bytes)
 
     paths = sorted(path for path in root.rglob(args.class_name) if path.is_file())
     if not paths:
