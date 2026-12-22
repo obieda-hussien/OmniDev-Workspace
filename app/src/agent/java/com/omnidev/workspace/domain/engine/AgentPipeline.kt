@@ -892,6 +892,10 @@ When improving: keep every other sentence, the structure, the language and the l
                 if (handleFinalAnswerPath()) continue else return@channelFlow
             }
 
+            // The tool-call path is its own local function so its bytecode stays out of
+            // invokeSuspend, which the JVM caps at 64 KB (see scripts/check_method_size.py).
+            // Returns true when the iteration loop should continue, false when the run ended.
+            suspend fun handleToolCallPath(): Boolean {
             messages += ChatMessage(
                 role = MessageRole.ASSISTANT,
                 content = response.content,
@@ -906,7 +910,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     messages += step.messages
                     pendingRecoveryNote = step.note
                     pendingRecoveryWaitMs = step.waitMs
-                    continue
+                    return true
                 }
                 brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "semantic duplicate tool-call limit reached: ${duplicateCall.name}")
                 send(
@@ -914,7 +918,7 @@ When improving: keep every other sentence, the structure, the language and the l
                         "Agent no-progress loop detected: ${duplicateCall.name} repeated with equivalent arguments more than ${config.maxRepeatedToolCalls} times."
                     )
                 )
-                return@channelFlow
+                return false
             }
 
             // Public assistant content accompanying tool calls is a status update, not
@@ -980,13 +984,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 messages += ChatMessage(MessageRole.TOOL,
                     toolResults.joinToString("\n\n") { "[${it.toolName}] ${it.output}" }, toolResults = toolResults)
                 applySteering()
-                continue
+                return true
             }
 
             toolBatchStop(modelSafeResults)?.let { stop ->
                 brain?.onTaskEnd(EpisodeOutcome.BLOCKED, stop.first)
                 send(AgentEvent.Error(stop.second))
-                return@channelFlow
+                return false
             }
 
             val stagnation = PipelineRecovery.observeProgress(response.toolCalls, modelSafeResults, stagnationDetector, recoveryGovernor, automaticRouter)
@@ -996,7 +1000,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 if (!step.recovered) {
                     brain?.onTaskEnd(EpisodeOutcome.FAILURE, "tool preflight failed three consecutive batches")
                     send(AgentEvent.Error("Model could not produce valid tool calls after three corrections. Invalid batches executed no actions."))
-                    return@channelFlow
+                    return false
                 }
                 invalidBatches = 0
                 recoveryGuidance = listOfNotNull(recoveryGuidance, step.guidance).joinToString("\n\n")
@@ -1008,7 +1012,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // rejection is bounded by the guided recoveries above, which explain themselves better.
             if (nonRuntimeFailure != null && actionProgressBudget.ceilingReached()) {
                 iteration = config.maxIterations
-                continue
+                return true
             }
 
             if (stagnation.shouldAbort && runtimeBackends.hasBlocks() &&
@@ -1037,7 +1041,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     }
                 )
                 send(AgentEvent.Error(stagnation.errorMessage()))
-                return@channelFlow
+                return false
             }
 
             messages += toolTurnMessage(
@@ -1068,6 +1072,10 @@ When improving: keep every other sentence, the structure, the language and the l
             if (toolResults.any { it.toolName == "compress_context" && !it.isError })
                 ContextCompressor.compactLocally(messages, pinnedEvidence = { evidenceLedger.render() }) { send(it) }
             else ContextCompressor.compactHistoricalToolEvidence(messages, keepRecentToolGroups = 1)
+                return true
+            }
+
+            if (handleToolCallPath()) continue else return@channelFlow
         }
 
         val ceiling = ceilingTerminal(actionProgressBudget, stepOutcome, userMessage)
