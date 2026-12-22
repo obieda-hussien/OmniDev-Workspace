@@ -9,8 +9,6 @@ import com.omnidev.workspace.data.autopilot.isDestructiveCommand
 import com.omnidev.workspace.data.autopilot.isDestructiveTool
 import com.omnidev.workspace.data.autopilot.toolCapabilityFor
 import com.omnidev.workspace.data.tools.ToolExecutionResult
-import java.io.File
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -72,20 +70,10 @@ internal class ExternalEffectGrants(private val grants: List<ExternalEffectGrant
             WakeScope.matches(WakeScope.Target(target, WakeScope.Target.Kind.PHRASE), step)
 
     companion object {
-        const val FILE_NAME = "omni-external-effect-grants-v1.json"
-
         val none = ExternalEffectGrants(emptyList())
 
-        fun read(context: android.content.Context): ExternalEffectGrants {
-            val file = File(context.noBackupFilesDir, FILE_NAME)
-            if (!file.isFile) return none
-            val text = runCatching { file.readText() }.getOrNull() ?: return none
-            val array = runCatching { JSONArray(text) }.getOrNull() ?: return none
-            val grants = (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(ExternalEffectGrant::decode)
-            }
-            return ExternalEffectGrants(grants)
-        }
+        /** The owner's grants as they are stored today; see ExternalApprovals. */
+        fun read(context: android.content.Context): ExternalEffectGrants = ExternalApprovals.effects(context)
     }
 }
 
@@ -100,8 +88,11 @@ internal class ExternalEffectGrants(private val grants: List<ExternalEffectGrant
  */
 internal class ExternalEffectGuard(
     private val callerPackage: String,
+    private val callerAppName: String,
     private val grants: ExternalEffectGrants,
     private val record: (String) -> Unit,
+    /** Called for every refused step, so the owner can see the question and answer it. */
+    private val onRefusal: (ExternalRefusal) -> Unit = {},
 ) : ConfirmationGate, GateRefusal {
 
     private var lastReason: String? = null
@@ -126,6 +117,16 @@ internal class ExternalEffectGuard(
         if (grant == null) {
             lastReason = "no owner grant covers this app on this target"
             record("Refused: " + oneLine(step) + " - " + callerPackage + " has no owner grant for it")
+            onRefusal(
+                ExternalRefusal(
+                    atMs = System.currentTimeMillis(),
+                    callerPackage = callerPackage,
+                    callerAppName = callerAppName,
+                    capability = capability.name,
+                    step = oneLine(step),
+                    target = targetOf(step),
+                )
+            )
             return false
         }
         record("Took: " + oneLine(step) + " - granted by the owner for \"" + oneLine(grant.target) + "\"")
@@ -156,6 +157,13 @@ internal class ExternalEffectGuard(
         return false
     }
 
+    /** The thing the step was aimed at, which is what a grant has to name. */
+    private fun targetOf(step: String): String {
+        val flat = oneLine(step)
+        val rest = flat.split(' ', limit = 2).getOrNull(1)?.trim().orEmpty()
+        return (rest.ifEmpty { flat }).take(MAX_TARGET_CHARS)
+    }
+
     private fun oneLine(text: String): String {
         val flat = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
             .joinToString(" ").replace(Regex("\\s+"), " ")
@@ -164,5 +172,6 @@ internal class ExternalEffectGuard(
 
     private companion object {
         const val MAX_PREVIEW_CHARS = 90
+        const val MAX_TARGET_CHARS = 120
     }
 }

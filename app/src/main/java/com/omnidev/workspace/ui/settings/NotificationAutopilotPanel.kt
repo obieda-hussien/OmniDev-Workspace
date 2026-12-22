@@ -39,6 +39,10 @@ import com.omnidev.workspace.data.autopilot.AutopilotCandidate
 import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
 import com.omnidev.workspace.data.autopilot.AutopilotRunHistoryStore
 import com.omnidev.workspace.data.autopilot.WakeHistoryEntry
+import com.omnidev.workspace.data.autopilot.WakeScope
+import com.omnidev.workspace.data.ipc.ExternalApprovals
+import com.omnidev.workspace.data.ipc.ExternalEffectGrant
+import com.omnidev.workspace.data.ipc.ExternalRefusal
 import com.omnidev.workspace.data.autopilot.AutopilotControl
 import com.omnidev.workspace.data.autopilot.AutopilotControlState
 import com.omnidev.workspace.data.autopilot.NotificationAutopilot
@@ -376,6 +380,61 @@ private fun AutopilotControls() {
                     },
                 ) { Text("Stop this wake") }
             }
+        }
+    }
+    // What connected apps asked for and did not get, and what he has allowed them. A refusal is a
+    // question he is being asked, so it is shown here with the app, the step and the target, and the
+    // answer is one tap.
+    var refusals by remember(context) { mutableStateOf<List<ExternalRefusal>>(emptyList()) }
+    var grants by remember(context) { mutableStateOf<List<ExternalEffectGrant>>(emptyList()) }
+    LaunchedEffect(context) {
+        while (true) {
+            refusals = ExternalApprovals.refusals(context)
+            grants = ExternalApprovals.grants(context)
+            delay(5_000L)
+        }
+    }
+    if (refusals.isNotEmpty()) {
+        Text("Connected apps asking for something")
+        refusals.forEach { refusal ->
+            val app = refusal.callerAppName.ifBlank { refusal.callerPackage }
+            Text(app + " • " + refusal.capability.lowercase().replace('_', ' '))
+            Text(refusal.step)
+            TextButton(
+                onClick = {
+                    save {
+                        val capability = runCatching {
+                            WakeScope.Capability.valueOf(refusal.capability)
+                        }.getOrNull()
+                        if (capability != null) {
+                            ExternalApprovals.grant(
+                                context,
+                                ExternalEffectGrant(refusal.callerPackage, capability, refusal.target),
+                            )
+                            ExternalApprovals.clearRefusals(context)
+                        }
+                        refusals = ExternalApprovals.refusals(context)
+                        grants = ExternalApprovals.grants(context)
+                    }
+                },
+            ) { Text("Allow this for " + app) }
+        }
+    }
+    if (grants.isNotEmpty()) {
+        Text("Allowed for connected apps")
+        grants.forEach { grant ->
+            Text(
+                grant.callerPackage + " • " + grant.capability.name.lowercase().replace('_', ' ') +
+                    " • " + grant.target
+            )
+            TextButton(
+                onClick = {
+                    save {
+                        ExternalApprovals.revoke(context, grant)
+                        grants = ExternalApprovals.grants(context)
+                    }
+                },
+            ) { Text("Remove") }
         }
     }
     state.lastRunState?.let { runState ->
