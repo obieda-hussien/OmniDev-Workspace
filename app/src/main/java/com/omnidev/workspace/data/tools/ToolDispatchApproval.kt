@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.tools
 
 import com.omnidev.workspace.core.policy.ConfirmationGate
 import com.omnidev.workspace.core.policy.ConfirmationKind
+import com.omnidev.workspace.core.policy.GateRefusal
 
 internal object ToolDispatchApproval {
     private val privilegedReads = setOf("status", "dumpsys", "getprop", "meminfo", "cpuinfo", "ps",
@@ -31,7 +32,12 @@ internal object ToolDispatchApproval {
         }
         val preview = shownArguments.entries.joinToString("\n", prefix = "$name\n") { (key, value) -> "$key: $value" }
         if (gate?.request(kind, preview, null) == true) return null
-        return ToolExecutionResult("User approval required. No action was dispatched.", isError = true,
-            classification = "USER_ACTION_REQUIRED", retryable = false)
+        // A gate that refuses in its own words (a woken run, where nobody can be asked) says what
+        // it means; every other refusal keeps the sentence the app has always shown.
+        val refusal = (gate as? GateRefusal)?.refusal(preview)
+        return ToolExecutionResult(refusal ?: "User approval required. No action was dispatched.",
+            isError = true,
+            classification = if (refusal != null) "TASK_SCOPE_DENIED" else "USER_ACTION_REQUIRED",
+            retryable = false)
     }
 }

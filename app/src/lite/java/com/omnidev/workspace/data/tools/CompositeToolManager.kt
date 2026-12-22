@@ -35,6 +35,11 @@ class CompositeToolManager(
 ) : ToolManager {
     var currentSessionId: Long? = null
     var assistantActionGuard: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
+    /**
+     * Set for a woken run: answers a tool that changes a file or runs a command with the scope the
+     * armed task grants. Null in-app, where the interactive gate and the owner are both present.
+     */
+    var wakeScopeCheck: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
     /** Set for a woken run: records a money step in the run history. Never blocks the call. */
     var wakeMoneyNote: ((String, Map<String, String>, ToolExecutionResult) -> Unit)? = null
     var learnedRoutineConfirmationGate: com.omnidev.workspace.core.policy.ConfirmationGate? = null
@@ -72,6 +77,8 @@ class CompositeToolManager(
         TierToolGate.denyReason(name)?.let { return ToolExecutionResult(it, true) }
         com.omnidev.workspace.domain.engine.ToolCallPreflight(getToolDefinitions()).check(
             com.omnidev.workspace.data.model.ToolCall("lite", name, arguments))?.let { return it }
+        // A woken run answers to the task the owner armed before anything with a side effect runs.
+        wakeScopeCheck?.invoke(name, arguments)?.let { return it }
         assistantActionGuard?.invoke(name, arguments)?.let { return it }
         ToolDispatchApproval.denial(name, arguments, confirmationGate)?.let { return it }
         if (name == "headless_browser") {

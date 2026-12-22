@@ -34,6 +34,19 @@ class HeadlessRunStarterTest {
     }
 
     @Test
+    fun theRunIsToldWhichStepsItsTaskAllows() {
+        assertEquals(
+            "\n\nWhat this task allows: delete files. Anything else irreversible is refused and reported.",
+            HeadlessRunStarter.authorityLine("Clean up the old build files")
+        )
+        assertEquals(
+            "\n\nWhat this task allows: nothing that deletes, changes, runs or spends. " +
+                "A step like that is refused and reported.",
+            HeadlessRunStarter.authorityLine("Watch the reports folder and stay quiet")
+        )
+    }
+
+    @Test
     fun blankTaskRefusesToStartBeforeAccessingAndroid() = runTest {
         assertEquals("", HeadlessRunStarter.buildPrompt(" \n\t", "Notification received"))
         assertNull(HeadlessRunStarter.start(null, " \n\t", "Notification received") {

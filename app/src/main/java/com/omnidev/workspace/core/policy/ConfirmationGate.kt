@@ -23,6 +23,17 @@ fun interface ConfirmationGate {
 }
 
 /**
+ * A gate that can say why it refused.
+ *
+ * The dispatch path used to answer every refusal with "user approval required", which is true in
+ * the app and false in a woken run, where there is nobody to ask. A gate that implements this
+ * supplies its own sentence, so the model is told what actually happened.
+ */
+fun interface GateRefusal {
+    fun refusal(preview: String): String
+}
+
+/**
  * Taxonomy of privileged actions that pass through the confirmation gate.
  *
  * Kept in `:core` (policy layer); recorded verbatim in the session ledger at the
