@@ -140,8 +140,10 @@ Available actions:
                 ToolParameter("x", "string", "X coordinate for tap_xy, or normalized x (0..1) for tap_image"),
                 ToolParameter("y", "string", "Y coordinate for tap_xy, or normalized y (0..1) for tap_image"),
                 ToolParameter("frame", "string",
-                    "Frame id reported by visual_inspector, for tap_image. A frame id that is not the " +
-                        "latest is refused rather than tapped against a screen that has changed.")
+                    "Frame id reported by visual_inspector. Required for tap_image: the tap is made against " +
+                        "that frame, and a frame id that is not the latest is refused rather than tapped.",
+                    required = false,
+                    requiredForActions = listOf("tap_image"))
             )
         )
     )

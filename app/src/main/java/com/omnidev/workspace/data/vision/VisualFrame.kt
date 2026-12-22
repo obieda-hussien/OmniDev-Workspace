@@ -76,7 +76,10 @@ object VisualTapPolicy {
         if (frame.screenWidth <= 0 || frame.screenHeight <= 0) {
             return Verdict.Refused("the screenshot carries no usable screen size")
         }
-        if (expectedFrameId != null && expectedFrameId != frame.id) {
+        if (expectedFrameId == null) {
+            return Verdict.Refused("no frame id was named, so there is no proof the tap is against the frame the model saw")
+        }
+        if (expectedFrameId != frame.id) {
             return Verdict.Refused("frame $expectedFrameId is not the frame the model was given; frame ${frame.id} is the latest")
         }
         val age = nowMs - frame.capturedAtMs

@@ -34,7 +34,7 @@ class VisualTapPolicyTest {
 
     @Test
     fun aNormalizedPointMapsToTheScreenPixelItDescribes() {
-        val verdict = VisualTapPolicy.target(frame(), null, "com.whatsapp", 1_500L, 0.5f, 0.25f)
+        val verdict = VisualTapPolicy.target(frame(), 7L, "com.whatsapp", 1_500L, 0.5f, 0.25f)
         val target = verdict as VisualTapPolicy.Verdict.Target
         assertEquals(360f, target.x, 0.01f)
         assertEquals(410f, target.y, 0.01f)
@@ -42,7 +42,7 @@ class VisualTapPolicyTest {
 
     @Test
     fun theBottomRightCornerStaysOnScreen() {
-        val target = VisualTapPolicy.target(frame(), null, "com.whatsapp", 1_500L, 1f, 1f) as VisualTapPolicy.Verdict.Target
+        val target = VisualTapPolicy.target(frame(), 7L, "com.whatsapp", 1_500L, 1f, 1f) as VisualTapPolicy.Verdict.Target
         assertEquals(719f, target.x, 0.01f)
         assertEquals(1639f, target.y, 0.01f)
     }
@@ -54,6 +54,14 @@ class VisualTapPolicyTest {
     }
 
     @Test
+    fun aTapWithoutAFrameIdIsRefused() {
+        // The frame id is the only evidence the tap is against the frame the model was given; a call that
+        // names none is refused even when the latest frame is fresh and from the same app.
+        val reason = refused(VisualTapPolicy.target(frame(), null, "com.whatsapp", 1_500L, 0.5f, 0.5f))
+        assertTrue(reason, reason.contains("frame id"))
+    }
+
+    @Test
     fun aFrameTheModelDidNotLookAtIsRefused() {
         val reason = refused(VisualTapPolicy.target(frame(id = 7L), 3L, "com.whatsapp", 1_500L, 0.5f, 0.5f))
         assertTrue(reason, reason.contains("frame 3") && reason.contains("frame 7"))
@@ -62,37 +70,37 @@ class VisualTapPolicyTest {
     @Test
     fun anOldScreenshotIsRefused() {
         val reason = refused(
-            VisualTapPolicy.target(frame(capturedAtMs = 1_000L), null, "com.whatsapp", 1_000L + VisualTapPolicy.MAX_AGE_MS + 1, 0.5f, 0.5f)
+            VisualTapPolicy.target(frame(capturedAtMs = 1_000L), 7L, "com.whatsapp", 1_000L + VisualTapPolicy.MAX_AGE_MS + 1, 0.5f, 0.5f)
         )
         assertTrue(reason, reason.contains("old"))
     }
 
     @Test
     fun aDifferentForegroundAppIsRefusedAndBothAppsAreNamed() {
-        val reason = refused(VisualTapPolicy.target(frame(packageName = "com.whatsapp"), null, "com.android.chrome", 1_500L, 0.5f, 0.5f))
+        val reason = refused(VisualTapPolicy.target(frame(packageName = "com.whatsapp"), 7L, "com.android.chrome", 1_500L, 0.5f, 0.5f))
         assertTrue(reason, reason.contains("com.whatsapp") && reason.contains("com.android.chrome"))
     }
 
     @Test
     fun anUnknownForegroundPackageDoesNotRefuseTheTap() {
         // The assistant's own overlay can leave the package unknown; that is not a screen change.
-        val verdict = VisualTapPolicy.target(frame(), null, null, 1_500L, 0.5f, 0.5f)
+        val verdict = VisualTapPolicy.target(frame(), 7L, null, 1_500L, 0.5f, 0.5f)
         assertTrue(verdict is VisualTapPolicy.Verdict.Target)
     }
 
     @Test
     fun coordinatesOutsideTheNormalizedRangeAreRefused() {
         listOf(1.2f to 0.5f, -0.1f to 0.5f, Float.NaN to 0.5f, 0.5f to 1.01f).forEach { (x, y) ->
-            val reason = refused(VisualTapPolicy.target(frame(), null, "com.whatsapp", 1_500L, x, y))
+            val reason = refused(VisualTapPolicy.target(frame(), 7L, "com.whatsapp", 1_500L, x, y))
             assertTrue("$x,$y: $reason", reason.contains("between 0 and 1"))
         }
-        val missing = refused(VisualTapPolicy.target(frame(), null, "com.whatsapp", 1_500L, null, 0.5f))
+        val missing = refused(VisualTapPolicy.target(frame(), 7L, "com.whatsapp", 1_500L, null, 0.5f))
         assertTrue(missing, missing.contains("between 0 and 1"))
     }
 
     @Test
     fun aFrameWithoutAScreenSizeIsRefused() {
-        val reason = refused(VisualTapPolicy.target(frame(screenWidth = 0, screenHeight = 0), null, "com.whatsapp", 1_500L, 0.5f, 0.5f))
+        val reason = refused(VisualTapPolicy.target(frame(screenWidth = 0, screenHeight = 0), 7L, "com.whatsapp", 1_500L, 0.5f, 0.5f))
         assertTrue(reason, reason.contains("no usable screen size"))
     }
 
