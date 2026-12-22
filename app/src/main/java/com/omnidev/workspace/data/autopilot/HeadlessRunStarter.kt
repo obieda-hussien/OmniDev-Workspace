@@ -31,21 +31,9 @@ object HeadlessRunStarter {
      * knows its boundary before it acts instead of learning it from a refusal.
      */
     internal fun authorityLine(taskPrompt: String): String {
-        val scope = WakeScope.of(taskPrompt)
-        if (scope.isUnreadable) {
-            return "\n\nWhat this task allows: nothing. Nothing in it names a step it may take, " +
-                "so every change, command, message and payment is refused and reported."
-        }
-        val parts = scope.grants.map { (capability, targets) ->
-            val named = targets.joinToString(", ") { it.text }
-            if (named.isBlank()) {
-                capability.describe() + " (no target named, so none is allowed)"
-            } else {
-                capability.describe() + " (" + named + ")"
-            }
-        }
-        return "\n\nWhat this task allows, and only on the targets it names: " +
-            parts.joinToString("; ") + ". A step on anything else is refused and reported."
+        val target = WakeScope.of(taskPrompt).delete
+            ?: return "\n\nNo exact file deletion is authorized by this task. Use only reviewed reads."
+        return "\n\nThe task authorizes deletion of this exact file: ${target.path}. Other tool effects are refused."
     }
 
     suspend fun start(
@@ -78,11 +66,7 @@ object HeadlessRunStarter {
             first.conversationLabel,
             first.senderLabel,
         )
-        val prompt = buildPrompt(taskPrompt, eventLine) +
-            "\n\nUse the tools an in-app run uses. The task above is what you are here to do, and it " +
-            "is your authority: a step the task calls for, do it without asking anyone. A step the " +
-            "task does not call for is refused and reported, so do not take it and do not pretend " +
-            "it happened." +
+        val prompt = buildPrompt(taskPrompt, eventLine) + authorityLine(taskPrompt) +
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()
             }

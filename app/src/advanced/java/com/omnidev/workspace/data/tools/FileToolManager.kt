@@ -50,6 +50,9 @@ class FileToolManager(
     @Volatile var godModeEnabled: Boolean = false
 ) : ToolManager {
 
+    /** Noninteractive approval for the resolved single-file target. */
+    internal var restrictedDeleteCheck: ((DeleteFileEffect) -> ToolExecutionResult?)? = null
+
     /**
      * Optional gate for file-modifying operations.
      *
@@ -675,6 +678,17 @@ class FileToolManager(
         validateScope(filePath, scopePath)
 
         val file = File(filePath)
+
+        restrictedDeleteCheck?.let { check ->
+            if (godModeEnabled) return ToolExecutionResult("Privileged deletion is not allowed in this run.", true)
+            val effect = DeleteFileEffect.forDispatch(requireArg(args, "filePath"), file)
+                ?: return ToolExecutionResult("An exact absolute file path is required. Nothing was dispatched.", true)
+            if (!file.isFile) return ToolExecutionResult("Only a single existing file can be deleted.", true)
+            return RestrictedEffects.atDelete(effect, check) {
+                if (file.delete()) ToolExecutionResult("Deleted ${effect.path}.")
+                else ToolExecutionResult("File could not be deleted.", true)
+            }
+        }
 
         if (!godModeEnabled) {
             if (!file.exists()) return ToolExecutionResult("File not found: $filePath", isError = true)

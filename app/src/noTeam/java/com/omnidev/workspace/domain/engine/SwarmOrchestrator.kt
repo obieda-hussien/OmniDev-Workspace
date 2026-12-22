@@ -33,7 +33,8 @@ class SwarmOrchestrator(
     private val streamingCompletionProvider: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? = null,
     private val smartLearningBridge: com.omnidev.workspace.data.brain.SmartLearningBridge? = null,
     private val analyticsRepository: com.omnidev.workspace.data.repository.AnalyticsRepository? = null,
-    private val teamStateStore: com.omnidev.workspace.domain.teamstate.TeamStateEngine? = null
+    private val teamStateStore: com.omnidev.workspace.domain.teamstate.TeamStateEngine? = null,
+    private val allowRemoteTools: Boolean = true
 ) {
     fun execute(
         userMessage: String,

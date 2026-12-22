@@ -27,7 +27,7 @@ import android.content.Context
 import com.omnidev.workspace.OmniDevApp
 
 /** Application-context dependencies for a run, independent of an Activity lifecycle. */
-class AgentRuntime(context: Context) {
+class AgentRuntime(context: Context, restrictedEffects: Boolean = false) {
     private val applicationContext = context.applicationContext
     val settingsRepository = SettingsRepository(applicationContext)
     val apiKeyRepository = ApiKeyRepository(applicationContext)
@@ -87,7 +87,7 @@ class AgentRuntime(context: Context) {
 
     val agentPipeline = AgentPipeline(
             toolManager = toolManager,
-            mcpRegistry = com.omnidev.workspace.OmniDevApp.instance.mcpRegistry,
+            mcpRegistry = if (restrictedEffects) null else app.mcpRegistry,
             completionProvider = completionProvider,
             streamingCompletionProvider = { request, onChunk ->
                 autoCompletion.stream(request, onChunk)
@@ -110,7 +110,8 @@ class AgentRuntime(context: Context) {
                 autoCompletion.stream(request, onChunk)
             },
             analyticsRepository = analyticsRepository,
-            teamStateStore = com.omnidev.workspace.data.repository.roomTeamStateStore(database)
+            teamStateStore = com.omnidev.workspace.data.repository.roomTeamStateStore(database),
+            allowRemoteTools = !restrictedEffects
         )
 
 

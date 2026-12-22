@@ -145,10 +145,8 @@ internal object AutopilotControl {
             notifyOwner(
                 context = context,
                 id = UNREADABLE_NOTIFICATION_ID,
-                title = "The agent could not read your standing task",
-                text = "\"" + taskPrompt.trim().take(180) + "\" - nothing in these words matches " +
-                    "a step it may take, so it left everything alone. Re-arm it with words like " +
-                    "delete, edit, run, send or pay.",
+                title = "No exact file deletion authorized",
+                text = WakeScopeGate.unreadableLine(),
             )
         }
     }
