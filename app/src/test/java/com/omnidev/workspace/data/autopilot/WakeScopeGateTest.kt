@@ -72,8 +72,31 @@ class WakeScopeGateTest {
         )
         assertNotNull(denial)
         assertEquals("TASK_SCOPE_DENIED", denial!!.classification)
-        assertTrue(denial.output.contains("the standing task does not call for this step"))
         assertFalse(denial.output.contains("User approval required"))
+    }
+
+    @Test
+    fun aRefusalNamesTheStepAndTheTaskItBreaks() = runTest {
+        val gate = gate("Reply to any new message in the family group")
+        val denial = ToolDispatchApproval.denial(
+            "root_shell_tool", mapOf("command" to "rm -rf /sdcard/x"), gate
+        )
+        assertNotNull(denial)
+        assertTrue(denial!!.output.contains("root_shell_tool"))
+        assertTrue(denial.output.contains("Reply to any new message in the family group"))
+        assertTrue(denial.output.contains("Nothing was dispatched"))
+    }
+
+    @Test
+    fun aTaskNothingInTheScopeUnderstandsSaysSoInWords() {
+        val task = "ظبط الدنيا شوية"
+        assertTrue(WakeScope.of(task).capabilities.isEmpty())
+        val line = WakeScopeGate.unreadableLine(task)
+        assertTrue(line.startsWith("Could not read the armed task"))
+        assertTrue(line.contains(task))
+        assertTrue(line.contains("no step in it matched"))
+        assertTrue(line.contains("Re-arm it with words"))
+        assertTrue(line.contains("delete"))
     }
 
     @Test

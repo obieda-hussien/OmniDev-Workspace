@@ -84,11 +84,19 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             val armedTask = runCatching { AutopilotControl.state(app).value.armedTaskPrompt }
                 .getOrNull()?.takeIf { it.isNotBlank() }
                 ?: origin.content.substringBefore("\n\nEvent: ")
-            val scopeGate = WakeScopeGate(WakeScope.of(armedTask)) { line ->
+            val wakeScope = WakeScope.of(armedTask)
+            val scopeGate = WakeScopeGate(wakeScope) { line ->
                 AutopilotRunHistory.note(app, run.token, line)
             }
             runtime.toolManager.confirmationGate = scopeGate
             runtime.toolManager.wakeScopeCheck = { name, arguments -> scopeGate.checkTool(name, arguments) }
+            // A task nothing in the scope recognises must never fail in silence: the run writes
+            // down that it could not read the task, and the owner is told once, in his own words,
+            // so he can re-arm it with wording the scope knows.
+            if (wakeScope.capabilities.isEmpty()) {
+                AutopilotRunHistory.note(app, run.token, WakeScopeGate.unreadableLine(armedTask))
+                AutopilotControl.notifyUnreadableTask(app, armedTask)
+            }
         }
         val firstEventAttempt = run.eventTriggered && run.attempts == 1
         val resumePrompt = if (firstEventAttempt) {

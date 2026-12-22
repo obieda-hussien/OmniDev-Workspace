@@ -36,6 +36,12 @@ internal data class AutopilotControlState(
     val consecutiveFailures: Int = 0,
     /** What the newest failure said, shown once when the watch is stopped. */
     val lastFailure: String? = null,
+    /**
+     * The task text the owner was already told about, once, because nothing in it matched a step a
+     * wake may take. Kept so a watch that runs every hour does not repeat the same notice, and
+     * cleared on every arm so a re-armed task is judged again.
+     */
+    val unreadableNoticeFor: String? = null,
 ) {
     companion object {
         const val DEFAULT_EVENT_WINDOW_MINUTES = 15
@@ -54,6 +60,7 @@ internal object AutopilotControl {
     private const val FILE_NAME = "omni-autopilot-control-v1.json"
     private const val CHANNEL_ID = "omni_autopilot_control"
     private const val ARMED_NOTIFICATION_ID = 0x4f42
+    private const val UNREADABLE_NOTIFICATION_ID = 0x4f43
     private var instance: AutopilotControlStore? = null
 
     suspend fun state(context: Context): StateFlow<AutopilotControlState> =
@@ -67,7 +74,9 @@ internal object AutopilotControl {
     suspend fun arm(context: Context, taskPrompt: String, by: String, instruction: String?) =
         withContext(Dispatchers.IO) {
             store(context).arm(taskPrompt, by, instruction)
-            if (by == "agent") notifyOwner(context, taskPrompt)
+            if (by == "agent") {
+                notifyOwner(context, ARMED_NOTIFICATION_ID, "The agent armed the autopilot", taskPrompt)
+            }
         }
 
     /** The caller's reason is transient and can contain private context. */
@@ -122,8 +131,30 @@ internal object AutopilotControl {
         if (!file.readFully().contentEquals(expected)) throw IOException("Autopilot control state not committed")
     }
 
+    /**
+     * Tells the owner, once, that his task's wording maps to no step a wake may take.
+     *
+     * The scope rule makes an unreadable task do nothing, and doing nothing in silence reads as a
+     * broken feature rather than a working safety rule. So he is told what it could not read and
+     * what it therefore did not do, in his own words, with the words it does understand.
+     */
+    suspend fun notifyUnreadableTask(context: Context, taskPrompt: String) = withContext(Dispatchers.IO) {
+        val alreadyTold = store(context).state.value.unreadableNoticeFor == taskPrompt
+        if (!alreadyTold) {
+            store(context).recordUnreadableNotice(taskPrompt)
+            notifyOwner(
+                context = context,
+                id = UNREADABLE_NOTIFICATION_ID,
+                title = "The agent could not read your standing task",
+                text = "\"" + taskPrompt.trim().take(180) + "\" - nothing in these words matches " +
+                    "a step it may take, so it left everything alone. Re-arm it with words like " +
+                    "delete, edit, run, send or pay.",
+            )
+        }
+    }
+
     @Suppress("MissingPermission")
-    private fun notifyOwner(context: Context, taskPrompt: String) {
+    private fun notifyOwner(context: Context, id: Int, title: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -137,12 +168,12 @@ internal object AutopilotControl {
                 )
             }
             manager.notify(
-                ARMED_NOTIFICATION_ID,
+                id,
                 NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_launcher_foreground)
-                    .setContentTitle("The agent armed the autopilot")
-                    .setContentText(taskPrompt)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(taskPrompt))
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                     .setAutoCancel(true)
                     .build()
@@ -177,6 +208,7 @@ internal class AutopilotControlStore(
                 armedBy = by,
                 armedAtMs = System.currentTimeMillis(),
                 instruction = instruction,
+                unreadableNoticeFor = null,
             )
         }
     }
@@ -209,6 +241,9 @@ internal class AutopilotControlStore(
         it.copy(lastRunToken = token, lastRunState = state, lastRunAtMs = atMs)
     }
 
+    /** Marks that the owner has been told this task text maps to no step, so it is said once. */
+    fun recordUnreadableNotice(taskPrompt: String) = update { it.copy(unreadableNoticeFor = taskPrompt) }
+
     fun recordRunState(token: String, state: String) = update {
         if (it.lastRunToken == token) it.copy(lastRunState = state) else it
     }
@@ -229,6 +264,7 @@ internal class AutopilotControlStore(
                 .put("eventWindowMinutes", next.eventWindowMinutes)
                 .put("consecutiveFailures", next.consecutiveFailures)
                 .put("lastFailure", next.lastFailure ?: JSONObject.NULL)
+                .put("unreadableNoticeFor", next.unreadableNoticeFor ?: JSONObject.NULL)
                 .toString()
         )
         mutable.value = next
@@ -254,6 +290,7 @@ internal class AutopilotControlStore(
             0
         },
         lastFailure = json.nullableString("lastFailure"),
+        unreadableNoticeFor = json.nullableString("unreadableNoticeFor"),
     )
 
     private fun JSONObject.nullableString(key: String): String? =

@@ -52,8 +52,9 @@ internal class WakeScopeGate(
      * honest answer is that the task does not cover the step.
      */
     override fun refusal(preview: String): String =
-        "Not permitted in this run: the standing task does not call for this step. " +
-            "Nothing was dispatched. Report it instead of doing it."
+        "Not permitted in this run: " + oneLine(preview) + " is not part of the task you were " +
+            "armed with (\"" + oneLine(scope.task) + "\"). Nothing was dispatched. Report it " +
+            "instead of doing it."
 
     /**
      * The tools that never see a gate. Same decision, same record, and a refusal the model can read
@@ -77,6 +78,18 @@ internal class WakeScopeGate(
 
     companion object {
         private const val MAX_PREVIEW_CHARS = 90
+
+        /**
+         * What the run history and the owner are told when the armed task maps to no step at all.
+         *
+         * Silence here is the failure he would hate most: the run does nothing, and from his side
+         * the feature looks broken rather than careful. So the line says what could not be read and
+         * what was therefore not done, and he is notified once with the same words.
+         */
+        internal fun unreadableLine(task: String): String =
+            "Could not read the armed task: \"" + oneLine(task) + "\" - no step in it matched, " +
+                "so every change, command, message and payment was refused. Re-arm it with words " +
+                "it knows: delete, edit, run, send, pay."
 
         /** A tool preview spans several lines; the history holds one, so collapse and cut it. */
         internal fun oneLine(preview: String): String {
