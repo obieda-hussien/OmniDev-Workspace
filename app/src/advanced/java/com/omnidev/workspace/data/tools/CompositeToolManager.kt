@@ -120,6 +120,11 @@ class CompositeToolManager(
     var currentSessionId: Long? = null
     /** Assistant-only consent is checked before routing any device side effect. */
     var assistantActionGuard: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
+    /**
+     * Set for a woken run: answers a tool that changes a file or runs a command with the scope the
+     * armed task grants. Null in-app, where the interactive gate and the owner are both present.
+     */
+    var wakeScopeCheck: (suspend (String, Map<String, String>) -> ToolExecutionResult?)? = null
     /** Set for a woken run: records a money step in the run history. Never blocks the call. */
     var wakeMoneyNote: ((String, Map<String, String>, ToolExecutionResult) -> Unit)? = null
     /** Semantic task reuse needs a user decision even in flavors that auto-approve device access. */
@@ -501,6 +506,8 @@ class CompositeToolManager(
             )
         }
 
+        // A woken run answers to the task the owner armed before anything with a side effect runs.
+        wakeScopeCheck?.invoke(name, arguments)?.let { return it }
         toolPreflight.check(
             com.omnidev.workspace.data.model.ToolCall("dispatch", name, arguments)
         )?.let { return it }

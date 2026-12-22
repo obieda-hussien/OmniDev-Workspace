@@ -34,6 +34,17 @@ class HeadlessRunStarterTest {
     }
 
     @Test
+    fun theRunIsToldWhichStepsItsTaskAllowsAndOnWhat() {
+        val allowed = HeadlessRunStarter.authorityLine("Clean up the old build files in builds")
+        assertTrue(allowed.contains("and only on the targets it names"))
+        assertTrue(allowed.contains("delete files (builds)"))
+        assertTrue(allowed.contains("A step on anything else is refused and reported"))
+
+        val none = HeadlessRunStarter.authorityLine("Watch the reports folder and stay quiet")
+        assertTrue(none.contains("What this task allows: nothing"))
+    }
+
+    @Test
     fun blankTaskRefusesToStartBeforeAccessingAndroid() = runTest {
         assertEquals("", HeadlessRunStarter.buildPrompt(" \n\t", "Notification received"))
         assertNull(HeadlessRunStarter.start(null, " \n\t", "Notification received") {

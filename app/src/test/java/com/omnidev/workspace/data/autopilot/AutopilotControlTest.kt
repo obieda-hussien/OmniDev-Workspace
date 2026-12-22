@@ -3,6 +3,7 @@ package com.omnidev.workspace.data.autopilot
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,6 +35,24 @@ class AutopilotControlTest {
         store.setEnabled(false)
         assertFalse(store.state.value.enabled)
         assertFalse(openStore().state.value.enabled)
+    }
+
+    @Test
+    fun theUnreadableTaskNoticeIsRememberedAndClearedByArming() {
+        val store = openStore()
+        store.arm("Watch the reports folder and stay quiet", "user", null)
+        assertNull(store.state.value.unreadableNoticeFor)
+
+        // The owner is told once, so the same task does not notify him again on the next wake.
+        store.recordUnreadableNotice("Watch the reports folder and stay quiet")
+        assertEquals(
+            "Watch the reports folder and stay quiet",
+            openStore().state.value.unreadableNoticeFor,
+        )
+
+        // A re-armed task is judged afresh.
+        store.arm("Delete the old build files", "user", null)
+        assertNull(openStore().state.value.unreadableNoticeFor)
     }
 
     @Test

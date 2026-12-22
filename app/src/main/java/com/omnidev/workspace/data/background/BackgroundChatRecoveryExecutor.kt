@@ -1,8 +1,12 @@
 package com.omnidev.workspace.data.background
 
 import android.content.Context
+import com.omnidev.workspace.data.autopilot.AutopilotControl
+import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
 import com.omnidev.workspace.data.autopilot.EventRunToolPolicy
 import com.omnidev.workspace.data.autopilot.WakeMoneyLedger
+import com.omnidev.workspace.data.autopilot.WakeScope
+import com.omnidev.workspace.data.autopilot.WakeScopeGate
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.CompletionRequest
 import com.omnidev.workspace.data.model.MessageRole
@@ -70,6 +74,28 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             val app = context.applicationContext
             runtime.toolManager.wakeMoneyNote = { name, arguments, result ->
                 WakeMoneyLedger.note(app, run.token, name, arguments, result.isError, result.classification)
+            }
+            // A wake has nobody to ask, so its authority is the task the owner armed: what the task
+            // calls for runs, what it does not is refused and written down. The scope is derived
+            // once, here, from the armed text, and the run cannot widen it afterwards.
+            // The armed text is the authority; the run's own prompt is only a fallback for a wake
+            // that no longer has one, and then only its task part, never the instructions appended
+            // to it. A wake with neither is allowed nothing.
+            val armedTask = runCatching { AutopilotControl.state(app).value.armedTaskPrompt }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+                ?: origin.content.substringBefore("\n\nEvent: ")
+            val wakeScope = WakeScope.of(armedTask)
+            val scopeGate = WakeScopeGate(wakeScope) { line ->
+                AutopilotRunHistory.note(app, run.token, line)
+            }
+            runtime.toolManager.confirmationGate = scopeGate
+            runtime.toolManager.wakeScopeCheck = { name, arguments -> scopeGate.checkTool(name, arguments) }
+            // A task nothing in the scope recognises must never fail in silence: the run writes
+            // down that it could not read the task, and the owner is told once, in his own words,
+            // so he can re-arm it with wording the scope knows.
+            if (wakeScope.isUnreadable) {
+                AutopilotRunHistory.note(app, run.token, WakeScopeGate.unreadableLine(armedTask))
+                AutopilotControl.notifyUnreadableTask(app, armedTask)
             }
         }
         val firstEventAttempt = run.eventTriggered && run.attempts == 1

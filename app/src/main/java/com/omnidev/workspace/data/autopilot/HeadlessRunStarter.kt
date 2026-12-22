@@ -23,6 +23,31 @@ object HeadlessRunStarter {
         return taskPrompt.trim().take(MAX_TASK_CHARS) + "\n\nEvent: " + event
     }
 
+    /**
+     * What the armed task allows, in the run's own prompt.
+     *
+     * The owner's rule is that a step the task calls for is done and a step it does not call for is
+     * refused. Saying which steps those are, from the same derivation the gate uses, means the run
+     * knows its boundary before it acts instead of learning it from a refusal.
+     */
+    internal fun authorityLine(taskPrompt: String): String {
+        val scope = WakeScope.of(taskPrompt)
+        if (scope.isUnreadable) {
+            return "\n\nWhat this task allows: nothing. Nothing in it names a step it may take, " +
+                "so every change, command, message and payment is refused and reported."
+        }
+        val parts = scope.grants.map { (capability, targets) ->
+            val named = targets.joinToString(", ") { it.text }
+            if (named.isBlank()) {
+                capability.describe() + " (no target named, so none is allowed)"
+            } else {
+                capability.describe() + " (" + named + ")"
+            }
+        }
+        return "\n\nWhat this task allows, and only on the targets it names: " +
+            parts.joinToString("; ") + ". A step on anything else is refused and reported."
+    }
+
     suspend fun start(
         context: Context,
         sessionId: Long?,
@@ -35,7 +60,12 @@ object HeadlessRunStarter {
         taskPrompt: String,
         eventLine: String,
         applicationContext: () -> Context
-    ): String? = startPrompt(sessionId, taskPrompt, buildPrompt(taskPrompt, eventLine), applicationContext)
+    ): String? = startPrompt(
+        sessionId,
+        taskPrompt,
+        buildPrompt(taskPrompt, eventLine) + authorityLine(taskPrompt),
+        applicationContext,
+    )
 
     internal suspend fun startWakeBatch(
         context: Context,
@@ -49,8 +79,10 @@ object HeadlessRunStarter {
             first.senderLabel,
         )
         val prompt = buildPrompt(taskPrompt, eventLine) +
-            "\n\nUse the tools an in-app run uses. A step that needs the owner's approval is refused " +
-            "while he is away: report what you would have done instead of assuming it happened." +
+            "\n\nUse the tools an in-app run uses. The task above is what you are here to do, and it " +
+            "is your authority: a step the task calls for, do it without asking anyone. A step the " +
+            "task does not call for is refused and reported, so do not take it and do not pretend " +
+            "it happened." +
             events.joinToString(separator = "\n", prefix = "\nHandle the notifications in the order listed by timestamp below.\n") {
                 it.timestampMs.toString()
             }
