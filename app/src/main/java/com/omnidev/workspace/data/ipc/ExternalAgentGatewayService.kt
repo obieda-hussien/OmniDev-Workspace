@@ -455,7 +455,7 @@ class ExternalAgentGatewayService : Service() {
         // Every external task gets an isolated tool manager/session context. AgentRuntime internally
         // reuses process-wide Room and app engines, but its mutable per-run tool state is not shared
         // across concurrent connected-app tasks.
-        val runtime = AgentRuntime(applicationContext)
+        val runtime = AgentRuntime(applicationContext, restrictedEffects = true)
         // A connected app is not the owner. It holds a signature-level permission and it passed the
         // identity check, and neither says he authorised this step on this target. The run starts
         // read-only: a step that changes, runs, sends or spends is refused unless a grant he made
@@ -463,10 +463,11 @@ class ExternalAgentGatewayService : Service() {
         val effectGuard = ExternalEffectGuard(
             callerPackage = caller.packageName,
             callerAppName = caller.appName,
-            grants = ExternalApprovals.effects(applicationContext),
+            liveGrants = { ExternalApprovals.grants(applicationContext) },
             record = { line -> Log.w(TAG, line) },
             onRefusal = { refusal -> ExternalApprovals.recordRefusal(applicationContext, refusal) },
         )
+        runtime.fileToolManager.restrictedDeleteCheck = effectGuard::authorizeDelete
         runtime.toolManager.confirmationGate = effectGuard
         runtime.toolManager.wakeScopeCheck = { name, arguments -> effectGuard.checkTool(name, arguments) }
 
@@ -509,7 +510,7 @@ class ExternalAgentGatewayService : Service() {
             val modelId = runtime.settingsRepository.observeModelIdForRole(if (com.omnidev.workspace.BuildConfig.ALLOW_AGENT) ModelRole.AGENT else ModelRole.CHAT).first()
             val deepThinking = runtime.settingsRepository.observeDeepThinking().first()
             val fallbackScope = runtime.settingsRepository.observeTargetContext().first().orEmpty()
-            val scopePath = request.scopePath?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackScope
+            val scopePath = fallbackScope // A caller cannot pick the owner's file access root.
             val persona = runtime.settingsRepository.observeUserPromptContext().first()
 
             val contextBlock = if (sourceContextJson.isBlank() || sourceContextJson == "null") {

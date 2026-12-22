@@ -12,7 +12,7 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/data/autopilot/WakeScope.kt": {
-    "sha256": "6c76fbe0363a742b7fc165acdd07bea7bcac3a5118ab7ff6e964455d05790869",
+    "sha256": "9b9be68700dc1d0d147556bffb6a9775395440630fd529425905a4f4eb2bf841",
     "purpose": "Functional multilingual input matching: the verbs and negations that decide what a woken run may do without asking, English and Arabic. Never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/data/chatmedia/MediaReferenceParser.kt": {

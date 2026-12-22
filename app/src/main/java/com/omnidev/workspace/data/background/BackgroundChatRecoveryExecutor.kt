@@ -56,8 +56,8 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         run: BackgroundChatRun,
         onProgress: suspend (Progress) -> Unit
     ): Outcome {
-        val runtime = AgentRuntime(context.applicationContext)
-        runtime.fileToolManager.godModeEnabled = runtime.settingsRepository.observeGodMode().first()
+        val runtime = AgentRuntime(context.applicationContext, restrictedEffects = run.eventTriggered)
+        runtime.fileToolManager.godModeEnabled = !run.eventTriggered && runtime.settingsRepository.observeGodMode().first()
         runtime.toolManager.currentSessionId = run.sessionId
 
         val (allMessages, _) = runtime.chatRepository.loadMessages(run.sessionId)
@@ -68,34 +68,30 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         val mode = resolveMode(EventRunToolPolicy.mode(run.mode), origin.content)
         val recentHistory = allMessages.takeLast(30)
         val scope = resolveScope(runtime, run)
-        // A wake acts like an in-app run: same tools, same gates, and money it spends is his call.
-        // The only addition is the record of it, because the run history is where he reads it.
+        // A wake keeps its mode, but only reviewed reads and explicitly typed effects can dispatch.
         if (run.eventTriggered) {
             val app = context.applicationContext
             runtime.toolManager.wakeMoneyNote = { name, arguments, result ->
                 WakeMoneyLedger.note(app, run.token, name, arguments, result.isError, result.classification)
             }
-            // A wake has nobody to ask, so its authority is the task the owner armed: what the task
-            // calls for runs, what it does not is refused and written down. The scope is derived
-            // once, here, from the armed text, and the run cannot widen it afterwards.
-            // The armed text is the authority; the run's own prompt is only a fallback for a wake
-            // that no longer has one, and then only its task part, never the instructions appended
-            // to it. A wake with neither is allowed nothing.
-            val armedTask = runCatching { AutopilotControl.state(app).value.armedTaskPrompt }
-                .getOrNull()?.takeIf { it.isNotBlank() }
-                ?: origin.content.substringBefore("\n\nEvent: ")
-            val wakeScope = WakeScope.of(armedTask)
+            // Match the queued owner's task against the current armed task before granting anything.
+            val armedTask = AutopilotControl.state(app).value.takeIf { it.enabled }?.armedTaskPrompt
+            val wakeScope = WakeScope.forRun(armedTask, origin.content)
             val scopeGate = WakeScopeGate(wakeScope) { line ->
                 AutopilotRunHistory.note(app, run.token, line)
             }
+            runtime.fileToolManager.restrictedDeleteCheck = scopeGate::authorizeDelete
             runtime.toolManager.confirmationGate = scopeGate
             runtime.toolManager.wakeScopeCheck = { name, arguments -> scopeGate.checkTool(name, arguments) }
             // A task nothing in the scope recognises must never fail in silence: the run writes
             // down that it could not read the task, and the owner is told once, in his own words,
             // so he can re-arm it with wording the scope knows.
             if (wakeScope.isUnreadable) {
-                AutopilotRunHistory.note(app, run.token, WakeScopeGate.unreadableLine(armedTask))
-                AutopilotControl.notifyUnreadableTask(app, armedTask)
+                AutopilotRunHistory.note(app, run.token, WakeScopeGate.unreadableLine())
+                // Read and separately authorized notification replies need no file grant.
+                armedTask?.takeIf { WakeScope.requestsFileDeletion(it) }?.let {
+                    AutopilotControl.notifyUnreadableTask(app, it)
+                }
             }
         }
         val firstEventAttempt = run.eventTriggered && run.attempts == 1
@@ -312,8 +308,6 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
             } else {
                 settings.disabledToolNames()
             },
-            // Recovery keeps the mode it always used. A woken run is no longer narrowed to a
-            // read-only allow-list; its permissions are enforced by the gates on each tool.
             toolAccessMode = settings.toolAccessMode.name,
             originMessageId = origin.messageId,
             complete = { next ->

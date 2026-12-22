@@ -10,6 +10,7 @@ class FileToolManager(godModeEnabled: Boolean = false) : ToolManager {
     var godModeEnabled: Boolean
         get() = false
         set(value) { }
+    internal var restrictedDeleteCheck: ((DeleteFileEffect) -> ToolExecutionResult?)? = null
     @Volatile var confirmationGate: (suspend (String, String?) -> Boolean)? = null
     @Volatile var privilegedFileConfirmationGate: (suspend (com.omnidev.workspace.core.policy.ConfirmationKind, String, String?) -> Boolean)? = null
     override fun getToolDefinitions(): List<ToolDefinition> = listOf(
@@ -24,8 +25,10 @@ class FileToolManager(godModeEnabled: Boolean = false) : ToolManager {
     override suspend fun executeTool(name: String, arguments: Map<String, String>, scopePath: String?, origin: ToolOrigin?): ToolExecutionResult = withContext(Dispatchers.IO) {
         if (name !in getToolDefinitions().map { it.name }) return@withContext ToolExecutionResult("File operation is not included in Lite.", true)
         val context = com.omnidev.workspace.OmniDevApp.instance
-        if (name != "multi_read") DelegatedDocumentTools(context, confirmationGate).execute(name, arguments)?.let { return@withContext it }
-        val workspace = File(context.filesDir, "assistant_workspace").apply { mkdirs() }.canonicalFile
+        val restrictedDelete = restrictedDeleteCheck?.takeIf { name == "delete_file" }
+        if (name != "multi_read") DelegatedDocumentTools(context, confirmationGate).execute(name, arguments,
+            denyMutation = restrictedDelete != null)?.let { return@withContext it }
+        val workspace = File(context.filesDir, "assistant_workspace").canonicalFile
         val root = scopePath?.let { File(it).canonicalFile }?.takeIf { inside(it, workspace) } ?: workspace
         try {
             if (name == "multi_read") {
@@ -38,6 +41,15 @@ class FileToolManager(godModeEnabled: Boolean = false) : ToolManager {
             require(input.length <= 1024 && '\u0000' !in input)
             val file = (if (File(input).isAbsolute) File(input) else File(root, input)).canonicalFile
             require(file != root && inside(file, root)) { "Path is outside the authorized workspace." }
+            if (restrictedDelete != null) {
+                val effect = DeleteFileEffect.forDispatch(input, file)
+                    ?: return@withContext ToolExecutionResult("An exact absolute file path is required. Nothing was dispatched.", true)
+                require(file.isFile) { "Only a single existing file can be deleted." }
+                return@withContext RestrictedEffects.atDelete(effect, restrictedDelete) {
+                    if (file.delete()) ToolExecutionResult("Deleted ${effect.path}.")
+                    else ToolExecutionResult("File could not be deleted.", true)
+                }
+            }
             if (name !in setOf("read_file", "read_file_lines") && confirmationGate?.invoke("$name: ${file.relativeTo(root).path}", arguments["content"] ?: arguments["replaceSnippet"]) != true)
                 return@withContext ToolExecutionResult("File change denied. No modification was made.", true)
             when (name) {

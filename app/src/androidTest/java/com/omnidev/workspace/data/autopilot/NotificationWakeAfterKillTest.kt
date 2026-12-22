@@ -135,12 +135,15 @@ class NotificationWakeAfterKillTest {
                 )
 
                 val text = "reply-proof-" + digest.take(8)
-                val outcome = AutopilotReplySender.send(
-                    requireNotNull(service),
-                    NotificationWakeEvent("com.whatsapp", digest, System.currentTimeMillis()),
-                    ReplyGate.Decision.Allowed,
-                    text,
-                )
+                val proposed = WakeReplyEffect(WakeReplyRecipient("com.whatsapp", digest), text)
+                val mismatch = AutopilotReplySender.send(requireNotNull(service), proposed) { actual ->
+                    WakeReplyPermit.bind(ReplyGate.Decision.Allowed, actual.copy(body = "Different text"))
+                }
+                assertEquals(AutopilotReplySender.Outcome.NotAllowed, mismatch)
+
+                val outcome = AutopilotReplySender.send(requireNotNull(service), proposed) { actual ->
+                    WakeReplyPermit.bind(ReplyGate.Decision.Allowed, actual)
+                }
                 assertEquals("The send outcome was $outcome", AutopilotReplySender.Outcome.Sent, outcome)
 
                 var observed = false

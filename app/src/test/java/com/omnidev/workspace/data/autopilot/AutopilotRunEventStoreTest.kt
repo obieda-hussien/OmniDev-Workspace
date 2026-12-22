@@ -61,9 +61,9 @@ class AutopilotRunEventStoreTest {
     }
 
     @Test
-    fun theSenderAndConversationSurviveTheRoundTrip() {
+    fun theSenderConversationAndArmingStampSurviveTheRoundTrip() {
         val store = store()
-        val labelled = event.copy(senderLabel = "Riley", conversationLabel = "Design team")
+        val labelled = event.copy(senderLabel = "Riley", conversationLabel = "Design team", armedAtMs = 959L)
         store.put("token-1", labelled)
 
         assertEquals(labelled, store.take("token-1"))

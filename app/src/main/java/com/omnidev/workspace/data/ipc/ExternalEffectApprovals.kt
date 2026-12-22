@@ -2,6 +2,7 @@ package com.omnidev.workspace.data.ipc
 
 import android.content.Context
 import android.util.AtomicFile
+import com.omnidev.workspace.data.tools.DeleteFileEffect
 import java.io.File
 import java.io.FileNotFoundException
 import org.json.JSONArray
@@ -12,9 +13,8 @@ internal data class ExternalRefusal(
     val atMs: Long,
     val callerPackage: String,
     val callerAppName: String,
-    val capability: String,
-    val step: String,
-    val target: String,
+    val operation: String,
+    val effect: DeleteFileEffect?,
 )
 
 /**
@@ -29,34 +29,40 @@ internal class ExternalApprovalStore(
     private val readSnapshot: () -> String?,
     private val writeSnapshot: (String) -> Unit,
 ) {
+    @Synchronized
     fun grants(): List<ExternalEffectGrant> = decodeGrants(readSnapshot())
 
+    @Synchronized
     fun refusals(): List<ExternalRefusal> = decodeRefusals(readSnapshot())
 
+    @Synchronized
     fun addGrant(grant: ExternalEffectGrant): List<ExternalEffectGrant> {
         val next = (grants().filterNot { it == grant } + grant).takeLast(MAX_GRANTS)
         write(next, refusals())
         return next
     }
 
+    @Synchronized
     fun removeGrant(grant: ExternalEffectGrant): List<ExternalEffectGrant> {
         val next = grants().filterNot { it == grant }
         write(next, refusals())
         return next
     }
 
+    @Synchronized
     fun addRefusal(refusal: ExternalRefusal): List<ExternalRefusal> {
         val current = refusals()
         // The same app asking for the same thing is one question, not a growing list.
         val next = (listOf(refusal) + current.filterNot {
             it.callerPackage == refusal.callerPackage &&
-                it.capability == refusal.capability &&
-                it.target == refusal.target
+                it.operation == refusal.operation &&
+                it.effect == refusal.effect
         }).take(MAX_REFUSALS)
         write(grants(), next)
         return next
     }
 
+    @Synchronized
     fun clearRefusals() {
         write(grants(), emptyList())
     }
@@ -71,9 +77,8 @@ internal class ExternalApprovalStore(
                     .put("at", refusal.atMs)
                     .put("package", refusal.callerPackage)
                     .put("app", refusal.callerAppName)
-                    .put("capability", refusal.capability)
-                    .put("step", refusal.step)
-                    .put("target", refusal.target)
+                    .put("operation", refusal.operation)
+                    .put("path", refusal.effect?.path)
             )
         }
         writeSnapshot(
@@ -95,16 +100,14 @@ internal class ExternalApprovalStore(
         return (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val caller = item.optString("package").trim()
-            val capability = item.optString("capability").trim()
-            val target = item.optString("target").trim()
-            if (caller.isEmpty() || capability.isEmpty()) return@mapNotNull null
+            val operation = item.optString("operation").trim().take(MAX_OPERATION_CHARS)
+            if (caller.isEmpty() || operation.isEmpty()) return@mapNotNull null
             ExternalRefusal(
                 atMs = item.optLong("at"),
                 callerPackage = caller,
                 callerAppName = item.optString("app").trim(),
-                capability = capability,
-                step = item.optString("step").take(MAX_STEP_CHARS),
-                target = target,
+                operation = operation,
+                effect = if (operation == "delete_file") DeleteFileEffect.named(item.optString("path")) else null,
             )
         }
     }
@@ -117,7 +120,7 @@ internal class ExternalApprovalStore(
     companion object {
         const val MAX_REFUSALS = 10
         const val MAX_GRANTS = 50
-        private const val MAX_STEP_CHARS = 160
+        private const val MAX_OPERATION_CHARS = 80
     }
 }
 
@@ -130,10 +133,10 @@ internal object ExternalApprovals {
         runCatching { store(context).grants() }.getOrDefault(emptyList())
 
     fun grant(context: Context, grant: ExternalEffectGrant): List<ExternalEffectGrant> =
-        runCatching { store(context).addGrant(grant) }.getOrDefault(grants(context))
+        store(context).addGrant(grant)
 
     fun revoke(context: Context, grant: ExternalEffectGrant): List<ExternalEffectGrant> =
-        runCatching { store(context).removeGrant(grant) }.getOrDefault(grants(context))
+        store(context).removeGrant(grant)
 
     fun refusals(context: Context): List<ExternalRefusal> =
         runCatching { store(context).refusals() }.getOrDefault(emptyList())
@@ -145,9 +148,6 @@ internal object ExternalApprovals {
     fun clearRefusals(context: Context) {
         runCatching { store(context).clearRefusals() }
     }
-
-    /** The grants as the guard reads them. */
-    fun effects(context: Context): ExternalEffectGrants = ExternalEffectGrants(grants(context))
 
     @Synchronized
     private fun store(context: Context): ExternalApprovalStore {

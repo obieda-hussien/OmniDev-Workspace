@@ -13,10 +13,11 @@ class DelegatedDocumentTools(private val context: Context, private val confirm: 
     private val resolver = context.contentResolver
     private val supported = setOf("read_file", "read_file_lines", "create_file", "patch_file_content", "append_to_file", "delete_file")
 
-    suspend fun execute(name: String, args: Map<String, String>): ToolExecutionResult? = withContext(Dispatchers.IO) {
+    suspend fun execute(name: String, args: Map<String, String>, denyMutation: Boolean = false): ToolExecutionResult? = withContext(Dispatchers.IO) {
         if (name !in supported) return@withContext null
         val settings = SettingsRepository(context)
         val selected = settings.observeTargetContextUri().first() ?: return@withContext null
+        if (denyMutation) return@withContext ToolExecutionResult("This document provider does not expose a supported exact deletion target.", true)
         val tree = Uri.parse(selected)
         if (!DocumentsContract.isTreeUri(tree)) return@withContext ToolExecutionResult("Select a document folder first.", true)
         val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == tree && it.isReadPermission }

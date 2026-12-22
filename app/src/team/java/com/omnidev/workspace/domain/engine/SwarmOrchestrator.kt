@@ -43,7 +43,8 @@ class SwarmOrchestrator(
     private val streamingCompletionProvider: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? = null,
     private val smartLearningBridge: com.omnidev.workspace.data.brain.SmartLearningBridge? = null,
     private val analyticsRepository: com.omnidev.workspace.data.repository.AnalyticsRepository? = null,
-    private val teamStateStore: TeamStateEngine? = null
+    private val teamStateStore: TeamStateEngine? = null,
+    private val allowRemoteTools: Boolean = true
 ) {
 
     companion object {
@@ -124,7 +125,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
         val focusContext = try {
             if (mentionFocus.tools.isNotEmpty()) {
                 val local = if (toolAccessMode == "DISABLED") emptyList() else toolManager.getToolDefinitions().filter { it.name !in disabledToolNames }
-                val connected = if (toolAccessMode != "DISABLED" && mentionFocus.tools.any { name -> local.none { it.name == name } })
+                val connected = if (allowRemoteTools && toolAccessMode != "DISABLED" && mentionFocus.tools.any { name -> local.none { it.name == name } })
                     com.omnidev.workspace.OmniDevApp.instance.mcpRegistry.fetchAllAvailableTools().filter { it.name !in disabledToolNames }
                     else emptyList()
                 mentionFocus.validateTools((local + connected).map { it.name }.toSet())
@@ -399,7 +400,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
 
             val workerPipeline = AgentPipeline(
                 toolManager = toolManager,
-                mcpRegistry = if (task.needsConnectedTools || mentionFocus.tools.isNotEmpty()) {
+                mcpRegistry = if (allowRemoteTools && (task.needsConnectedTools || mentionFocus.tools.isNotEmpty())) {
                     com.omnidev.workspace.OmniDevApp.instance.mcpRegistry
                 } else null,
                 completionProvider = completionProvider,

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.service.notification.NotificationListenerService
 
 internal data class ReplyActionMeta(
@@ -32,22 +33,28 @@ internal object AutopilotReplySender {
 
     suspend fun send(
         service: NotificationListenerService,
-        event: NotificationWakeEvent,
-        decision: ReplyGate.Decision,
-        text: String,
+        proposed: WakeReplyEffect,
+        authorize: suspend (WakeReplyEffect) -> WakeReplyPermit?,
     ): Outcome {
-        if (decision != ReplyGate.Decision.Allowed || text.isBlank()) return Outcome.NotAllowed
+        if (!proposed.isValid()) return Outcome.NotAllowed
         // A listener that is no longer connected has no live notifications to read.
         val active = try {
             service.activeNotifications
         } catch (_: Exception) {
             return Outcome.NoLiveNotification
         }
-        val sbn = active.firstOrNull { notification ->
-            val shortcutId = notification.notification.shortcutId ?: return@firstOrNull false
-            notification.packageName == event.packageName &&
-                conversationKey(notification.packageName, shortcutId) == event.conversationDigest
-        } ?: return Outcome.NoLiveNotification
+        val sbn = active.filter { notification ->
+            val shortcutId = notification.notification.shortcutId ?: return@filter false
+            notification.user == Process.myUserHandle() &&
+                notification.packageName == proposed.recipient.packageName &&
+                conversationKey(notification.packageName, shortcutId) == proposed.recipient.conversationDigest &&
+                notification.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        }.singleOrNull() ?: return Outcome.NoLiveNotification
+        val liveRecipient = WakeReplyRecipient(
+            sbn.packageName,
+            conversationKey(sbn.packageName, requireNotNull(sbn.notification.shortcutId)),
+        )
+        val actual = WakeReplyEffect(liveRecipient, proposed.body)
         val replyActions = sbn.notification.actions.orEmpty()
             .filter { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY }
         val metas = replyActions.map { action ->
@@ -68,13 +75,17 @@ internal object AutopilotReplySender {
         val remoteInputs = action.remoteInputs ?: return Outcome.NoReplyAction
         val freeForm = remoteInputs.filter { it.allowFreeFormInput && it.resultKey.isNotBlank() }
         val resultKey = freeForm.singleOrNull()?.resultKey ?: return Outcome.NoReplyAction
-        val intent = android.content.Intent()
-        val bundle = Bundle()
-        bundle.putCharSequence(resultKey, text)
-        RemoteInput.addResultsToIntent(remoteInputs, intent, bundle)
+        val replyIntent = action.actionIntent ?: return Outcome.NoReplyAction
+        val permit = authorize(proposed) ?: return Outcome.NotAllowed
         return try {
-            action.actionIntent.send(service, 0, intent)
-            Outcome.Sent
+            val sent = permit.dispatch(actual) { approved ->
+                val intent = android.content.Intent()
+                val bundle = Bundle()
+                bundle.putCharSequence(resultKey, approved.body)
+                RemoteInput.addResultsToIntent(remoteInputs, intent, bundle)
+                replyIntent.send(service, 0, intent)
+            }
+            if (sent) Outcome.Sent else Outcome.NotAllowed
         } catch (_: PendingIntent.CanceledException) {
             Outcome.NoLiveNotification
         } catch (_: SecurityException) {
