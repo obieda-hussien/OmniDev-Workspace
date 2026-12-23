@@ -16,10 +16,12 @@ import com.omnidev.workspace.data.vision.VisualFrameRegistry
 import com.omnidev.workspace.data.vision.VisualTapPolicy
 import com.omnidev.workspace.data.tools.evaluate
 import com.omnidev.workspace.data.tools.nodeStateHolds
+import com.omnidev.workspace.domain.engine.RunObjective
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -610,11 +612,17 @@ Available actions:
             x = x?.trim()?.toFloatOrNull(),
             y = y?.trim()?.toFloatOrNull()
         )) {
-            is VisualTapPolicy.Verdict.Refused -> return ToolExecutionResult(
-                "Refused: tap_image at (${x ?: "?"}, ${y ?: "?"}) - ${verdict.reason}. " +
-                    "Take a fresh screenshot with visual_inspector, then tap again.",
-                isError = true
-            )
+            is VisualTapPolicy.Verdict.Refused -> {
+                // Which of the user's own words this step broke, when the pipeline carried them.
+                val objective = RunObjective.textIn(currentCoroutineContext())
+                    ?.let { " This step was for the run's objective \"$it\"." }
+                    .orEmpty()
+                return ToolExecutionResult(
+                    "Refused: tap_image at (${x ?: "?"}, ${y ?: "?"}) - ${verdict.reason}.$objective " +
+                        "Take a fresh screenshot with visual_inspector, then tap again.",
+                    isError = true
+                )
+            }
             is VisualTapPolicy.Verdict.Target -> {
                 alreadyTrue(postcondition)?.let { return it }
                 if (!service.tapAtCoordinates(verdict.x, verdict.y)) {

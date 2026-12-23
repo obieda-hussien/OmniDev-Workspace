@@ -423,8 +423,10 @@ When improving: keep every other sentence, the structure, the language and the l
             val denied = requiredTools.firstOrNull { it in disabledToolNames || toolEligibility?.invoke(it) != null }
             send(AgentEvent.ToolExecution("learned_routine", mapOf("routine_id" to routine.id, "action" to "run"), 0))
             val result = if (denied != null) ToolExecutionResult("Routine requires disabled tool: $denied", true) else
-                toolManager.executeTool("learned_routine", mapOf("action" to "run", "routine_id" to routine.id,
-                    "parameters" to kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.serializer<Map<String, String>>(), parameters)), scopePath)
+                withRunObjective(routingObjective) {
+                    toolManager.executeTool("learned_routine", mapOf("action" to "run", "routine_id" to routine.id,
+                        "parameters" to kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.serializer<Map<String, String>>(), parameters)), scopePath)
+                }
             send(AgentEvent.ToolResult("learned_routine", result.output.substringBefore("\nCheckpoint:"), result.isError, 0,
                 classification = result.classification, successfulCallMayHaveSideEffects = !result.isError))
             phase(AgentExecutionPhase.REPORT, "Local routine · 0 model tokens")
@@ -1310,6 +1312,7 @@ When improving: keep every other sentence, the structure, the language and the l
         results: List<ToolExecutionResult>,
         runCatalog: RunToolCatalog,
         scopePath: String,
+        objective: String,
         journal: ToolDispatchJournal,
         run: SearchFallbackRun,
         recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder?,
@@ -1342,9 +1345,11 @@ When improving: keep every other sentence, the structure, the language and the l
         val fallbackCall = ToolCall("${calls[index].id}#fallback", plan.name, plan.arguments)
         recorder?.requested(listOf(fallbackCall))
         val raw = try {
-            withTimeoutOrNull(60_000) {
-                toolManager.executeTool(plan.name, plan.arguments, scopePath, ToolOrigin("agent_run", ""))
-            } ?: ToolExecutionResult("Fallback timed out.", true, classification = "TIMEOUT", retryable = true)
+            withRunObjective(objective) {
+                withTimeoutOrNull(60_000) {
+                    toolManager.executeTool(plan.name, plan.arguments, scopePath, ToolOrigin("agent_run", ""))
+                } ?: ToolExecutionResult("Fallback timed out.", true, classification = "TIMEOUT", retryable = true)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1485,7 +1490,9 @@ When improving: keep every other sentence, the structure, the language and the l
                         backend = "mcp"
                     )
                 } else {
-                    toolManager.executeTool(call.name, call.arguments, scopePath)
+                    withRunObjective(invocationMessage) {
+                        toolManager.executeTool(call.name, call.arguments, scopePath)
+                    }
                 }
                 try {
                     analyticsRepository?.recordToolUsage(
@@ -1548,7 +1555,7 @@ When improving: keep every other sentence, the structure, the language and the l
             authorize = { call -> toolCallEligibility?.invoke(call) ?: toolEligibility?.invoke(call.name) },
             dispatch = { call -> executeOne(call).also { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } })
         // A failing public search continues on the app's own web search rather than ending the run.
-        val substituted = withSearchFallback(calls, results, runCatalog, scopePath, dispatchJournal, runCatalog.searchFallback, recorder)
+        val substituted = withSearchFallback(calls, results, runCatalog, scopePath, invocationMessage, dispatchJournal, runCatalog.searchFallback, recorder)
         // Calls that never reached dispatch (preflight blocked) are recorded as not executed, not left PENDING.
         calls.forEachIndexed { i, call -> substituted.results.getOrNull(i)?.let { recorder?.completed(call, it.output, it.isError, it.classification, it.verification) } }
         return substituted.copy(notDispatched = dispatchJournal.notDispatched(calls.map { it.id }))
