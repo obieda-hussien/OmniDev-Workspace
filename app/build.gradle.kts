@@ -22,15 +22,31 @@ fun omniSetting(name: String): String? =
         ?: omniLocalProperties.getProperty(name)
 
 /**
- * The version he installs, taken from CI so two builds are two versions.
+ * The version he installs, taken from the CI run so two builds are two versions.
  *
  * Android will not install an APK over one with a higher versionCode, and a build that keeps
- * versionCode 1 for ever cannot replace the build before it. CI passes the workflow run number, which
- * only ever goes up, and the same number is in the delivered file name so he can tell two APKs apart
- * without opening either. A local build keeps 1 / "1.0" so nothing changes for a developer build.
+ * versionCode 1 for ever cannot replace the build before it. The number comes from the workflow run,
+ * which only ever goes up, and the delivered file name carries the version read back out of the APK.
+ * A local build keeps 1 / "1.0" so nothing changes for a developer build.
+ *
+ * It is read from the environment GitHub already sets rather than from a flag, so a new CI job cannot
+ * forget to pass it. In CI with no run number the build fails instead of falling back to 1: an APK
+ * named after a version it does not carry reaches him as INSTALL_FAILED_VERSION_DOWNGRADE and reads
+ * like a signing problem.
  */
-val omniVersionCode = omniSetting("omniVersionCode")?.toIntOrNull() ?: 1
-val omniVersionName = omniSetting("omniVersionName")?.takeIf { it.isNotBlank() } ?: "1.0"
+val omniCiRun = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
+val omniInCi = System.getenv("GITHUB_ACTIONS") == "true"
+if (omniInCi && omniCiRun == null) {
+    throw GradleException(
+        "GITHUB_RUN_NUMBER is not set: every CI build must carry the workflow run number as its " +
+            "versionCode so it installs over the last one."
+    )
+}
+val omniVersionCode = (omniSetting("omniVersionCode") ?: omniCiRun ?: "1").toIntOrNull()
+    ?: throw GradleException("omniVersionCode must be a number")
+val omniVersionName = omniSetting("omniVersionName")?.takeIf { it.isNotBlank() }
+    ?: omniCiRun?.let { "1.0.$it" }
+    ?: "1.0"
 
 val omniSharedDebugSigning = listOf(
     "OMNI_SHARED_DEBUG_STORE_FILE",
@@ -226,6 +242,9 @@ android {
             // move admin onto the base applicationId, and do not reorder the flavors.
             applicationIdSuffix = ".admin"
             // applicationIdSuffix = ".admin"
+            // The installed manifest reads 1.0.N-admin while the delivered file reads 1.0.N. Both are
+            // right: the suffix names the variant, the file name is what he reads. Do not remove it to
+            // make the two match, and do not move it onto the base version name.
             versionNameSuffix   = "-admin"
             resValue("string", "app_name", "OmniDev Admin")
 
