@@ -19,7 +19,9 @@ class FinishGate(
     private val state: RunState,
     private val policy: FinalizationPolicy,
     private val identity: RunIdentity,
-    private val maxRejections: Int = policy.maxRejections
+    private val maxRejections: Int = policy.maxRejections,
+    /** The run's one requirement authority; the verifier only evaluates against it. */
+    private val contract: CompletionContract = CompletionContract.fromFlags(policy.requireExecution, policy.requireAction)
 ) {
     internal var planProblems: () -> List<String> = { emptyList() }
     internal var additionalProblems: () -> List<String> = { emptyList() }
@@ -31,8 +33,8 @@ class FinishGate(
 
     private fun context() = VerificationContext(
         runId = identity.runId, workerId = identity.workerId, evidence = ledger.snapshot(),
-        requireExecution = policy.requireExecution, taskCriteria = state.taskCriteria,
-        requireAction = policy.requireAction, planProblems = planProblems(),
+        contract = contract, taskCriteria = state.taskCriteria,
+        planProblems = planProblems(),
         readContentEvidence = ledger.readContentEvidenceByCiteId()
     )
 

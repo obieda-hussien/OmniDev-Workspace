@@ -34,6 +34,8 @@ class FinishRuntime private constructor(
     val identity: RunIdentity,
     private val profile: ModelExecutionProfile,
     private val policy: FinalizationPolicy,
+    /** The run's one requirement authority, built once in [create] and never recomputed. */
+    val contract: CompletionContract,
     val ledger: RunEvidenceLedger,
     private val state: RunState,
     private val gate: FinishGate,
@@ -238,13 +240,11 @@ class FinishRuntime private constructor(
                 taskKind = FinalizationPolicy.resolveTaskKind(signals, requestedIdentity.taskKind)
             )
             val profile = ModelExecutionProfile.resolve(modelId, enableModelProfiles)
-            val basePolicy = FinalizationPolicy.decide(signals, isWorker, toolsAvailable, identity)
-            val policy = if (com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.readmeRepository(goal) != null ||
-                com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.followupRepository(goal) != null ||
-                com.omnidev.workspace.domain.engine.DeviceWorkflow.tracked(goal) || com.omnidev.workspace.domain.engine.DeviceWorkflow.orderedParts(goal).isNotEmpty())
-                basePolicy.copy(enforce = true, requireExecution = true) else basePolicy
+            // One authority for this run's requirements; every consumer below only reads it.
+            val contract = CompletionContract.forRun(goal, signals, isWorker, toolsAvailable, identity)
+            val policy = FinalizationPolicy.of(contract)
             val ledger = RunEvidenceLedger(identity.runId, identity.workerId)
-            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution, originalRequest)
+            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution, originalRequest, contract)
             // Only runs bound by the finish protocol become persistent tasks; plain chat never touches the task store.
             val recorder = if (store != null && policy.enforce) {
                 identity.resume?.let { ledger.restore(it) }
@@ -256,8 +256,8 @@ class FinishRuntime private constructor(
                     resumeClaimed = identity.resumeClaimed,
                     deferInitialPlan = identity.resume == null && PlanningTrigger.complex(goal, identity.acceptance)).also { it.start(goal) }
             } else null
-            val runtime = FinishRuntime(identity, profile, policy, ledger, state,
-                FinishGate(ledger, state, policy, identity, profile.maxFinishRejections), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)
+            val runtime = FinishRuntime(identity, profile, policy, contract, ledger, state,
+                FinishGate(ledger, state, policy, identity, profile.maxFinishRejections, contract), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)
             ledger.fin = runtime
             return runtime
         }

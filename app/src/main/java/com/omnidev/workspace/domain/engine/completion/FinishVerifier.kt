@@ -55,14 +55,27 @@ data class VerificationContext(
     val runId: String,
     val workerId: String?,
     val evidence: List<EvidenceRef>,
-    val requireExecution: Boolean,
+    /** What this run must prove. The verifier reads it and never adds to it. */
+    val contract: CompletionContract,
     /** Task acceptance items; they are numbered A1..An in order. */
     val taskCriteria: List<String> = emptyList(),
-    val requireAction: Boolean = false,
     val planProblems: List<String> = emptyList(),
     /** Typed read-content proofs, keyed by the same cite id as their EvidenceRef. */
     val readContentEvidence: Map<String, ReadContentEvidence> = emptyMap()
-)
+) {
+    /** Callers that already decided the two requirements upstream state them as the contract. */
+    constructor(
+        runId: String,
+        workerId: String?,
+        evidence: List<EvidenceRef>,
+        requireExecution: Boolean,
+        taskCriteria: List<String> = emptyList(),
+        requireAction: Boolean = false,
+        planProblems: List<String> = emptyList(),
+        readContentEvidence: Map<String, ReadContentEvidence> = emptyMap()
+    ) : this(runId, workerId, evidence, CompletionContract.fromFlags(requireExecution, requireAction),
+        taskCriteria, planProblems, readContentEvidence)
+}
 
 data class Evaluation(
     val accepted: Boolean,
@@ -107,13 +120,13 @@ object FinishVerifier {
         val ok = ownedEvidence.filter { it.outcome == Outcome.OK && it.tool != "discover_tools" }
 
         // 2. Runtime-owned baseline criteria.
-        if (ctx.requireExecution) {
+        if (ctx.contract.requiresToolExecution) {
             val met = ok.isNotEmpty()
             results += CriterionResult(AcceptanceCriterion("R1", "At least one tool call really succeeded", AcceptanceCriterion.Source.RUNTIME), met,
                 ok.takeLast(3).map { it.citeId }, if (met) null else "no successful tool call exists in this run")
             if (!met) problems += "no successful tool call exists in this run, so nothing was actually executed"
         }
-        if (ctx.requireAction) {
+        if (ctx.contract.requiresImplementation) {
             val acted = ok.filter { it.kind == EvidenceKinds.Kind.MUTATION || it.kind == EvidenceKinds.Kind.ACTION }
             // A run that tapped and missed did not "only read", so name the action that did not land.
             val missed = if (acted.isEmpty()) deviceActionMiss(ownedEvidence) else null
