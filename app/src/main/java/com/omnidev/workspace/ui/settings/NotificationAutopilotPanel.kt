@@ -119,7 +119,13 @@ internal fun NotificationAutopilotDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AutopilotControls()
-                Text("Local alerts only. No replies are sent. No message content is saved.")
+                // The first sentence he reads, two lines above the wake history. It has to be true:
+                // a woken run can send its reply, and Recent wakes keeps the opening of that reply.
+                Text(
+                    "It works from notifications on this phone. A woken run can send its reply into the " +
+                        "conversation when your armed task allows it, and what it did is kept in Recent " +
+                        "wakes - including the opening of that reply - so you can check it."
+                )
                 if (request != null) {
                     Text("WhatsApp: ${request.label}")
                     if (request.requestedAutoReply) {
@@ -362,24 +368,14 @@ private fun AutopilotControls() {
         }
     }
     if (wakes.isNotEmpty()) {
-        Text("Recent wakes")
-        wakes.forEach { entry ->
-            val who = entry.conversationLabel?.let { "$it on ${appName(entry.packageName)}" }
-                ?: appName(entry.packageName)
-            Text("$who • ${formatAutopilotTime(entry.startedAtMs)}")
-            val late = if (entry.lateByMs > 0) " • late by ${entry.lateByMs / 60_000L} min" else ""
-            val detail = entry.detail.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-            Text("${wakeOutcomeLabel(entry.outcome)}$late$detail")
-            if (entry.outcome == AutopilotRunHistoryStore.RUNNING) {
-                TextButton(
-                    onClick = {
-                        BackgroundChatRuntime.ensureStarted(context)
-                        BackgroundChatRuntime.cancel(entry.token)
-                        wakes = AutopilotRunHistory.read(context)
-                    },
-                ) { Text("Stop this wake") }
-            }
-        }
+        WakeHistoryRows(
+            entries = wakes,
+            onStop = { token ->
+                BackgroundChatRuntime.ensureStarted(context)
+                BackgroundChatRuntime.cancel(token)
+                wakes = AutopilotRunHistory.read(context)
+            },
+        )
     }
     // What connected apps asked for and did not get, and what he has allowed them. A refusal is a
     // question he is being asked, so it is shown here with the app, the step and the target, and the
@@ -434,6 +430,47 @@ private fun AutopilotControls() {
 }
 
 private const val AUTOPILOT_TASK_CHARS = 2_000
+
+/**
+ * The recent wakes, as the owner reads them. Its own composable so a test can render one and look at it:
+ * the line carries what the run noted, what it ended with, and the reply verdict, and how much of that
+ * fits is a question about the pixels, not about the string.
+ */
+@Composable
+internal fun WakeHistoryRows(
+    entries: List<WakeHistoryEntry>,
+    onStop: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Recent wakes")
+        entries.forEach { entry ->
+            val who = entry.conversationLabel?.let { "$it on ${appName(entry.packageName)}" }
+                ?: appName(entry.packageName)
+            Text("$who • ${formatAutopilotTime(entry.startedAtMs)}")
+            Text(wakeLine(entry))
+            if (entry.outcome == AutopilotRunHistoryStore.RUNNING) {
+                TextButton(onClick = { onStop(entry.token) }) { Text("Stop this wake") }
+            }
+        }
+    }
+}
+
+/**
+ * One entry as the owner reads it: the outcome and how late it was, then what the run noted while it
+ * went - what it spent, what the scope gate refused - and then how it ended. What the run noted comes
+ * first because a charge cannot be undone by reading it later.
+ */
+internal fun wakeLine(entry: WakeHistoryEntry): String {
+    val late = if (entry.lateByMs > 0) " • late by ${entry.lateByMs / 60_000L} min" else ""
+    val detail = listOf(entry.notes, entry.detail)
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+        .takeIf { it.isNotBlank() }
+        ?.let { " • $it" }
+        .orEmpty()
+    return "${wakeOutcomeLabel(entry.outcome)}$late$detail"
+}
 
 private fun wakeOutcomeLabel(outcome: String): String = when (outcome) {
     AutopilotRunHistoryStore.RUNNING -> "Running"

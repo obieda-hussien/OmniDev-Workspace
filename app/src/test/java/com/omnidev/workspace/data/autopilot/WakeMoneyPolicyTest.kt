@@ -1,7 +1,9 @@
 package com.omnidev.workspace.data.autopilot
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -20,7 +22,8 @@ class WakeMoneyPolicyTest {
             isError = false,
             classification = null,
         )
-        assertEquals("Spent: 250 (pay via headless_browser)", line)
+        // A bare number says its units are not stated, so the line never implies a currency it was not given.
+        assertEquals("Spent: 250 (pay via headless_browser) (units not stated)", line)
     }
 
     @Test
@@ -125,14 +128,21 @@ class WakeMoneyPolicyTest {
             isError = false,
             classification = null,
         )
-        assertEquals("Spent: 300 (ادفع via ui_automation)", line)
+        assertEquals("Spent: 300 (ادفع via ui_automation) (units not stated)", line)
     }
 
     @Test
     fun amountsAreReadAsWholeUnitsFromMoneyArguments() {
-        assertEquals(1250L, WakeMoneyPolicy.amountIn(mapOf("total" to "1,250.00 EGP")))
-        assertEquals(0L, WakeMoneyPolicy.amountIn(mapOf("amount" to "0")))
-        assertNull(WakeMoneyPolicy.amountIn(mapOf("timeout_ms" to "3000")))
-        assertNull(WakeMoneyPolicy.amountIn(mapOf("amount" to "no numbers here")))
+        assertEquals("1,250.00 EGP", WakeMoneyPolicy.amountText(mapOf("total" to "1,250.00 EGP")))
+        assertEquals("$40", WakeMoneyPolicy.amountText(mapOf("amount" to "$40")))
+        assertEquals("0", WakeMoneyPolicy.amountText(mapOf("amount" to "0")))
+        assertFalse(WakeMoneyPolicy.amountHasUnits("0"))
+        assertTrue(WakeMoneyPolicy.amountHasUnits("149.00 EGP"))
+        assertTrue(WakeMoneyPolicy.amountHasUnits("$40"))
+        assertNull(WakeMoneyPolicy.amountText(mapOf("timeout_ms" to "3000")))
+        assertNull(WakeMoneyPolicy.amountText(mapOf("amount" to "no numbers here")))
+        // A long value still states its units beside the number; dropping to a bare number would put the
+        // reader back where this line started.
+        assertEquals("149.00 EGP", WakeMoneyPolicy.amountText(mapOf("amount" to "149.00 EGP incl. shipping and tax")))
     }
 }
