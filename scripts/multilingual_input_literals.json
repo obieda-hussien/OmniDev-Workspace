@@ -148,8 +148,8 @@
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/LauncherExecutionLedger.kt": {
-    "sha256": "4bf2d95a4387dbd72119f6171e52412d7371f32c4c03dc03ae868c16eb9a6dc2",
-    "purpose": "Functional Arabic input matching for Launcher execution intent and negation; never display prose."
+    "sha256": "f3c99b633aa996f537c8001ffd360ef758c25e961caaac7af6d757d599338f24",
+    "purpose": "Functional Arabic input matching for Launcher execution intent, folder forms and negation; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/LocalSpecialistAdvice.kt": {
     "sha256": "0b364b81f6001440b4c41981a994421f476a457831464edbc2ece425e5abe9d5",

@@ -413,7 +413,8 @@ When improving: keep every other sentence, the structure, the language and the l
         val learnedTool = (toolManager as? CompositeToolManager)?.learnedRoutineTool
             ?.takeUnless { "learned_routine" in disabledToolNames }
         // This path precedes provider selection, API key reads, memory retrieval and prompt compilation.
-        val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingContext).requiresAction
+        // This turn's objective decides replay, exactly as it decides the ledger below.
+        val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingObjective, routingContext).requiresAction
         val localMatch = if (localRoutineEligible(routingObjective, launcherReplayNeedsEvidence, mentionFocus,
                 steering, workerPersona, runIdentity, toolCallEligibility, userAttachments, toolAccessMode))
             learnedTool?.let { com.omnidev.workspace.data.routines.RoutineMatcher.match(userMessage, it.hub.store.list()) } else null
