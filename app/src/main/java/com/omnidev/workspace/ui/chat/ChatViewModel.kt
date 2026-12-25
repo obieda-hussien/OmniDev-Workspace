@@ -1443,8 +1443,7 @@ class ChatViewModel(
             if (alreadyEnded) it.copy(
                 isProcessing = false, canSteer = false,
                 agentStatus = null,
-                streamingContent = null,
-                errorMessage = USER_STOPPED_MESSAGE
+                streamingContent = null
             ) else it.copy(
                 messages = it.messages + status,
                 messageConsoleEntries = if (console.isNotEmpty())
@@ -1619,7 +1618,9 @@ class ChatViewModel(
                 chatRepository?.updateRun(rowId, delivered, runEntries, titleSessionId = sessionId)
                 Unit
             }
-            recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.completed())
+            // The fallback for a run that never emitted a final answer. It cannot outrank an ending the
+            // runtime decided: a gate that refused to verify the completion has already written one.
+            recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.assumedCompleted())
 
             if (runId == activeRunId.get()) {
                 _uiState.update {

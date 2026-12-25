@@ -16,9 +16,16 @@ data class RunOutcome(val kind: Kind, val detail: String? = null) {
      * person's own stop outranks everything.
      */
     enum class Kind(val label: String, val rank: Int) {
+        /**
+         * The stream ended without a final answer, so the chat path records a normal finish. It is the
+         * weakest claim here: it must never outrank an ending the runtime actually decided, which is why
+         * it ranks below an interruption.
+         */
+        UNCONFIRMED_COMPLETED(RunEnding.COMPLETED, 0),
         INTERRUPTED(RunEnding.INTERRUPTED, 1),
-        COMPLETED(RunEnding.COMPLETED, 2),
-        FAILED(RunEnding.FAILED, 3),
+        FAILED(RunEnding.FAILED, 2),
+        /** A verified completion is the run's ending; a failure that arrives after it is post-run. */
+        COMPLETED(RunEnding.COMPLETED, 3),
         STOPPED_BY_USER(RunEnding.STOPPED_BY_USER, 4)
     }
 
@@ -26,6 +33,12 @@ data class RunOutcome(val kind: Kind, val detail: String? = null) {
 
     companion object {
         fun completed() = RunOutcome(Kind.COMPLETED)
+
+        /**
+         * The chat path's fallback for a run that never emitted a final answer. It says "nothing stopped
+         * this", not "the runtime verified it", and it loses to every ending that was actually decided.
+         */
+        fun assumedCompleted() = RunOutcome(Kind.UNCONFIRMED_COMPLETED)
         fun interrupted(detail: String? = null) = RunOutcome(Kind.INTERRUPTED, detail)
         fun stoppedByUser() = RunOutcome(Kind.STOPPED_BY_USER)
 

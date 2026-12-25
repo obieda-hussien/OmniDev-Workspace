@@ -20,6 +20,28 @@ class RunOutcomeLedgerTest {
         assertEquals(RunOutcome.Kind.COMPLETED, ledger.standing(1L)!!.kind)
     }
 
+    @Test fun theChatFallbackCannotTurnAnUnverifiedRunIntoACompletedOne() {
+        val ledger = RunOutcomeLedger()
+        // The gate refused to verify the completion, so the final answer writes the interruption...
+        assertEquals(RunEnding.INTERRUPTED, ledger.resolve(5L, RunOutcome.interrupted("unverified completion"))!!.label)
+        // ...and the chat path's fallback, which exists for runs that never emitted a final answer,
+        // must not overwrite it. This is the false ending 617-622 removed.
+        assertEquals(RunEnding.INTERRUPTED, ledger.resolve(5L, RunOutcome.assumedCompleted())!!.label)
+        assertEquals(RunEnding.INTERRUPTED, ledger.standing(5L)!!.label)
+    }
+
+    @Test fun aRealErrorStillTurnsAnAssumedCompletionIntoAFailure() {
+        val ledger = RunOutcomeLedger()
+        ledger.resolve(6L, RunOutcome.assumedCompleted())
+        assertEquals(RunEnding.FAILED, ledger.resolve(6L, RunOutcome(RunOutcome.Kind.FAILED, "tool_failure"))!!.label)
+    }
+
+    @Test fun aVerifiedCompletionSurvivesAFailureThatArrivesAfterIt() {
+        val ledger = RunOutcomeLedger()
+        ledger.resolve(8L, RunOutcome.completed())
+        assertEquals(RunEnding.COMPLETED, ledger.resolve(8L, RunOutcome(RunOutcome.Kind.FAILED, "cleanup"))!!.label)
+    }
+
     @Test fun aMoreSpecificEndingReplacesAGenericOneWhateverTheEventOrder() {
         val ledger = RunOutcomeLedger()
         ledger.resolve(4L, RunOutcome.interrupted("unverified completion"))
