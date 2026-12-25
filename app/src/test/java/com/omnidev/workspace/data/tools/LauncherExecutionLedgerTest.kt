@@ -18,6 +18,42 @@ class LauncherExecutionLedgerTest {
         assertTrue(LauncherExecutionLedger("رتب التطبيقات والمجلدات على الشاشة\nابدء يالا").requiresAction)
         assertFalse(LauncherExecutionLedger("رتب التطبيقات بس متنفذش").requiresAction)
     }
+    /**
+     * #552: the ledger used to be built from the last 2,400 characters of recent intent plus the
+     * objective, so a Launcher sentence from an earlier turn could end an unrelated run on
+     * "Launcher changes remain unverified". Only this turn's objective may ask for Launcher work.
+     */
+    @Test fun anEarlierLauncherTurnDoesNotMakeThisTurnALauncherTask() {
+        val ledger = LauncherExecutionLedger(
+            "إيه حالة الجو النهاردة؟",
+            "رتب اللانشر و نزل التطبيقات في مجلدات"
+        )
+        assertTrue("the earlier turn did mention the Launcher", ledger.earlierTurnMentionsLauncher())
+        assertFalse(ledger.requiresAction)
+        assertFalse(ledger.needsActionGuidance)
+        assertNull(ledger.completionFeedback())
+        assertNull(ledger.checkTool("run_terminal", mapOf("command" to "ls")))
+    }
+
+    @Test fun theGenericAppsWordAloneIsNotALauncherRequest() {
+        assertFalse(LauncherExecutionLedger("رتب التطبيقات").requiresAction)
+        assertTrue(LauncherExecutionLedger("رتب التطبيقات والمجلدات على الشاشة").requiresAction)
+    }
+
+    @Test fun anExplanatoryLauncherQuestionStaysAQuestion() {
+        val ledger = LauncherExecutionLedger("إزاي أرتب اللانشر؟", "رتب اللانشر")
+        assertFalse(ledger.requiresAction)
+        assertNull(ledger.completionFeedback())
+    }
+
+    @Test fun aGenuineLauncherRequestWithNoMutationStillEndsOnTheLauncherReason() {
+        val ledger = LauncherExecutionLedger("Arrange my home screen into folders")
+        assertTrue(ledger.needsActionGuidance)
+        repeat(3) { assertNotNull(ledger.completionFeedback()) }
+        assertTrue(ledger.exhausted)
+        assertTrue(ledger.failureMessage().startsWith("Launcher changes remain unverified"))
+    }
+
     @Test fun readsAndShellFilesCannotCompleteOrganization() {
         val ledger = LauncherExecutionLedger("Organize launcher home screen")
         ledger.observe("omni_link", args("launcher.health"), outcome(JSONObject().put("ready", true)), false)
