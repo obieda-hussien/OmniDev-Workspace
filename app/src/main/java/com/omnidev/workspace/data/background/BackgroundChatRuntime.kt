@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.omnidev.workspace.MainActivity
 import com.omnidev.workspace.R
 import com.omnidev.workspace.data.autopilot.AutopilotControl
+import com.omnidev.workspace.data.autopilot.AutopilotReplyReport
 import com.omnidev.workspace.data.autopilot.AutopilotReplySender
 import com.omnidev.workspace.data.autopilot.AutopilotRunHistory
 import com.omnidev.workspace.data.autopilot.AutopilotWakeRun
@@ -383,9 +384,16 @@ object BackgroundChatRuntime {
         if (terminal.isTerminal && run.eventTriggered) {
             AutopilotRunHistory.finish(context, run.token, terminal.state, error ?: text)
             NotificationAutopilot.onRunFinished(context, run.token, terminal.state, error) {
-                if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
+                val outcome = if (terminal.state == BackgroundChatRun.STATE_COMPLETED && !replyCandidate.isNullOrBlank()) {
                     deliverReply(context, run, replyCandidate)
-                } else false
+                } else null
+                // The reply verdict belongs in the same line as the ending: a wake whose reply never
+                // left the phone must not read as a normal finish.
+                if (outcome != null) {
+                    AutopilotRunHistory.finish(context, run.token, terminal.state,
+                        AutopilotReplyReport.detail(outcome, error ?: text))
+                }
+                AutopilotReplyReport.mapped(outcome)
             }
         }
         runCatching { BackgroundChatWatchdogWorker.cancel(context, run.token) }
@@ -416,23 +424,20 @@ object BackgroundChatRuntime {
         return terminal
     }
 
-    private suspend fun deliverReply(context: Context, run: BackgroundChatRun, text: String): Boolean {
-        val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return false
+    /** What actually happened to the reply. Null means this run had no reply to attempt. */
+    private suspend fun deliverReply(
+        context: Context,
+        run: BackgroundChatRun,
+        text: String,
+    ): AutopilotReplySender.Outcome? {
+        val event = AutopilotWakeRun.runEventStore(context).take(run.token) ?: return null
         val effect = WakeReplyEffect(WakeReplyRecipient(event.packageName, event.conversationDigest), text)
         val service = NotificationAutopilot.listenerService()
-        val result = if (service == null) AutopilotReplySender.Outcome.NoLiveNotification else {
+        return if (service == null) AutopilotReplySender.Outcome.NoLiveNotification else {
             AutopilotReplySender.send(service, effect) { actual ->
                 AutopilotWakeRun.authorizeReply(context, event.armedAtMs, actual)
             }
         }
-        val reason = when (result) {
-            AutopilotReplySender.Outcome.Sent -> "Sent reply: current armed task allowed this exact conversation and outgoing text."
-            AutopilotReplySender.Outcome.NotAllowed -> "Refused reply: the current armed task does not authorize this exact reply."
-            AutopilotReplySender.Outcome.NoLiveNotification -> "Refused reply: no single live notification for the watched conversation."
-            AutopilotReplySender.Outcome.NoReplyAction -> "Refused reply: no single supported reply action on the live notification."
-        }
-        AutopilotRunHistory.note(context, run.token, reason)
-        return true
     }
 
     private fun openChatIntent(context: Context, run: BackgroundChatRun): PendingIntent {
