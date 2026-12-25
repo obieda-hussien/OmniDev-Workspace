@@ -29,10 +29,10 @@ class AutopilotReplyReportTest {
         )
         for ((outcome, reason) in refusals) {
             val detail = AutopilotReplyReport.detail(outcome, runLine)
-            assertEquals(outcome.name, reason, AutopilotReplyReport.reason(outcome))
+            assertEquals(outcome.toString(), reason, AutopilotReplyReport.reason(outcome))
             assertTrue(detail, detail.startsWith(reason))
             assertTrue(detail, detail.endsWith(runLine))
-            assertTrue(outcome.name, AutopilotReplyReport.mapped(outcome))
+            assertTrue(outcome.toString(), AutopilotReplyReport.mapped(outcome))
         }
     }
 
