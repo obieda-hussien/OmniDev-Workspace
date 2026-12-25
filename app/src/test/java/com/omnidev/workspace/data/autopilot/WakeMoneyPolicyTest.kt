@@ -130,9 +130,10 @@ class WakeMoneyPolicyTest {
 
     @Test
     fun amountsAreReadAsWholeUnitsFromMoneyArguments() {
-        assertEquals(1250L, WakeMoneyPolicy.amountIn(mapOf("total" to "1,250.00 EGP")))
-        assertEquals(0L, WakeMoneyPolicy.amountIn(mapOf("amount" to "0")))
-        assertNull(WakeMoneyPolicy.amountIn(mapOf("timeout_ms" to "3000")))
-        assertNull(WakeMoneyPolicy.amountIn(mapOf("amount" to "no numbers here")))
+        assertEquals("1,250.00 EGP", WakeMoneyPolicy.amountText(mapOf("total" to "1,250.00 EGP")))
+        assertEquals("$40", WakeMoneyPolicy.amountText(mapOf("amount" to "$40")))
+        assertEquals("0", WakeMoneyPolicy.amountText(mapOf("amount" to "0")))
+        assertNull(WakeMoneyPolicy.amountText(mapOf("timeout_ms" to "3000")))
+        assertNull(WakeMoneyPolicy.amountText(mapOf("amount" to "no numbers here")))
     }
 }

@@ -53,6 +53,9 @@ internal object WakeMoneyPolicy {
 
     private val NUMBER = Regex("""\d[\d,]*(?:\.\d+)?""")
 
+    /** A stated amount longer than this is not the amount; the number inside it is. */
+    private const val MAX_AMOUNT_CHARS = 24
+
     /**
      * The history line for a money step, or null when the call is not one. [isError] and
      * [classification] are the tool's own verdict: a step that did not complete never claims a charge.
@@ -69,7 +72,7 @@ internal object WakeMoneyPolicy {
             val why = classification?.takeIf { it.isNotBlank() } ?: "error"
             return "Spent: not confirmed ($why) - $what"
         }
-        val amount = amountIn(arguments)
+        val amount = amountText(arguments)
         return if (amount == null) {
             "Spent: amount not readable ($what)"
         } else {
@@ -102,12 +105,18 @@ internal object WakeMoneyPolicy {
         return " " + words.trim().replace(Regex("""\s+"""), " ") + " "
     }
 
-    /** The amount a money-named argument states, in whole units, or null when none does. */
-    internal fun amountIn(arguments: Map<String, String>): Long? =
-        AMOUNT_KEYS.asSequence()
+    /**
+     * The amount a money-named argument states, as the argument wrote it, so the line keeps the units the
+     * tool was given: "1,250.00 EGP" and "$40" rather than 1250 and 40. A bare number is not what he
+     * needs to read when the history line is the only thing left. Null when no amount argument states one.
+     */
+    internal fun amountText(arguments: Map<String, String>): String? {
+        val value = AMOUNT_KEYS.asSequence()
             .mapNotNull { key ->
                 arguments.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
             }
-            .mapNotNull { value -> NUMBER.find(value)?.value?.replace(",", "")?.toDoubleOrNull()?.toLong() }
-            .firstOrNull()
+            .firstOrNull { NUMBER.containsMatchIn(it) } ?: return null
+        val trimmed = value.trim().replace(Regex("""\s+"""), " ")
+        return if (trimmed.length <= MAX_AMOUNT_CHARS) trimmed else NUMBER.find(trimmed)?.value
+    }
 }
