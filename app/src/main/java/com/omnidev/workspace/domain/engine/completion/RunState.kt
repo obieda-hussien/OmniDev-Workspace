@@ -14,8 +14,17 @@ class RunState(
     acceptance: List<String> = emptyList(),
     private val requireExecution: Boolean = false,
     /** Immutable original user request. Steering must never overwrite this source of constraints. */
-    originalUserRequest: String = goal
+    originalUserRequest: String = goal,
+    /**
+     * What this run must prove before it may finish. It is rendered into every request so the bar cannot
+     * be lost mid-run, and it is the only source of that bar: nothing here recomputes a requirement.
+     *
+     * The default is the read-only bar for callers that hold no contract. Production always passes the
+     * run's own contract from [FinishRuntime.create]; a new production call site must do the same.
+     */
+    contract: CompletionContract = CompletionContract.fromFlags(requireExecution, false)
 ) {
+    @Volatile private var contract: CompletionContract = contract
     init { ledger.trackGoal(goal) }
 
     private val originalUserRequest: String = originalUserRequest
@@ -57,6 +66,7 @@ class RunState(
                 appendLine(originalUserRequest.trim())
                 appendLine("CURRENT GOAL (updated by steering; distinct from the original request): " + normalizedGoal.take(GOAL_CHARS))
             }
+            if (contract.enforce) appendLine("COMPLETION CONTRACT (what a 'completed' claim must prove): " + contract.summary)
             appendLine("PLAN:")
             if (acceptance.isEmpty()) {
                 appendLine(" (no acceptance items; baseline checks apply: real tool success, no unresolved failure, edits read back)")
@@ -87,6 +97,11 @@ class RunState(
         if (requireExecution && snapshot.none { it.outcome == Outcome.OK }) {
             return "No tool has succeeded yet. Make the first concrete tool call for the GOAL now; text alone does not count."
         }
+        // The bar from the contract, said before the first finish attempt rather than only after one fails:
+        // a run that only read has not done implementation work, and must not be steered to finish.
+        if (contract.requiresImplementation && snapshot.none { it.outcome == Outcome.OK && acted(it) }) {
+            return "This run must change something; a read-only result cannot be accepted. Do the first concrete non-read action for the GOAL now."
+        }
         ledger.missingSteps(goal).firstOrNull()?.let { return it }
         val missing = acceptance.indices.map { "A${it + 1}" }.filter { key ->
             declared.none { it.key == key && it.evidenceIds.isNotEmpty() }
@@ -94,6 +109,14 @@ class RunState(
         if (missing.isNotEmpty()) return "Do and prove ${missing.joinToString()}; then finish_task with 'A1 => ids' lines."
         return "If every part of the GOAL is done, call finish_task (status=completed) citing ledger ids. Otherwise do the next unfinished part."
     }
+
+    /** The run's contract only grows: steering can add a requirement, never take one away. */
+    fun raiseBar(raised: CompletionContract) {
+        contract = contract.or(raised)
+    }
+
+    private fun acted(ref: EvidenceRef): Boolean =
+        ref.kind == EvidenceKinds.Kind.MUTATION || ref.kind == EvidenceKinds.Kind.ACTION
 
     companion object {
         const val GOAL_CHARS = 1_200

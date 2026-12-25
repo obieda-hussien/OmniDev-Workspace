@@ -34,6 +34,9 @@ class FinishRuntime private constructor(
     val identity: RunIdentity,
     private val profile: ModelExecutionProfile,
     private val policy: FinalizationPolicy,
+    contract: CompletionContract,
+    /** Recomputes the contract for a new objective (used only to raise the bar on steering). */
+    private val contractFor: (String) -> CompletionContract,
     val ledger: RunEvidenceLedger,
     private val state: RunState,
     private val gate: FinishGate,
@@ -41,6 +44,13 @@ class FinishRuntime private constructor(
     /** Persistent task state for this run; null for plain chat or when no store is wired. */
     val recorder: TaskRunRecorder? = null
 ) {
+    /**
+     * The run's one requirement authority. Built once in [create] from the turn's request, then only ever
+     * raised: a steering turn that adds work raises the bar, and nothing can lower it.
+     */
+    @Volatile var contract: CompletionContract = contract
+        private set
+
     val enforce: Boolean get() = policy.enforce
     /** Verdict of the current turn; cleared at the start of every turn. */
     private var verdict: GateResult.Publish? = null
@@ -130,7 +140,17 @@ class FinishRuntime private constructor(
         if (state.goal != goal) {
             if (planner != null) planner?.redirect(goal) else recorder?.replan("steering: the user changed the objective", goal)
             state.goal = goal
+            raiseBar(goal)
         }
+    }
+
+    /** A steering turn may add work; it may never remove the bar the run already carries. */
+    private fun raiseBar(goal: String) {
+        val raised = contract.or(contractFor(goal))
+        if (raised == contract) return
+        contract = raised
+        state.raiseBar(raised)
+        gate.raiseBar(raised)
     }
 
     /** Persists the run's end (verdict or interruption) when its job completes, even on cancellation. */
@@ -238,13 +258,14 @@ class FinishRuntime private constructor(
                 taskKind = FinalizationPolicy.resolveTaskKind(signals, requestedIdentity.taskKind)
             )
             val profile = ModelExecutionProfile.resolve(modelId, enableModelProfiles)
-            val basePolicy = FinalizationPolicy.decide(signals, isWorker, toolsAvailable, identity)
-            val policy = if (com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.readmeRepository(goal) != null ||
-                com.omnidev.workspace.domain.engine.ExecutionEnvironmentContext.followupRepository(goal) != null ||
-                com.omnidev.workspace.domain.engine.DeviceWorkflow.tracked(goal) || com.omnidev.workspace.domain.engine.DeviceWorkflow.orderedParts(goal).isNotEmpty())
-                basePolicy.copy(enforce = true, requireExecution = true) else basePolicy
+            // One authority for this run's requirements; every consumer below only reads it.
+            val contractFor: (String) -> CompletionContract = { g ->
+                CompletionContract.forRun(g, IntentClassifier.analyze(g), isWorker, toolsAvailable, identity)
+            }
+            val contract = CompletionContract.forRun(goal, signals, isWorker, toolsAvailable, identity)
+            val policy = FinalizationPolicy.of(contract)
             val ledger = RunEvidenceLedger(identity.runId, identity.workerId)
-            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution, originalRequest)
+            val state = RunState(goal, ledger, identity.acceptance, policy.requireExecution, originalRequest, contract)
             // Only runs bound by the finish protocol become persistent tasks; plain chat never touches the task store.
             val recorder = if (store != null && policy.enforce) {
                 identity.resume?.let { ledger.restore(it) }
@@ -256,8 +277,8 @@ class FinishRuntime private constructor(
                     resumeClaimed = identity.resumeClaimed,
                     deferInitialPlan = identity.resume == null && PlanningTrigger.complex(goal, identity.acceptance)).also { it.start(goal) }
             } else null
-            val runtime = FinishRuntime(identity, profile, policy, ledger, state,
-                FinishGate(ledger, state, policy, identity, profile.maxFinishRejections), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)
+            val runtime = FinishRuntime(identity, profile, policy, contract, contractFor, ledger, state,
+                FinishGate(ledger, state, policy, identity, profile.maxFinishRejections, contract), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)
             ledger.fin = runtime
             return runtime
         }

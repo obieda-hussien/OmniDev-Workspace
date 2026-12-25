@@ -13,32 +13,23 @@ data class FinalizationPolicy(
     val requireAction: Boolean = false
 ) {
     companion object {
-        // Same thresholds already used by AdaptiveModeRouter ("explicit execution") and bucketKey ("exec").
-        private const val EXECUTION = 0.34f
         private const val MUTATION = 0.16f
-        private const val STRONG_EXECUTION = 0.55f
 
         fun resolveTaskKind(signals: IntentClassifier.TaskSignals, requested: TaskKind): TaskKind =
             if (requested == TaskKind.GENERAL && signals.mutationIntent >= MUTATION) TaskKind.IMPLEMENTATION
             else requested
 
+        /** The policy is a view of the run's [CompletionContract]; it never decides a requirement itself. */
+        fun of(contract: CompletionContract): FinalizationPolicy =
+            FinalizationPolicy(contract.enforce, contract.requiresToolExecution,
+                requireAction = contract.requiresImplementation)
+
+        /** Intent-only view of the contract, for callers that hold no goal text. */
         fun decide(
             signals: IntentClassifier.TaskSignals,
             isWorker: Boolean,
             toolsAvailable: Boolean,
             identity: RunIdentity = RunIdentity()
-        ): FinalizationPolicy {
-            // A resumed persistent task must retain P0 even when the current flavor/tool policy
-            // exposes no tools. The gate then reports an honest non-success instead of dropping
-            // the recorder and leaving the already-claimed task RUNNING.
-            if (!toolsAvailable && !identity.forceFinishProtocol)
-                return FinalizationPolicy(enforce = false, requireExecution = false)
-            val actionTask = signals.executionIntent >= EXECUTION || signals.mutationIntent >= MUTATION
-            val enforce = identity.forceFinishProtocol || isWorker || (toolsAvailable && actionTask)
-            val require = identity.requireExecution
-                ?: (isWorker || signals.mutationIntent >= MUTATION || signals.executionIntent >= STRONG_EXECUTION)
-            return FinalizationPolicy(enforce, enforce && require,
-                requireAction = enforce && require && identity.taskKind == TaskKind.IMPLEMENTATION)
-        }
+        ): FinalizationPolicy = of(CompletionContract.forRun("", signals, isWorker, toolsAvailable, identity))
     }
 }

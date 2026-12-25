@@ -44,6 +44,8 @@ data class RunIdentity(
     val acceptance: List<String> = emptyList(),
     /** null = decide from task signals. */
     val requireExecution: Boolean? = null,
+    /** null = decide from this turn's intent. A resume restores the run's original decision. */
+    val requiresImplementation: Boolean? = null,
     val taskKind: TaskKind = TaskKind.GENERAL,
     /** Conversation the task belongs to, for the persistent task record. */
     val sessionId: Long? = null,

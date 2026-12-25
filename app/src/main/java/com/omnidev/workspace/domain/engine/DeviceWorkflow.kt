@@ -14,6 +14,9 @@ internal object DeviceWorkflow {
 
     private val informational = Regex("""(?i)^\s*(?:how (?:do|can|to|would|should)|what is|explain how|ازاي|إزاي|كيف|اشرحلي ازاي|اشرح لي كيف|don't|do not|متفتحش|ماتفتحش|متبحثش)\s""")
 
+    /** Question or explanation wording: it asks about work, it does not ask for it. */
+    fun explainsRatherThanActs(goal: String): Boolean = informational.containsMatchIn(goal)
+
     fun orderedParts(goal: String): List<String> {
         if (informational.containsMatchIn(goal)) return emptyList()
         val parts = sequence.split(goal.trim(), limit = 10)

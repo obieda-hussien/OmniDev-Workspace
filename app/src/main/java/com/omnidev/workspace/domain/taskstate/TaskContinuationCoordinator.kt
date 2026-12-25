@@ -86,11 +86,15 @@ object TaskResumeMetadata {
         policy: com.omnidev.workspace.domain.engine.completion.FinalizationPolicy,
         workspaceScope: String? = null
     ): String = buildString {
-        append("{\"p2FinishPolicy\":{\"enforce\":true,\"requireExecution\":")
+        append("{\"p2FinishPolicy\":{\"enforce\":")
+        append(policy.enforce.toString())
+        append(",\"requireExecution\":")
         append(policy.requireExecution.toString())
         append(",\"taskKind\":\"")
         append(identity.taskKind.name)
-        append("\"},\"p3Acceptance\":")
+        append("\",\"requiresImplementation\":")
+        append(policy.requireAction.toString())
+        append("},\"p3Acceptance\":")
         append(Json.encodeToString(identity.acceptance.map(PlanningPrivacy::safe).take(8)))
         if (workspaceScope != null) {
             append(",\"workspaceScope\":")
@@ -123,6 +127,10 @@ object TaskResumeMetadata {
     fun forceFinishProtocol(raw: String): Boolean =
         Regex("\"enforce\"\\s*:\\s*(true|false)", RegexOption.IGNORE_CASE)
             .find(raw)?.groupValues?.getOrNull(1)?.equals("true", ignoreCase = true) ?: true
+
+    fun requiresImplementation(raw: String): Boolean? =
+        Regex("\"requiresImplementation\"\\s*:\\s*(true|false)", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.getOrNull(1)?.equals("true", ignoreCase = true)
 
     fun taskKind(raw: String): TaskKind =
         Regex("\"taskKind\"\\s*:\\s*\"([A-Z_]+)\"", RegexOption.IGNORE_CASE)
@@ -241,6 +249,7 @@ class TaskContinuationCoordinator(
                     workerId = task.workerId,
                     acceptance = criteria,
                     requireExecution = TaskResumeMetadata.requireExecution(metadata),
+                    requiresImplementation = TaskResumeMetadata.requiresImplementation(metadata),
                     taskKind = TaskResumeMetadata.taskKind(metadata),
                     sessionId = task.sessionId,
                     parentTaskId = task.parentTaskId,
