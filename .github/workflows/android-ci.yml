@@ -720,6 +720,10 @@ jobs:
           fi
           # The manifest carries the variant suffix; the file name he reads does not.
           version_label="${version_name%-admin}"
+          # A value exported here is set for the NEXT step only. Read it back in this step and `set -u`
+          # kills the step, which is how the first versioned Admin build passed every check and never
+          # reached Telegram. Use $version_label below; ADMIN_VERSION_LABEL is for the steps after this
+          # one. WorkflowEnvScopeTest enforces that rule.
           echo "ADMIN_VERSION_LABEL=$version_label" >> "$GITHUB_ENV"
 
           if [[ "$ADMIN_SIGNING_MODE" == "signed" ]]; then
