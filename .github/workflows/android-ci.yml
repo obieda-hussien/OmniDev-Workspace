@@ -701,6 +701,26 @@ jobs:
 
           apk="${apks[0]}"
           apksigner="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
+          aapt2="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2"
+
+          # Read the version back out of the APK. The file name and the caption are built from what is
+          # inside it, not from the property that fed the build: three places agreeing because they
+          # share an input is not the same as one place that is checked.
+          badging="$("$aapt2" dump badging "$apk")"
+          version_code="$(printf '%s\n' "$badging" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
+          version_name="$(printf '%s\n' "$badging" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -1)"
+          echo "APK versionCode=$version_code versionName=$version_name"
+          if [[ "$version_code" != "$GITHUB_RUN_NUMBER" ]]; then
+            echo "::error::Admin APK carries versionCode $version_code but this run is $GITHUB_RUN_NUMBER. An APK whose name and version disagree installs as a downgrade failure on his phone."
+            exit 1
+          fi
+          if [[ "$version_name" != "1.0.$GITHUB_RUN_NUMBER"* ]]; then
+            echo "::error::Admin APK carries versionName $version_name but this run is 1.0.$GITHUB_RUN_NUMBER."
+            exit 1
+          fi
+          # The manifest carries the variant suffix; the file name he reads does not.
+          version_label="${version_name%-admin}"
+          echo "ADMIN_VERSION_LABEL=$version_label" >> "$GITHUB_ENV"
 
           if [[ "$ADMIN_SIGNING_MODE" == "signed" ]]; then
             if [[ "$apk" == *unsigned* ]]; then
@@ -719,16 +739,18 @@ jobs:
                 exit 1
               fi
             fi
-            delivery_name="OmniDev-admin-release.apk"
+            delivery_name="OmniDev-admin-${ADMIN_VERSION_LABEL}.apk"
             delivery_note="SIGNED"
           else
             if "$apksigner" verify "$apk" >/dev/null 2>&1; then
               echo "::error::CI requested an unsigned Admin APK but the output is already signed."
               exit 1
             fi
-            delivery_name="OmniDev-admin-release-unsigned.apk"
+            delivery_name="OmniDev-admin-${ADMIN_VERSION_LABEL}-unsigned.apk"
             delivery_note="UNSIGNED - sign locally before installation"
-            echo "::warning::Admin APK is intentionally unsigned. Sign it locally with the shared Omni release keystore before installing or updating."
+            # Not a failure and not a warning: this is the agreed delivery. CI does not hold his signing
+            # key, so the artifact is unsigned on purpose and he signs it himself.
+            echo "::notice::Built an UNSIGNED Admin APK on purpose, version ${ADMIN_VERSION_LABEL}. CI does not sign for you: sign it with your own key before installing, or Android will refuse to install it over the previous build."
           fi
 
           echo "ADMIN_APK=$apk" >> "$GITHUB_ENV"
@@ -762,7 +784,7 @@ jobs:
             --output "$response" \
             --form-string "chat_id=$TELEGRAM_CHAT_ID" \
             --form "document=@${ADMIN_DELIVERY_FILE};filename=${ADMIN_DELIVERY_FILENAME};type=${ADMIN_DELIVERY_MIME}" \
-            --form-string "caption=OmniDev Admin • branch ${GITHUB_REF_NAME} • tests: ${OMNI_TESTS_RESULT} • $ADMIN_DELIVERY_NOTE • $ADMIN_DELIVERY_FORMAT • run #${GITHUB_RUN_NUMBER} • ${sha_short} • APK SHA-256: ${ADMIN_APK_SHA256} • Document SHA-256: ${ADMIN_DELIVERY_SHA256}" \
+            --form-string "caption=OmniDev Admin • ${ADMIN_VERSION_LABEL} • run #${GITHUB_RUN_NUMBER} • branch ${GITHUB_REF_NAME} • tests: ${OMNI_TESTS_RESULT} • $ADMIN_DELIVERY_NOTE • $ADMIN_DELIVERY_FORMAT • ${sha_short} • APK SHA-256: ${ADMIN_APK_SHA256} • Document SHA-256: ${ADMIN_DELIVERY_SHA256}" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"; then
             echo "::error::Telegram document upload failed; Admin APK was not published as a GitHub artifact."
             exit 1
