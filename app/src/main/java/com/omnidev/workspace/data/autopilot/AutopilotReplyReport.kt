@@ -9,8 +9,10 @@ package com.omnidev.workspace.data.autopilot
  * because the store keeps only the first 180 characters and the run's own line would otherwise push it
  * out of sight.
  *
- * Only the run's own line and the verdict are stored, never the reply body: the history is a record of
- * what happened, not of what was said.
+ * This adds no second copy of the conversation. On a wake the run's own line is the same string the
+ * reply carries, so the first 180 characters of the text that was sent are already what "Recent wakes"
+ * keeps; the verdict itself carries no message text. Whether a wake's answer should be kept as a short
+ * summary instead of its first line is a separate change, not this one.
  */
 internal object AutopilotReplyReport {
     fun reason(outcome: AutopilotReplySender.Outcome): String = when (outcome) {
