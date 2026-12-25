@@ -21,8 +21,8 @@ internal class LauncherExecutionLedger(objective: String, private val recentInte
     private val imperative = words.any { it in setOf("arrange", "organize", "organise", "rearrange", "sort", "move", "group", "create", "set", "change") } ||
         listOf("رتب", "نظم", "ظبط", "انقل", "اعمل", "انشئ", "غير التخطيط").any(normalized::contains)
     /**
-     * A Launcher word, or the generic "apps"/"folders" wording only when this same objective also names
-     * a screen. "التطبيقات" alone is the ordinary Arabic word for applications and decides nothing.
+     * A Launcher word, or the generic apps/folders wording only when this same objective also names a
+     * screen. The bare word for "the apps" is ordinary language and decides nothing on its own.
      */
     private val launcherNamed = launcherWords.any(normalized::contains)
     private val genericHomeWording = listOf("التطبيقات", "المجلدات").any(normalized::contains) &&
@@ -204,7 +204,7 @@ internal class LauncherExecutionLedger(objective: String, private val recentInte
     fun failureMessage() = "Launcher changes remain unverified: " + (failure ?: if (mutated) "reload not verified" else "no successful Launcher mutation")
 
     companion object {
-        /** Words that can only be about the Launcher itself, unlike "التطبيقات" which is just "the apps". */
+        /** Words that can only be about the Launcher itself, unlike the bare word for the apps. */
         private val launcherWords = listOf(
             "launcher", "home screen", "homescreen", "home-screen",
             "اللانشر", "اللنشر", "الهوم", "الشاشة الرئيسية"
