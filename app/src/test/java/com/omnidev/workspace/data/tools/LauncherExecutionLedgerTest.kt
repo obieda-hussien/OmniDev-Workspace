@@ -11,15 +11,63 @@ class LauncherExecutionLedgerTest {
     private fun outcome(data: JSONObject) = JSONObject().put("ok", true).put("result_json", JSONObject()
         .put("type", "com.omnilink.sdk.ActionOutcome.Success").put("data", data).toString()).toString()
     @Test fun inspectionAndPlanOnlyDoNotRequireMutations() {
-        assertFalse(LauncherExecutionLedger("Inspect launcher capabilities").requiresAction)
-        assertFalse(LauncherExecutionLedger("Organize launcher, plan only, do not execute").requiresAction)
+        assertFalse(objectiveLedger("Inspect launcher capabilities").requiresAction)
+        assertFalse(objectiveLedger("Organize launcher, plan only, do not execute").requiresAction)
     }
     @Test fun arabicFollowupRetainsOrganizationIntent() {
-        assertTrue(LauncherExecutionLedger("رتب التطبيقات والمجلدات على الشاشة\nابدء يالا").requiresAction)
-        assertFalse(LauncherExecutionLedger("رتب التطبيقات بس متنفذش").requiresAction)
+        assertTrue(objectiveLedger("رتب التطبيقات والمجلدات على الشاشة\nابدء يالا").requiresAction)
+        assertFalse(objectiveLedger("رتب التطبيقات بس متنفذش").requiresAction)
     }
+    /**
+     * #552: the ledger used to be built from the last 2,400 characters of recent intent plus the
+     * objective, so a Launcher sentence from an earlier turn could end an unrelated run on
+     * "Launcher changes remain unverified". Only this turn's objective may ask for Launcher work.
+     */
+    @Test fun anEarlierLauncherTurnDoesNotMakeThisTurnALauncherTask() {
+        val ledger = objectiveLedger(
+            "إيه حالة الجو النهاردة؟",
+            "رتب اللانشر و نزل التطبيقات في مجلدات"
+        )
+        assertFalse(ledger.requiresAction)
+        assertFalse(ledger.needsActionGuidance)
+        assertNull(ledger.completionFeedback())
+        assertNull(ledger.checkTool("run_terminal", mapOf("command" to "ls")))
+    }
+
+    /**
+     * The reviewer's three phrases: a folders request is arrangement work whether or not it names the
+     * screen, and without this the guard stops firing and the run can end on prose without touching Home.
+     */
+    @Test fun aFoldersRequestKeepsItsGuardWithoutTheScreenWord() {
+        for (objective in listOf("رتب التطبيقات والمجلدات", "نظم التطبيقات في مجلدات", "انقل التطبيقات في مجلدات")) {
+            val ledger = objectiveLedger(objective)
+            assertTrue(objective, ledger.requiresAction)
+            assertTrue(objective, ledger.needsActionGuidance)
+            assertNotNull(objective, ledger.checkTool("run_terminal", mapOf("command" to "ls")))
+        }
+    }
+
+    @Test fun theGenericAppsWordAloneIsNotALauncherRequest() {
+        assertFalse(objectiveLedger("رتب التطبيقات").requiresAction)
+        assertTrue(objectiveLedger("رتب التطبيقات والمجلدات على الشاشة").requiresAction)
+    }
+
+    @Test fun anExplanatoryLauncherQuestionStaysAQuestion() {
+        val ledger = objectiveLedger("إزاي أرتب اللانشر؟", "رتب اللانشر")
+        assertFalse(ledger.requiresAction)
+        assertNull(ledger.completionFeedback())
+    }
+
+    @Test fun aGenuineLauncherRequestWithNoMutationStillEndsOnTheLauncherReason() {
+        val ledger = objectiveLedger("Arrange my home screen into folders")
+        assertTrue(ledger.needsActionGuidance)
+        repeat(3) { assertNotNull(ledger.completionFeedback()) }
+        assertTrue(ledger.exhausted)
+        assertTrue(ledger.failureMessage().startsWith("Launcher changes remain unverified"))
+    }
+
     @Test fun readsAndShellFilesCannotCompleteOrganization() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         ledger.observe("omni_link", args("launcher.health"), outcome(JSONObject().put("ready", true)), false)
         ledger.observe("omni_link", args("launcher.get_layout"), outcome(JSONObject().put("revision", "old")), false)
         ledger.observe("run_terminal", emptyMap(), "exit=0", false)
@@ -27,14 +75,14 @@ class LauncherExecutionLedgerTest {
         assertNotNull(ledger.checkTool("run_terminal", mapOf("command" to "mkdir Organizer")))
     }
     @Test fun dryRunsAndFailuresAreNotMutations() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         ledger.observe("omni_link", args("launcher.move_items", true), outcome(JSONObject()), false)
         assertNotNull(ledger.completionFeedback())
         ledger.observe("omni_link", args("launcher.move_items"), "{\"ok\":false,\"code\":\"stale_layout\"}", true)
         assertNotNull(ledger.completionFeedback())
     }
     @Test fun scheduledMutationNeedsFreshLayout() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         ledger.observe("omni_link", args("launcher.move_items"), outcome(JSONObject().put("reloadScheduled", true)), false)
         assertNotNull(ledger.completionFeedback())
         ledger.observe("omni_link", args("launcher.get_layout"), outcome(JSONObject().put("revision", "old")), false)
@@ -43,15 +91,15 @@ class LauncherExecutionLedgerTest {
         assertNull(ledger.completionFeedback())
     }
     @Test fun drawerFolderDoesNotSubstituteForHomeFolder() {
-        val ledger = LauncherExecutionLedger("Create folders on launcher home screen")
+        val ledger = objectiveLedger("Create folders on launcher home screen")
         ledger.observe("omni_link", args("launcher.create_folder"), outcome(JSONObject().put("folderId", 5)), false)
         assertNotNull(ledger.completionFeedback())
     }
     @Test fun recoveryIsBoundedAndExplicitExportCanWrite() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         repeat(3) { assertNotNull(ledger.completionFeedback()) }
         assertTrue(ledger.exhausted)
-        assertNull(LauncherExecutionLedger("Organize launcher and export a file").checkTool("run_terminal", emptyMap()))
+        assertNull(objectiveLedger("Organize launcher and export a file").checkTool("run_terminal", emptyMap()))
     }
     @Test fun onlyExactReadCapabilitiesAreReadOnly() {
         assertTrue(OmniLinkActionSemantics.isReadOnly(args("launcher.get_layout")))
@@ -62,15 +110,15 @@ class LauncherExecutionLedgerTest {
 
     @Test fun explanatoryAndProjectGoalsCanCompleteWithoutChangingHome() {
         for (goal in listOf("How do I organize my launcher?", "Create a launcher app project", "Implement launcher folder organization in the repository", "اشرح ازاي ارتب التطبيقات", "اعمل مشروع لانشر")) {
-            val ledger = LauncherExecutionLedger(goal)
+            val ledger = objectiveLedger(goal)
             assertFalse(goal, ledger.requiresAction)
             assertNull(ledger.checkTool("write_file", emptyMap()))
             assertNull(ledger.completionFeedback())
         }
-        assertTrue(LauncherExecutionLedger("Can you organize my launcher?").requiresAction)
+        assertTrue(objectiveLedger("Can you organize my launcher?").requiresAction)
     }
     @Test fun explicitHomeFolderWordingRejectsDrawerSubstitution() {
-        val ledger = LauncherExecutionLedger("Create home folders in my launcher")
+        val ledger = objectiveLedger("Create home folders in my launcher")
         ledger.observe("omni_link", args("launcher.create_folder"), outcome(JSONObject().put("folderId", 5)), false)
         assertNotNull(ledger.completionFeedback())
         ledger.observe("omni_link", args("launcher.create_home_folder"), outcome(JSONObject().put("reloadScheduled", true)), false)
@@ -78,7 +126,7 @@ class LauncherExecutionLedgerTest {
         assertNull(ledger.completionFeedback())
     }
     @Test fun steeringPreservesCommittedHomeMutationAndRequiresReadback() {
-        val original = LauncherExecutionLedger("Create home folders in my launcher")
+        val original = objectiveLedger("Create home folders in my launcher")
         original.observe("omni_link", args("launcher.create_home_folder"), outcome(JSONObject().put("reloadScheduled", true)), false)
         val redirected = original.redirected("Create home folders in my launcher and keep the dock unchanged")
         assertTrue(redirected.completionFeedback()!!.contains("already succeeded"))
@@ -87,7 +135,7 @@ class LauncherExecutionLedgerTest {
     }
 
     @Test fun homeMutationsRequireLatestExpectedRevision() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         val layoutArgs = mapOf(
             "action" to "execute_capability",
             "action_name" to "launcher.get_layout",
@@ -104,7 +152,7 @@ class LauncherExecutionLedgerTest {
     }
 
     @Test fun followupMutationRequiresFreshReadAfterGridReload() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         ledger.observe("omni_link",
             mapOf("action" to "execute_capability", "action_name" to "launcher.get_layout", "json_payload" to "{}"),
             outcome(JSONObject().put("revision", "rev-1")), false)
@@ -125,7 +173,7 @@ class LauncherExecutionLedgerTest {
     }
 
     @Test fun paginatedLayoutMustBeFullyReadBeforeHomeMutation() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         val layoutArgs = mapOf(
             "action" to "execute_capability",
             "action_name" to "launcher.get_layout",
@@ -154,7 +202,7 @@ class LauncherExecutionLedgerTest {
     }
 
     @Test fun revisionChangeDuringLayoutPagingRestartsFromFirstPage() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         val initial = mapOf("action" to "execute_capability", "action_name" to "launcher.get_layout", "json_payload" to "{}")
         ledger.observe("omni_link", initial,
             outcome(JSONObject().put("revision", "rev-1").put("nextOffset", 40)), false)
@@ -178,7 +226,7 @@ class LauncherExecutionLedgerTest {
     }
 
     @Test fun mutationReadbackMustFinishAllPagesBeforeVerification() {
-        val ledger = LauncherExecutionLedger("Organize launcher home screen")
+        val ledger = objectiveLedger("Organize launcher home screen")
         val layout = mapOf("action" to "execute_capability", "action_name" to "launcher.get_layout", "json_payload" to "{}")
         ledger.observe("omni_link", layout, outcome(JSONObject().put("revision", "rev-1")), false)
         val mutation = mapOf(
@@ -198,4 +246,12 @@ class LauncherExecutionLedgerTest {
             outcome(JSONObject().put("revision", "rev-2").put("nextOffset", -1)), false)
         assertNull(ledger.completionFeedback())
     }
+
+    /**
+     * The ledger for one turn. Tests that are about the objective alone pass no earlier conversation;
+     * the production constructor has no single-argument form, so a caller cannot hand it the
+     * concatenation of earlier intent and objective that used to decide unrelated turns.
+     */
+    private fun objectiveLedger(objective: String, recentIntent: String = "") =
+        LauncherExecutionLedger(objective, recentIntent)
 }

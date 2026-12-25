@@ -413,7 +413,8 @@ When improving: keep every other sentence, the structure, the language and the l
         val learnedTool = (toolManager as? CompositeToolManager)?.learnedRoutineTool
             ?.takeUnless { "learned_routine" in disabledToolNames }
         // This path precedes provider selection, API key reads, memory retrieval and prompt compilation.
-        val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingContext).requiresAction
+        // This turn's objective decides replay, exactly as it decides the ledger below.
+        val launcherReplayNeedsEvidence = LauncherExecutionLedger(routingObjective, routingContext).requiresAction
         val localMatch = if (localRoutineEligible(routingObjective, launcherReplayNeedsEvidence, mentionFocus,
                 steering, workerPersona, runIdentity, toolCallEligibility, userAttachments, toolAccessMode))
             learnedTool?.let { com.omnidev.workspace.data.routines.RoutineMatcher.match(userMessage, it.hub.store.list()) } else null
@@ -528,7 +529,8 @@ When improving: keep every other sentence, the structure, the language and the l
         var unresolvedToolFailure: String? = null
         /** The last failed tool as a notice, so its sentence can follow the conversation's language. */
         val stepOutcome = StepOutcome()
-        var launcherEvidence = LauncherExecutionLedger(routingContext)
+        // The current objective only: earlier turns reach the model as history, not as this turn's goal.
+        var launcherEvidence = LauncherExecutionLedger(routingObjective, routingContext)
         var githubFailures = GitHubFailureLedger()
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
         val runtimeBackends = RuntimeBackendLedger()
@@ -561,7 +563,7 @@ When improving: keep every other sentence, the structure, the language and the l
             unresolvedToolFailure = null
             invalidBatches = 0
             automaticRouter = AutomaticToolRouter(runCatalog)
-            launcherEvidence = launcherEvidence.redirected(routingContext)
+            launcherEvidence = launcherEvidence.redirected(objective)
             githubFailures = GitHubFailureLedger()
             actionProgressBudget.resetStep()
             runtimeBackends.allowRecovery()

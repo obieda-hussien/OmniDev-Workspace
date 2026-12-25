@@ -4,8 +4,16 @@ import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONObject
 
-/** Minimum execution evidence, independent of the model's success prose. No authorization grants. */
-internal class LauncherExecutionLedger(objective: String) {
+/**
+ * Minimum execution evidence, independent of the model's success prose. No authorization grants.
+ *
+ * [recentIntent] is earlier conversation and no rule reads it: only [objective], the objective of the
+ * turn being run, can ask for Launcher work. Both arguments are required on purpose, so a call site
+ * has to say which of its strings is this turn's objective; a single-argument form would accept the
+ * concatenation the pipeline used to build, and a Launcher sentence from an earlier turn would end an
+ * unrelated run on a Launcher verification message.
+ */
+internal class LauncherExecutionLedger(objective: String, private val recentIntent: String) {
     private val normalized = Normalizer.normalize(objective, Normalizer.Form.NFKD)
         .replace(Regex("\\p{M}+"), "").replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').lowercase(Locale.ROOT)
     private val words = normalized.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
@@ -13,8 +21,18 @@ internal class LauncherExecutionLedger(objective: String) {
     private val projectWork = listOf("app project", "launcher project", "source code", "repository", "codebase", "pull request", "gradle", "android studio", "implement", "build a launcher", "مشروع", "ريبو", "الكود", "برمجة").any(normalized::contains)
     private val imperative = words.any { it in setOf("arrange", "organize", "organise", "rearrange", "sort", "move", "group", "create", "set", "change") } ||
         listOf("رتب", "نظم", "ظبط", "انقل", "اعمل", "انشئ", "غير التخطيط").any(normalized::contains)
+    /**
+     * A Launcher word; or a mention of folders, which is arrangement work on its own and covers the
+     * definite and indefinite forms; or the bare word for "the apps", which is ordinary language and
+     * needs a screen word in the same objective.
+     */
+    private val launcherNamed = launcherWords.any(normalized::contains)
+    private val foldersNamed = "مجلد" in normalized
+    private val appsWordNeedsScreen = "التطبيقات" in normalized &&
+        listOf("الشاشة", "الشاشه", "الصفحة الرئيسية").any(normalized::contains)
+    private val genericHomeWording = foldersNamed || appsWordNeedsScreen
     val requiresAction = !explanatory && !projectWork && imperative &&
-        listOf("launcher", "home screen", "homescreen", "home-screen", "اللانشر", "اللنشر", "التطبيقات", "المجلدات", "الهوم", "الشاشة الرئيسية").any(normalized::contains) &&
+        (launcherNamed || genericHomeWording) &&
         listOf("do not execute", "plan only", "متنفذش", "لا تنفذ", "خطة فقط").none(normalized::contains)
     private val homeOrganization = "home" in words || "homescreen" in words || listOf("الشاشة", "الشاشه", "الهوم", "الصفحة الرئيسية").any(normalized::contains)
     private val explicitFileGoal = listOf("export", "save a file", "تصدير", "احفظ ملف").any(normalized::contains)
@@ -165,7 +183,7 @@ internal class LauncherExecutionLedger(objective: String) {
     }
 
     /** Carry acknowledged side effects across a correction; read them back instead of replaying. */
-    fun redirected(objective: String): LauncherExecutionLedger = LauncherExecutionLedger(objective).also { next ->
+    fun redirected(objective: String): LauncherExecutionLedger = LauncherExecutionLedger(objective, recentIntent).also { next ->
         val action = successfulAction
         if (mutated && action != null && (!next.homeOrganization || action in homeMutations)) {
             next.successfulAction = action
@@ -186,6 +204,12 @@ internal class LauncherExecutionLedger(objective: String) {
     fun failureMessage() = "Launcher changes remain unverified: " + (failure ?: if (mutated) "reload not verified" else "no successful Launcher mutation")
 
     companion object {
+        /** Words that can only be about the Launcher itself, unlike the bare word for the apps. */
+        private val launcherWords = listOf(
+            "launcher", "home screen", "homescreen", "home-screen",
+            "اللانشر", "اللنشر", "الهوم", "الشاشة الرئيسية"
+        )
+
         private val homeMutations = setOf("launcher.move_items", "launcher.set_grid", "launcher.create_home_folder")
         private val mutations = homeMutations + setOf("launcher.create_folder", "launcher.set_folder_rule", "launcher.set_alias", "launcher.apply_scene", "launcher.save_scene", "launcher.set_preference", "launcher.widget_stacks.select")
     }
