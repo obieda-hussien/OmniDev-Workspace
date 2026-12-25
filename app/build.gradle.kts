@@ -16,30 +16,41 @@ val omniLocalProperties = Properties().apply {
     }
 }
 
-fun omniSigningValue(name: String): String? =
+fun omniSetting(name: String): String? =
     providers.gradleProperty(name).orNull
         ?: providers.environmentVariable(name).orNull
         ?: omniLocalProperties.getProperty(name)
+
+/**
+ * The version he installs, taken from CI so two builds are two versions.
+ *
+ * Android will not install an APK over one with a higher versionCode, and a build that keeps
+ * versionCode 1 for ever cannot replace the build before it. CI passes the workflow run number, which
+ * only ever goes up, and the same number is in the delivered file name so he can tell two APKs apart
+ * without opening either. A local build keeps 1 / "1.0" so nothing changes for a developer build.
+ */
+val omniVersionCode = omniSetting("omniVersionCode")?.toIntOrNull() ?: 1
+val omniVersionName = omniSetting("omniVersionName")?.takeIf { it.isNotBlank() } ?: "1.0"
 
 val omniSharedDebugSigning = listOf(
     "OMNI_SHARED_DEBUG_STORE_FILE",
     "OMNI_SHARED_DEBUG_STORE_PASSWORD",
     "OMNI_SHARED_DEBUG_KEY_ALIAS",
     "OMNI_SHARED_DEBUG_KEY_PASSWORD"
-).map(::omniSigningValue)
+).map(::omniSetting)
 
 val omniSharedReleaseSigning = listOf(
     "OMNI_SHARED_RELEASE_STORE_FILE",
     "OMNI_SHARED_RELEASE_STORE_PASSWORD",
     "OMNI_SHARED_RELEASE_KEY_ALIAS",
     "OMNI_SHARED_RELEASE_KEY_PASSWORD"
-).map(::omniSigningValue)
+).map(::omniSetting)
 
 // The private CI may intentionally build Admin unsigned when the protected
 // release keystore is unavailable or invalid. This is opt-in and is only used
 // by the dedicated Admin job; normal release builds keep their existing signer.
 val omniAdminUnsignedRelease =
-    omniSigningValue("OMNI_ADMIN_UNSIGNED_RELEASE")
+    omniSetting("OMNI_ADMIN_UNSIGNED_RELEASE")
         ?.toBooleanStrictOrNull()
         ?: false
 
@@ -51,8 +62,8 @@ android {
         applicationId = "com.omnidev.workspace"
         minSdk = 24 // Supports a broad device range; some advanced capabilities require Android 11 or later.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = omniVersionCode
+        versionName = omniVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

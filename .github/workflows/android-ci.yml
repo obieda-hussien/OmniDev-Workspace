@@ -400,6 +400,8 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             -Pkotlin.incremental=false \
             -Dorg.gradle.vfs.watch=false \
+            -PomniVersionCode=${{ github.run_number }} \
+            -PomniVersionName=1.0.${{ github.run_number }} \
             :app:assembleLiteRelease \
             :app:assembleNormRelease \
             :app:assembleProRelease \
@@ -415,6 +417,8 @@ jobs:
             -Pkotlin.incremental=false \
             -Dorg.gradle.vfs.watch=false \
             -POMNI_ADMIN_UNSIGNED_RELEASE=true \
+            -PomniVersionCode=${{ github.run_number }} \
+            -PomniVersionName=1.0.${{ github.run_number }} \
             :app:assembleAdminRelease --stacktrace
 
       - name: Verify Admin reflective coroutine entrypoints survive R8
@@ -682,6 +686,8 @@ jobs:
             -Pkotlin.incremental=false \
             -Dorg.gradle.vfs.watch=false \
             "${unsigned_arg[@]}" \
+            -PomniVersionCode=${{ github.run_number }} \
+            -PomniVersionName=1.0.${{ github.run_number }} \
             :app:assembleAdminRelease --stacktrace
 
       - name: Verify Admin voice native APK
@@ -719,16 +725,18 @@ jobs:
                 exit 1
               fi
             fi
-            delivery_name="OmniDev-admin-release.apk"
+            delivery_name="OmniDev-admin-1.0.${GITHUB_RUN_NUMBER}.apk"
             delivery_note="SIGNED"
           else
             if "$apksigner" verify "$apk" >/dev/null 2>&1; then
               echo "::error::CI requested an unsigned Admin APK but the output is already signed."
               exit 1
             fi
-            delivery_name="OmniDev-admin-release-unsigned.apk"
+            delivery_name="OmniDev-admin-1.0.${GITHUB_RUN_NUMBER}-unsigned.apk"
             delivery_note="UNSIGNED - sign locally before installation"
-            echo "::warning::Admin APK is intentionally unsigned. Sign it locally with the shared Omni release keystore before installing or updating."
+            # Not a failure and not a warning: this is the agreed delivery. CI does not hold his signing
+            # key, so the artifact is unsigned on purpose and he signs it himself.
+            echo "::notice::Built an UNSIGNED Admin APK on purpose, version 1.0.${GITHUB_RUN_NUMBER}. CI does not sign for you: sign it with your own key before installing, or Android will refuse to install it over the previous build."
           fi
 
           echo "ADMIN_APK=$apk" >> "$GITHUB_ENV"
