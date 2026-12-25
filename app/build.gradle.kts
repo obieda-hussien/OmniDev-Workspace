@@ -220,7 +220,10 @@ android {
         // ──────────────────────────────────────────────────────────────────────
         create("admin") {
             dimension = "tier"
-            // Unique verified package identity; same signing key alone cannot identify Admin.
+            // PRODUCTION PACKAGE. The admin build is what reaches his Telegram and what he installs and
+            // tests, so com.omnidev.workspace.admin is permanent: changing it orphans every install on
+            // his phone and the only fix is an uninstall and a reinstall. Do not tidy this suffix, do not
+            // move admin onto the base applicationId, and do not reorder the flavors.
             applicationIdSuffix = ".admin"
             // applicationIdSuffix = ".admin"
             versionNameSuffix   = "-admin"
