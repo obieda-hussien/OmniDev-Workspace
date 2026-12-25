@@ -163,6 +163,17 @@ class ChatViewModel(
     private val _agentStatusLabel = MutableStateFlow<String?>(null)
     val agentStatusLabel: StateFlow<String?> = _agentStatusLabel.asStateFlow()
     private val activeRunId = AtomicLong(0L)
+
+    /** One outcome per run, resolved at the boundary: a later writer cannot flip it. */
+    private val runOutcomes = com.omnidev.workspace.domain.engine.RunOutcomeLedger()
+
+    /** Records the run's outcome once and writes the label that stands. */
+    private suspend fun recordRunOutcome(sessionId: Long, runId: Long, proposed: com.omnidev.workspace.domain.engine.RunOutcome) {
+        // Null means this run is no longer the one the boundary is tracking; a late write is dropped
+        // rather than stored as if it were the ending.
+        val standing = runOutcomes.resolve(runId, proposed) ?: return
+        chatRepository?.updateSessionRunStatus(sessionId, standing.label)
+    }
     internal data class WhatsAppWatchSetup(val sessionId: Long, val request: WhatsAppWatchCommand)
     private val _whatsAppWatchSetup = MutableStateFlow<WhatsAppWatchSetup?>(null)
     internal val whatsAppWatchSetup = _whatsAppWatchSetup.asStateFlow()
@@ -1412,6 +1423,11 @@ class ChatViewModel(
             return
         }
         val state = _uiState.value
+        val stoppedRunId = activeRunId.get()
+        // A run that already resolved its ending keeps it. Tapping stop in the moment between a verified
+        // final answer and the stream closing is a late tap, and the chat must not then say he stopped a
+        // run whose own label says it completed.
+        val alreadyEnded = runOutcomes.standing(stoppedRunId) != null
         val checkpoint = buildInterruptionCheckpointMessage(USER_STOPPED_MESSAGE, state)
         val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)
         val persistableSessionId = state.currentSessionId?.takeIf { it >= 0L }
@@ -1424,7 +1440,11 @@ class ChatViewModel(
         currentAgentJob?.cancel()
         currentAgentJob = null
         _uiState.update {
-            it.copy(
+            if (alreadyEnded) it.copy(
+                isProcessing = false, canSteer = false,
+                agentStatus = null,
+                streamingContent = null
+            ) else it.copy(
                 messages = it.messages + status,
                 messageConsoleEntries = if (console.isNotEmpty())
                     it.messageConsoleEntries + (status.timestamp to console) else it.messageConsoleEntries,
@@ -1434,10 +1454,10 @@ class ChatViewModel(
                 errorMessage = USER_STOPPED_MESSAGE
             )
         }
-        if (persistableSessionId != null) {
+        if (persistableSessionId != null && !alreadyEnded) {
             stoppedRunSaveJob = viewModelScope.launch {
                 chatRepository?.saveMessage(persistableSessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
-                chatRepository?.updateSessionRunStatus(persistableSessionId, STATUS_USER_STOPPED)
+                recordRunOutcome(persistableSessionId, stoppedRunId, com.omnidev.workspace.domain.engine.RunOutcome.stoppedByUser())
             }
         }
     }
@@ -1598,7 +1618,9 @@ class ChatViewModel(
                 chatRepository?.updateRun(rowId, delivered, runEntries, titleSessionId = sessionId)
                 Unit
             }
-            chatRepository?.updateSessionRunStatus(sessionId, STATUS_COMPLETED)
+            // The fallback for a run that never emitted a final answer. It cannot outrank an ending the
+            // runtime decided: a gate that refused to verify the completion has already written one.
+            recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.assumedCompleted())
 
             if (runId == activeRunId.get()) {
                 _uiState.update {
@@ -1627,7 +1649,7 @@ class ChatViewModel(
             savedMessage = savedMessage.copy(content = text)
             runEntries = runEntries + AgentConsoleEntry.ErrorEntry(text)
             chatRepository?.updateRun(rowId, savedMessage, runEntries)
-            chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
+            recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.interrupted("chat failed"))
             if (runId == activeRunId.get()) {
                 _uiState.update {
                     it.copy(
@@ -2047,7 +2069,9 @@ class ChatViewModel(
                     AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()
                 message?.let { chatRepository?.saveMessage(sessionId, it, AgentConsoleVisibility.persisted(console).orEmpty()) }
-                chatRepository?.updateSessionRunStatus(sessionId, if (completed && !protocolOnly) STATUS_COMPLETED else STATUS_INTERRUPTED)
+                recordRunOutcome(sessionId, runId, if (completed && !protocolOnly)
+                    com.omnidev.workspace.domain.engine.RunOutcome.completed()
+                else com.omnidev.workspace.domain.engine.RunOutcome.interrupted(if (protocolOnly) "protocol-only output" else "unverified completion"))
                 if (runId != activeRunId.get()) return
                 _uiState.update {
                     it.copy(
@@ -2085,7 +2109,7 @@ class ChatViewModel(
                 }
                 if (isPersistableSessionId(sessionId)) {
                     chatRepository?.saveMessage(sessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
-                    chatRepository?.updateSessionRunStatus(sessionId, RunEnding.status(terminal))
+                    recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.of(terminal))
                 }
             }
         }
@@ -2178,7 +2202,9 @@ class ChatViewModel(
                 val message = ChatMessage(MessageRole.ASSISTANT, event.summary, titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED)
                 val console = _uiState.value.consoleEntries + teamCompletionEntries(event.completion)
                 chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
-                chatRepository?.updateSessionRunStatus(sessionId, event.completion?.sessionStatus ?: STATUS_INTERRUPTED)
+                recordRunOutcome(sessionId, runId, if (event.completion?.sessionStatus == STATUS_COMPLETED)
+                    com.omnidev.workspace.domain.engine.RunOutcome.completed()
+                else com.omnidev.workspace.domain.engine.RunOutcome.interrupted("team run did not complete"))
                 if (runId != activeRunId.get()) return
                 _uiState.update {
                     it.copy(
@@ -2214,7 +2240,7 @@ class ChatViewModel(
                     chatRepository?.saveMessage(
                         sessionId, status, AgentConsoleVisibility.persisted(_uiState.value.consoleEntries).orEmpty()
                     )
-                    chatRepository?.updateSessionRunStatus(sessionId, STATUS_INTERRUPTED)
+                    recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.interrupted("team run failed"))
                 }
             }
         }
