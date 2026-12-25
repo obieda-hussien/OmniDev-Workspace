@@ -739,18 +739,18 @@ jobs:
                 exit 1
               fi
             fi
-            delivery_name="OmniDev-admin-${ADMIN_VERSION_LABEL}.apk"
+            delivery_name="OmniDev-admin-${version_label}.apk"
             delivery_note="SIGNED"
           else
             if "$apksigner" verify "$apk" >/dev/null 2>&1; then
               echo "::error::CI requested an unsigned Admin APK but the output is already signed."
               exit 1
             fi
-            delivery_name="OmniDev-admin-${ADMIN_VERSION_LABEL}-unsigned.apk"
+            delivery_name="OmniDev-admin-${version_label}-unsigned.apk"
             delivery_note="UNSIGNED - sign locally before installation"
             # Not a failure and not a warning: this is the agreed delivery. CI does not hold his signing
             # key, so the artifact is unsigned on purpose and he signs it himself.
-            echo "::notice::Built an UNSIGNED Admin APK on purpose, version ${ADMIN_VERSION_LABEL}. CI does not sign for you: sign it with your own key before installing, or Android will refuse to install it over the previous build."
+            echo "::notice::Built an UNSIGNED Admin APK on purpose, version ${version_label}. CI does not sign for you: sign it with your own key before installing, or Android will refuse to install it over the previous build."
           fi
 
           echo "ADMIN_APK=$apk" >> "$GITHUB_ENV"
