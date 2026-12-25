@@ -119,7 +119,13 @@ internal fun NotificationAutopilotDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AutopilotControls()
-                Text("Local alerts only. No replies are sent. No message content is saved.")
+                // The first sentence he reads, two lines above the wake history. It has to be true:
+                // a woken run can send its reply, and Recent wakes keeps the opening of that reply.
+                Text(
+                    "It works from notifications on this phone. A woken run can send its reply into the " +
+                        "conversation when your armed task allows it, and what it did is kept in Recent " +
+                        "wakes - including the opening of that reply - so you can check it."
+                )
                 if (request != null) {
                     Text("WhatsApp: ${request.label}")
                     if (request.requestedAutoReply) {
@@ -436,7 +442,7 @@ internal fun WakeHistoryRows(
     onStop: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Recent wakes")
         entries.forEach { entry ->
             val who = entry.conversationLabel?.let { "$it on ${appName(entry.packageName)}" }

@@ -85,6 +85,46 @@ class WakeHistoryNotesTest {
         assertTrue(saved.detail, saved.detail.startsWith("Refused reply: no single live notification"))
     }
 
+    /**
+     * A run that spends twice must not lose the second charge to the first note it wrote. When the budget
+     * fills, every charge stays and the newest other notes take what is left.
+     */
+    @Test
+    fun aSecondChargeIsNeverWhatTheBudgetDrops() {
+        store.start(entry())
+        store.note("run-1", moneyLine())
+        store.note("run-1", "Not allowed: deleting a file is outside this task's scope.")
+        store.note("run-1", WakeMoneyPolicy.describe(
+            toolName = "headless_browser",
+            arguments = mapOf("action" to "checkout", "amount" to "75.00 EGP"),
+            isError = false,
+            classification = null,
+        )!!)
+        store.note("run-1", "Another note that would fill the budget if it were kept.")
+        store.finish("run-1", "COMPLETED", "Answered the question about the order.")
+
+        val notes = store.read().single().notes
+        assertTrue(notes, notes.contains("Spent: 149.00 EGP"))
+        assertTrue(notes, notes.contains("Spent: 75.00 EGP"))
+        assertTrue(notes.length.toString(), notes.length <= AutopilotRunHistoryStore.MAX_NOTES_CHARS)
+    }
+
+    @Test
+    fun aBareAmountSaysItsUnitsAreNotStated() {
+        store.start(entry())
+        store.note("run-1", WakeMoneyPolicy.describe(
+            toolName = "headless_browser",
+            arguments = mapOf("action" to "checkout", "amount" to "149"),
+            isError = false,
+            classification = null,
+        )!!)
+        store.finish("run-1", "COMPLETED", "Answered.")
+
+        val notes = store.read().single().notes
+        assertTrue(notes, notes.endsWith("(units not stated)"))
+        assertTrue(notes, notes.startsWith("Spent: 149 (checkout via headless_browser)"))
+    }
+
     @Test
     fun whatTheRunNotedIsBoundedOnItsOwn() {
         store.start(entry())

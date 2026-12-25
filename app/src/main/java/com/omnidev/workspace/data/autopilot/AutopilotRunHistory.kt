@@ -50,6 +50,9 @@ internal class AutopilotRunHistoryStore(
         private const val MAX_DETAIL_CHARS = 120
         /** What the run noted gets its own budget, so the money line is never what the ending cuts. */
         const val MAX_NOTES_CHARS = 180
+        /** What an entry may already hold from before the budgets were split. Reading never shortens it. */
+        private const val MAX_READ_CHARS = 180
+        private const val MONEY_NOTE = "Spent:"
         private val TOKEN = Regex("[A-Za-z0-9:_-]{1,128}")
     }
 
@@ -71,8 +74,10 @@ internal class AutopilotRunHistoryStore(
                             conversationLabel = item.optString("conversation").takeIf { it.isNotEmpty() },
                             lateByMs = item.optLong("late"),
                             outcome = item.optString("outcome").ifEmpty { RUNNING },
-                            detail = fitted(item.optString("detail"), MAX_DETAIL_CHARS),
-                            notes = fitted(item.optString("notes"), MAX_NOTES_CHARS),
+                            // Read with the older, larger bound: an entry written before the budgets
+                            // were split must not lose text on the first read after an upgrade.
+                            detail = item.optString("detail").take(MAX_READ_CHARS),
+                            notes = item.optString("notes").take(MAX_NOTES_CHARS),
                         )
                     )
                 }
@@ -103,7 +108,7 @@ internal class AutopilotRunHistoryStore(
                     it
                 } else {
                     val line = note.lineSequence().firstOrNull()?.trim().orEmpty()
-                    it.copy(notes = fitted(
+                    it.copy(notes = fittedNotes(
                         listOf(it.notes, line).filter { part -> part.isNotEmpty() }.joinToString(" • "),
                         MAX_NOTES_CHARS,
                     ))
@@ -130,6 +135,29 @@ internal class AutopilotRunHistoryStore(
                 }
             }
         )
+    }
+
+    /**
+     * The notes, cut to the budget with every charge kept ahead of the rest. A note that states a charge
+     * is kept first; what is left of the budget goes to the newest notes, because a run that spends twice
+     * must not lose the second charge to the first note it wrote.
+     */
+    private fun fittedNotes(notes: String, cap: Int): String {
+        if (notes.length <= cap) return notes
+        val segments = notes.split(" • ")
+        val keep = BooleanArray(segments.size)
+        var used = 0
+        fun take(index: Int) {
+            keep[index] = true
+            used += segments[index].length + 3
+        }
+        for (index in segments.indices) {
+            if (MONEY_NOTE in segments[index] && used + segments[index].length + 3 <= cap) take(index)
+        }
+        for (index in segments.indices.reversed()) {
+            if (!keep[index] && used + segments[index].length + 3 <= cap) take(index)
+        }
+        return fitted(segments.filterIndexed { index, _ -> keep[index] }.joinToString(" • "), cap)
     }
 
     /**

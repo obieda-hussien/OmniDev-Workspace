@@ -78,7 +78,7 @@ internal object WakeMoneyPolicy {
             amountHasUnits(amount) -> "Spent: $amount ($what)"
             // A bare number is not an amount he can check against a statement; say so rather than let
             // the line read as if the currency were known.
-            else -> "Spent: $amount ($what) - no currency given"
+            else -> "Spent: $amount ($what) (units not stated)"
         }
     }
 
@@ -122,6 +122,12 @@ internal object WakeMoneyPolicy {
             }
             .firstOrNull { NUMBER.containsMatchIn(it) } ?: return null
         val trimmed = value.trim().replace(Regex("""\s+"""), " ")
-        return if (trimmed.length <= MAX_AMOUNT_CHARS) trimmed else NUMBER.find(trimmed)?.value
+        if (trimmed.length <= MAX_AMOUNT_CHARS) return trimmed
+        // A long value still states its units next to the number; keep them rather than dropping back to
+        // a bare number, which is the reading this whole line exists to avoid.
+        val match = NUMBER.find(trimmed) ?: return null
+        val after = trimmed.substring(match.range.last + 1).trim()
+        val units = after.split(Regex("""\s+""")).firstOrNull { it.isNotEmpty() && !NUMBER.containsMatchIn(it) }
+        return listOfNotNull(match.value, units).joinToString(" ")
     }
 }

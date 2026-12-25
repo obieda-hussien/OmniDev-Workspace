@@ -140,5 +140,8 @@ class WakeMoneyPolicyTest {
         assertTrue(WakeMoneyPolicy.amountHasUnits("$40"))
         assertNull(WakeMoneyPolicy.amountText(mapOf("timeout_ms" to "3000")))
         assertNull(WakeMoneyPolicy.amountText(mapOf("amount" to "no numbers here")))
+        // A long value still states its units beside the number; dropping to a bare number would put the
+        // reader back where this line started.
+        assertEquals("149.00 EGP", WakeMoneyPolicy.amountText(mapOf("amount" to "149.00 EGP incl. shipping and tax")))
     }
 }
