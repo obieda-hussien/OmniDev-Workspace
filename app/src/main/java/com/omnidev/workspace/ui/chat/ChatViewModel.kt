@@ -169,7 +169,10 @@ class ChatViewModel(
 
     /** Records the run's outcome once and writes the label that stands. */
     private suspend fun recordRunOutcome(sessionId: Long, runId: Long, proposed: com.omnidev.workspace.domain.engine.RunOutcome) {
-        chatRepository?.updateSessionRunStatus(sessionId, runOutcomes.resolve(runId, proposed).label)
+        // Null means this run is no longer the one the boundary is tracking; a late write is dropped
+        // rather than stored as if it were the ending.
+        val standing = runOutcomes.resolve(runId, proposed) ?: return
+        chatRepository?.updateSessionRunStatus(sessionId, standing.label)
     }
     internal data class WhatsAppWatchSetup(val sessionId: Long, val request: WhatsAppWatchCommand)
     private val _whatsAppWatchSetup = MutableStateFlow<WhatsAppWatchSetup?>(null)
@@ -737,7 +740,6 @@ class ChatViewModel(
         _uiState.update { it.copy(isImportingAttachments = false) }
         val repo = chatRepository ?: return
         modePermissionStore.clearSession(_uiState.value.currentSessionId)
-        val stoppedRunId = activeRunId.get()
         activeRunId.incrementAndGet()
         currentSteering = null
         currentAgentJob?.cancel()
@@ -1421,6 +1423,11 @@ class ChatViewModel(
             return
         }
         val state = _uiState.value
+        val stoppedRunId = activeRunId.get()
+        // A run that already resolved its ending keeps it. Tapping stop in the moment between a verified
+        // final answer and the stream closing is a late tap, and the chat must not then say he stopped a
+        // run whose own label says it completed.
+        val alreadyEnded = runOutcomes.standing(stoppedRunId) != null
         val checkpoint = buildInterruptionCheckpointMessage(USER_STOPPED_MESSAGE, state)
         val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)
         val persistableSessionId = state.currentSessionId?.takeIf { it >= 0L }
@@ -1433,7 +1440,12 @@ class ChatViewModel(
         currentAgentJob?.cancel()
         currentAgentJob = null
         _uiState.update {
-            it.copy(
+            if (alreadyEnded) it.copy(
+                isProcessing = false, canSteer = false,
+                agentStatus = null,
+                streamingContent = null,
+                errorMessage = USER_STOPPED_MESSAGE
+            ) else it.copy(
                 messages = it.messages + status,
                 messageConsoleEntries = if (console.isNotEmpty())
                     it.messageConsoleEntries + (status.timestamp to console) else it.messageConsoleEntries,
@@ -1443,7 +1455,7 @@ class ChatViewModel(
                 errorMessage = USER_STOPPED_MESSAGE
             )
         }
-        if (persistableSessionId != null) {
+        if (persistableSessionId != null && !alreadyEnded) {
             stoppedRunSaveJob = viewModelScope.launch {
                 chatRepository?.saveMessage(persistableSessionId, status, AgentConsoleVisibility.persisted(console).orEmpty())
                 recordRunOutcome(persistableSessionId, stoppedRunId, com.omnidev.workspace.domain.engine.RunOutcome.stoppedByUser())

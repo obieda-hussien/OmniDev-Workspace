@@ -7,23 +7,39 @@ import org.junit.Test
 /**
  * One outcome per run, resolved at the boundary.
  *
- * The failure this pins: the session status used to be written by whoever ran last. A run that had
- * completed could be recorded as stopped when a cleanup or error path wrote its own label afterwards,
- * so the conversation showed the wrong ending for work that had actually finished.
+ * The failure this pins: the session status used to be written by whoever ran last, so a run that had
+ * completed could be recorded as stopped by a cleanup path that ran afterwards. The boundary also has to
+ * be careful in the other direction - with a bare first-wins, an honestly failed run could read as
+ * "stopped by guard/timeout" whenever the final answer happened to be emitted before the error event.
  */
 class RunOutcomeLedgerTest {
-    @Test fun theFirstOutcomeForARunStandsAndALaterWriterCannotFlipIt() {
+    @Test fun aGenericInterruptionCannotReplaceTheEndingARunAlreadyResolved() {
         val ledger = RunOutcomeLedger()
-        assertEquals(RunOutcome.Kind.COMPLETED, ledger.resolve(1L, RunOutcome.completed()).kind)
-        // A cleanup or error path that runs after the final answer writes the label that stands.
-        assertEquals(RunOutcome.Kind.COMPLETED, ledger.resolve(1L, RunOutcome.interrupted("cleanup failed")).kind)
+        assertEquals(RunOutcome.Kind.COMPLETED, ledger.resolve(1L, RunOutcome.completed())!!.kind)
+        assertEquals(RunOutcome.Kind.COMPLETED, ledger.resolve(1L, RunOutcome.interrupted("cleanup failed"))!!.kind)
         assertEquals(RunOutcome.Kind.COMPLETED, ledger.standing(1L)!!.kind)
+    }
+
+    @Test fun aMoreSpecificEndingReplacesAGenericOneWhateverTheEventOrder() {
+        val ledger = RunOutcomeLedger()
+        ledger.resolve(4L, RunOutcome.interrupted("unverified completion"))
+        // The error event carries the runtime's own cause and arrives after the final answer.
+        val standing = ledger.resolve(4L, RunOutcome(RunOutcome.Kind.FAILED, "tool_failure"))!!
+        assertEquals(RunEnding.FAILED, standing.label)
+    }
+
+    @Test fun thePersonsOwnStopOutranksEverythingElse() {
+        val ledger = RunOutcomeLedger()
+        ledger.resolve(7L, RunOutcome.interrupted())
+        ledger.resolve(7L, RunOutcome(RunOutcome.Kind.FAILED, "tool_failure"))
+        assertEquals(RunEnding.STOPPED_BY_USER, ledger.resolve(7L, RunOutcome.stoppedByUser())!!.label)
+        assertEquals(RunEnding.STOPPED_BY_USER, ledger.resolve(7L, RunOutcome.interrupted())!!.label)
     }
 
     @Test fun aNewRunInTheSameConversationResolvesItsOwnOutcome() {
         val ledger = RunOutcomeLedger()
         ledger.resolve(1L, RunOutcome.completed())
-        assertEquals(RunOutcome.Kind.INTERRUPTED, ledger.resolve(2L, RunOutcome.interrupted()).kind)
+        assertEquals(RunOutcome.Kind.INTERRUPTED, ledger.resolve(2L, RunOutcome.interrupted())!!.kind)
         assertEquals(RunOutcome.Kind.COMPLETED, ledger.standing(1L)!!.kind)
     }
 
@@ -42,18 +58,14 @@ class RunOutcomeLedgerTest {
         assertEquals(RunEnding.STOPPED_BY_USER, RunOutcome.stoppedByUser().label)
     }
 
-    @Test fun aStoppedRunIsNotRecordedAsAFailure() {
-        val ledger = RunOutcomeLedger()
-        ledger.resolve(7L, RunOutcome.stoppedByUser())
-        assertEquals(RunEnding.STOPPED_BY_USER, ledger.resolve(7L, RunOutcome.of(null)).label)
-    }
-
-    @Test fun oldRunsAreDroppedAndAnUnknownRunHasNoOutcome() {
+    @Test fun aLateWriteForAnEvictedRunIsDroppedInsteadOfStored() {
         val ledger = RunOutcomeLedger(keep = 2)
         ledger.resolve(1L, RunOutcome.completed())
         ledger.resolve(2L, RunOutcome.completed())
         ledger.resolve(3L, RunOutcome.completed())
         assertNull(ledger.standing(1L))
+        // Not "resolved fresh": an old run must not resurrect a label through the window.
+        assertNull(ledger.resolve(1L, RunOutcome.interrupted()))
         assertEquals(RunOutcome.Kind.COMPLETED, ledger.standing(3L)!!.kind)
     }
 }
