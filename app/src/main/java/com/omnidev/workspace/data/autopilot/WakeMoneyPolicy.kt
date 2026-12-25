@@ -73,10 +73,12 @@ internal object WakeMoneyPolicy {
             return "Spent: not confirmed ($why) - $what"
         }
         val amount = amountText(arguments)
-        return if (amount == null) {
-            "Spent: amount not readable ($what)"
-        } else {
-            "Spent: $amount ($what)"
+        return when {
+            amount == null -> "Spent: amount not readable ($what)"
+            amountHasUnits(amount) -> "Spent: $amount ($what)"
+            // A bare number is not an amount he can check against a statement; say so rather than let
+            // the line read as if the currency were known.
+            else -> "Spent: $amount ($what) - no currency given"
         }
     }
 
@@ -104,6 +106,9 @@ internal object WakeMoneyPolicy {
         val words = text.lowercase().map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
         return " " + words.trim().replace(Regex("""\s+"""), " ") + " "
     }
+
+    /** Whether the stated amount names a currency at all, or is only a number. */
+    internal fun amountHasUnits(amount: String): Boolean = amount.any { it.isLetter() || it in "€$£¥₹₽" }
 
     /**
      * The amount a money-named argument states, as the argument wrote it, so the line keeps the units the
