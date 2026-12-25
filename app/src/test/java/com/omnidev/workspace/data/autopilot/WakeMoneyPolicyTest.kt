@@ -22,7 +22,8 @@ class WakeMoneyPolicyTest {
             isError = false,
             classification = null,
         )
-        assertEquals("Spent: 250 (pay via headless_browser)", line)
+        // A bare number says its units are not stated, so the line never implies a currency it was not given.
+        assertEquals("Spent: 250 (pay via headless_browser) (units not stated)", line)
     }
 
     @Test
@@ -127,7 +128,7 @@ class WakeMoneyPolicyTest {
             isError = false,
             classification = null,
         )
-        assertEquals("Spent: 300 (ادفع via ui_automation)", line)
+        assertEquals("Spent: 300 (ادفع via ui_automation) (units not stated)", line)
     }
 
     @Test
