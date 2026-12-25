@@ -42,6 +42,15 @@ data class CompletionContract(
             RequiredVerification.NONE -> "no tool evidence is required"
         }
 
+    /**
+     * A steering turn may add work; it may never take the bar away. The run's contract only ever grows.
+     */
+    fun or(other: CompletionContract): CompletionContract = CompletionContract(
+        enforce = enforce || other.enforce,
+        requiresToolExecution = requiresToolExecution || other.requiresToolExecution,
+        requiresImplementation = requiresImplementation || other.requiresImplementation
+    )
+
     enum class RequiredVerification { NONE, TOOL_SUCCESS, ACTION_LANDED }
 
     companion object {
@@ -51,6 +60,34 @@ data class CompletionContract(
         private const val STRONG_EXECUTION = 0.55f
 
         private val NONE = CompletionContract(enforce = false, requiresToolExecution = false, requiresImplementation = false)
+
+        /** A request that opens as a question or an explanation request. */
+        private val QUESTION = Regex(
+            """(?i)^\s*(?:how\s+(?:do|does|can|could|would|should|to|is|are)\b|what\s+(?:is|are|does|would)\b|""" +
+                """why\s+(?:is|does|do)\b|explain\b|explanation\b|tell\s+me\s+(?:about|how|why)\b|""" +
+                """is\s+(?:it|there)\b|can\s+you\s+(?:explain|tell)\b|which\s+(?:is|one)\b)"""
+        )
+
+        /**
+         * A directive in the same request turns the question around: "explain what Foo.kt does and fix it
+         * too" asks for the fix. Deliberately a short list of directive phrases rather than any verb, so a
+         * question that merely contains a change word ("how do I change the launcher grid?") stays a
+         * question.
+         */
+        private val DIRECTIVE = Regex(
+            """(?i)(?:^|[.;,]\s*|\band\s+|\bthen\s+|\bplease\s+|\bnow\s+)""" +
+                """(?:do\s+it|go\s+ahead|just\s+do\s+it|fix\s+(?:it|this|that|them)\b|""" +
+                """apply\s+(?:it|the\s+change)\b|implement\s+(?:it|this)\b|make\s+the\s+change\b|""" +
+                """change\s+it\b|update\s+it\b)"""
+        )
+
+        /**
+         * True when the request only asks about work. A question that scores a change word must never be
+         * read as permission to change something: answering it needs a tool call, not a mutation.
+         */
+        internal fun asksOnly(goal: String): Boolean =
+            (QUESTION.containsMatchIn(goal) || DeviceWorkflow.explainsRatherThanActs(goal)) &&
+                !DIRECTIVE.containsMatchIn(goal)
 
         /** The two flags are the contract. Used where the requirement was already decided upstream. */
         fun fromFlags(requiresToolExecution: Boolean, requiresImplementation: Boolean): CompletionContract =
@@ -83,8 +120,8 @@ data class CompletionContract(
             // The identity carries an explicit decision when it exists (a resume restores it), and a
             // recognised job still needs a real call even if the classifier scored the turn as chat.
             val execution = enforce && (recognised || (identity.requireExecution ?: derivedExecution))
-            val derivedImplementation = identity.taskKind == TaskKind.IMPLEMENTATION ||
-                signals.mutationIntent >= MUTATION
+            val derivedImplementation = !asksOnly(goal) && (identity.taskKind == TaskKind.IMPLEMENTATION ||
+                signals.mutationIntent >= MUTATION)
             // An explicit decision from the identity wins: a resumed run keeps the bar it started with.
             val implementation = execution && (identity.requiresImplementation ?: derivedImplementation)
             return CompletionContract(enforce, execution, implementation)

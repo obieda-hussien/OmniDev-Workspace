@@ -9,10 +9,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * The completion bar is one immutable contract per run: built from this turn's request, rendered to the
- * model every turn, and only read by the gate and the verifier. These tests pin the three ways it used to
- * be lost: a run steered to finish having only read, a bar that changes between turns, and a second
- * authority deciding the same requirement.
+ * The completion bar is one contract per run: built from this turn's request, rendered to the model every
+ * turn, only raised by steering, and only read by the gate and the verifier.
+ *
+ * One test here is a regression: `an implementation run is told its bar before the first finish attempt`
+ * fails on 2693eb4, where nextAction() answered a read with "call finish_task". The rest are guards: they
+ * pass on the old code too, and they exist so the doors this design closes stay closed (a read-only run
+ * pushed into a change, a bar lost on resume, a bar invented on resume, a question read as permission to
+ * change something, a bar that steering could not raise, a verifier deciding a requirement of its own).
  */
 class CompletionContractTest {
     private fun signals(executionIntent: Float = 0f, mutationIntent: Float = 0f, conversationalIntent: Float = 0f) =
@@ -89,6 +93,34 @@ class CompletionContractTest {
         val contract = CompletionContract.forRun("go ahead", signals(executionIntent = 0.9f), false, true, stored)
         assertTrue(contract.requiresToolExecution)
         assertFalse(contract.requiresImplementation)
+    }
+
+    @Test fun `a question that scores a change word is not an instruction to change anything`() {
+        // One mutation word scores 0.19, above the 0.16 threshold, so the old policy required an action.
+        val runtime = FinishRuntime.create(
+            null, "how do I change the launcher grid?", signals(executionIntent = 0.5f, mutationIntent = 0.48f),
+            isWorker = false, toolsAvailable = true, modelId = "test-model", enableModelProfiles = false
+        )
+        assertTrue(runtime.contract.requiresToolExecution)
+        assertFalse(runtime.contract.requiresImplementation)
+        val ledger = ledgerWith(Triple("c1", "read_file", mapOf("path" to "/p/Launcher.kt")))
+        val state = RunState("how do I change the launcher grid?", ledger, emptyList(), true, contract = runtime.contract)
+        assertFalse(state.nextAction().contains("must change something"))
+        assertFalse(state.render().contains("non-read action"))
+    }
+
+    @Test fun `a steering turn that adds a change raises the bar and never lowers it`() {
+        val runtime = FinishRuntime.create(
+            null, "explain what Foo.kt does", signals(executionIntent = 0.4f),
+            isWorker = false, toolsAvailable = true, modelId = "test-model", enableModelProfiles = false
+        )
+        assertFalse(runtime.contract.requiresImplementation)
+        runtime.setGoal("explain what Foo.kt does and fix it too")
+        assertTrue(runtime.contract.requiresImplementation)
+        assertEquals(CompletionContract.RequiredVerification.ACTION_LANDED, runtime.contract.requiredVerification)
+        // A later steering turn cannot take the bar away again.
+        runtime.setGoal("thanks")
+        assertTrue(runtime.contract.requiresImplementation)
     }
 
     @Test fun `the verifier evaluates the contract and adds no requirement of its own`() {

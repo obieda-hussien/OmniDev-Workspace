@@ -20,9 +20,14 @@ class FinishGate(
     private val policy: FinalizationPolicy,
     private val identity: RunIdentity,
     private val maxRejections: Int = policy.maxRejections,
-    /** The run's one requirement authority; the verifier only evaluates against it. */
-    private val contract: CompletionContract = CompletionContract.fromFlags(policy.requireExecution, policy.requireAction)
+    /**
+     * The run's one requirement authority; the verifier only evaluates against it. The default is the
+     * read-only bar for tests that construct a gate by hand; production passes the run's contract.
+     */
+    internal var contract: CompletionContract = CompletionContract.fromFlags(policy.requireExecution, policy.requireAction)
 ) {
+    /** Steering may raise the bar; nothing may lower it. */
+    internal fun raiseBar(raised: CompletionContract) { contract = contract.or(raised) }
     internal var planProblems: () -> List<String> = { emptyList() }
     internal var additionalProblems: () -> List<String> = { emptyList() }
     var rejections = 0

@@ -18,9 +18,13 @@ class RunState(
     /**
      * What this run must prove before it may finish. It is rendered into every request so the bar cannot
      * be lost mid-run, and it is the only source of that bar: nothing here recomputes a requirement.
+     *
+     * The default is the read-only bar for callers that hold no contract. Production always passes the
+     * run's own contract from [FinishRuntime.create]; a new production call site must do the same.
      */
-    private val contract: CompletionContract = CompletionContract.fromFlags(requireExecution, false)
+    contract: CompletionContract = CompletionContract.fromFlags(requireExecution, false)
 ) {
+    @Volatile private var contract: CompletionContract = contract
     init { ledger.trackGoal(goal) }
 
     private val originalUserRequest: String = originalUserRequest
@@ -104,6 +108,11 @@ class RunState(
         }
         if (missing.isNotEmpty()) return "Do and prove ${missing.joinToString()}; then finish_task with 'A1 => ids' lines."
         return "If every part of the GOAL is done, call finish_task (status=completed) citing ledger ids. Otherwise do the next unfinished part."
+    }
+
+    /** The run's contract only grows: steering can add a requirement, never take one away. */
+    fun raiseBar(raised: CompletionContract) {
+        contract = contract.or(raised)
     }
 
     private fun acted(ref: EvidenceRef): Boolean =

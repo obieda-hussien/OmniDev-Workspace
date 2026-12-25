@@ -86,7 +86,9 @@ object TaskResumeMetadata {
         policy: com.omnidev.workspace.domain.engine.completion.FinalizationPolicy,
         workspaceScope: String? = null
     ): String = buildString {
-        append("{\"p2FinishPolicy\":{\"enforce\":true,\"requireExecution\":")
+        append("{\"p2FinishPolicy\":{\"enforce\":")
+        append(policy.enforce.toString())
+        append(",\"requireExecution\":")
         append(policy.requireExecution.toString())
         append(",\"taskKind\":\"")
         append(identity.taskKind.name)
