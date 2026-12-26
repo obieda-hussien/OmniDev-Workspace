@@ -258,15 +258,28 @@ When improving: keep every other sentence, the structure, the language and the l
         onModelCall: suspend (com.omnidev.workspace.domain.engine.TokenAccounting.Usage) -> Unit,
         onReflecting: suspend (Int) -> Unit
     ): FinalAnswerDisplay {
+        val criticLedger = evidenceLedger.render(maxOk = 60, maxProblems = 40)
+        // One more model call on every answer is a third of a simple task. It is spent only where the
+        // answer could be wrong about evidence, and the row he reads shows the difference in calls.
+        val criticNeeded = AgentDecisionPolicy.needsJudgement(
+            draft = response.content,
+            ledger = criticLedger,
+            // Read off the evidence, not the prose: a failed or empty call and a successful mutation are
+            // facts about the run whatever language the answer is written in.
+            ledgerNeedsChecking = AgentDecisionPolicy.ledgerNeedsChecking(evidenceLedger.snapshot()),
+            unverified = evidenceLedger.fin.report()?.let {
+                it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED && !it.verified
+            } == true
+        )
         suspend fun critique() = maybeCritique(
             draft = response.content,
             originalUserMessage = steering?.objective(userMessage, revision) ?: userMessage,
             modelId = modelId, modelMaxOutputTokens = maxOutputTokens,
             scopePath = scopePath, apiKey = apiKey,
             totalTokensUsed = totalTokensUsed,
-            ledger = evidenceLedger.render(maxOk = 60, maxProblems = 40),
+            ledger = criticLedger,
             onUsage = onUsage, onModelCall = onModelCall, onReflecting = onReflecting,
-            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection)
+            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection) && criticNeeded
         )
         val critiquedContent = when {
             runtimeBackends.hasBlocks() -> response.content + "\n\n" + runtimeBackends.reportSummary()
