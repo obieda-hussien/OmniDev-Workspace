@@ -198,6 +198,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                             is SwarmEvent.WorkerThinkingBlock -> entries += AgentConsoleEntry.DeepThinkingEntry(event.content.take(280))
                             is SwarmEvent.WorkerTokenUsage -> entries += AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)
                             is SwarmEvent.WorkerPhaseChanged -> entries += AgentConsoleEntry.PhaseEntry(event.phase, event.detail)
+                            // A worker's model call adds nothing to the background console; the token
+                            // entry above already reports what it cost.
+                            is SwarmEvent.WorkerModelCall -> Unit
                             is SwarmEvent.WorkerStreamChunk -> partial += event.delta
                             is SwarmEvent.Completed -> partial = event.summary
                             is SwarmEvent.Error -> entries += AgentConsoleEntry.ErrorEntry(event.message)
