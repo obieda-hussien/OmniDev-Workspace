@@ -42,6 +42,34 @@ TEST_FRAME='[[:space:]]+at[[:space:]]+com\.omnidev\.workspace\.data\.autopilot\.
 # Distinct from 1 on purpose: a bring-up failure is not a failing test.
 BRING_UP_EXIT=78
 
+# UiAutomation is the connection the runner needs before the seed test can start. A boot that
+# reports sys.boot_completed=1 can still refuse it, and the old retry waited on those same boot
+# properties, so it re-ran the seed against the same unready device and failed identically.
+# `uiautomator dump` asks the device for that connection through the tool that exists for it, so
+# its answer is the fact the seed depends on rather than a proxy for it.
+probe_says_ready() {
+  grep -q 'dumped to' <<< "${1-}"
+}
+
+probe_uiautomation() {
+  local attempts="${1:-6}" seconds="${2:-20}" i out
+  for ((i = 1; i <= attempts; i++)); do
+    out=$(timeout "$seconds" adb shell uiautomator dump /sdcard/omni-uiautomation-probe.xml 2>&1 || true)
+    if probe_says_ready "$out"; then
+      echo "the device offered UiAutomation on probe attempt $i of $attempts"
+      return 0
+    fi
+    printf '  UiAutomation probe attempt %s/%s: %s\n' "$i" "$attempts" \
+      "$(head -1 <<< "${out:-no output}" | cut -c1-160)"
+    sleep 3
+  done
+  return 1
+}
+
+uiautomation_unavailable_line() {
+  printf '::error title=Notification wake device::the device never offered UiAutomation, so the notification wake was NOT tested; the emulator is the failure, not the app\n'
+}
+
 classify_seed() {
   local seed="${1-}" runtime="${2-}" all="${1-}"$'\n'"${2-}"
   # 1. A result proves the test ran. That is the only proof there is.
@@ -107,6 +135,26 @@ self_test() {
   check bring-up 'an empty seed' '' ''
   check bring-up 'an offline device' 'error: device offline' ''
   check bring-up 'a closed transport' 'error: closed' ''
+
+  # The probe answers the one question the seed depends on, so its own answers are pinned.
+  probe_check() {
+    expected="$1"
+    label="$2"
+    total=$((total + 1))
+    if probe_says_ready "$3" && [[ "$expected" != ready ]]; then
+      echo "self-test: $label was read as ready, expected not-ready" >&2
+      failures=$((failures + 1))
+    elif ! probe_says_ready "$3" && [[ "$expected" != not-ready ]]; then
+      echo "self-test: $label was read as not-ready, expected ready" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  probe_check ready 'a dumped window' \
+    $'UI hierchary dumped to: /sdcard/omni-uiautomation-probe.xml'
+  probe_check not-ready 'a device that will not go idle' \
+    $'ERROR: could not get idle state.'
+  probe_check not-ready 'an empty probe' ''
+  probe_check not-ready 'a missing device' 'error: device offline'
 
   # The trap the structural rule has to survive: every seed carries the app's package name in
   # its status lines, so a crashed run that never reached the app still mentions it.
