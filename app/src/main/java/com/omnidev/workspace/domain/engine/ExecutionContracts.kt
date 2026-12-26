@@ -69,6 +69,15 @@ data class AgentConfig(
          * six stops it on the first hiccup.
          */
         const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 8
+
+        /**
+         * The wall clock the interactive chat runs under. Ten minutes against a ceiling of eight
+         * requests is roughly seventy-five seconds per request, which no healthy request needs, so it
+         * only fires when a run is stuck rather than slow - and it is well under the sixteen minutes a
+         * run once spent saying nothing. It is a backstop for the request cap, not a replacement: a run
+         * retrying inside a single call makes few requests and can still spend a quarter of an hour.
+         */
+        const val INTERACTIVE_MAX_EXECUTION_MS = 10 * 60 * 1_000L
     }
 }
 

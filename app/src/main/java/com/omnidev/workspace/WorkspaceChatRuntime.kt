@@ -113,7 +113,10 @@ object WorkspaceChatRuntime {
             },
             config = if (assistant) AgentConfig(maxIterations = 24, maxRetries = 2,
                 enableParallelToolExecution = false, enableSelfReflection = false, toolExecutionTimeoutMs = 120_000L)
-                else AgentConfig.THOROUGH.copy(maxProviderRequests = AgentConfig.INTERACTIVE_MAX_PROVIDER_REQUESTS),
+                else AgentConfig.THOROUGH.copy(
+                    maxProviderRequests = AgentConfig.INTERACTIVE_MAX_PROVIDER_REQUESTS,
+                    maxExecutionTimeMs = AgentConfig.INTERACTIVE_MAX_EXECUTION_MS
+                ),
             apiKeyRepository = apiKeyRepository,
             memoryManager = memoryManager,
             smartLearningBridge = app.smartLearningBridge,
