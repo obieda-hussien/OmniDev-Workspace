@@ -5,7 +5,6 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -95,11 +94,32 @@ class PerCallStateTest {
         val state = ContextCompressor.perCallState(transcript(30))
         val block = state.single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
         assertTrue(block.content, block.content.contains("RESULT read_file"))
-        assertFalse(block.content, block.content.contains("/tmp/c29"))
         assertTrue(block.content, block.content.contains("characters of older history omitted"))
         assertTrue("block=${block.content.length}", block.content.length < 2_600)
         // The rounds just behind the newest are still there as messages, not folded away.
         assertTrue(state.any { it.role == MessageRole.ASSISTANT && it.toolCalls.any { c -> c.arguments["path"] == "/tmp/c28" } })
+        // Continuity: the round immediately behind the stub window must be named by the digest. A gap
+        // exactly there is the "my own write vanished" failure one level out.
+        assertTrue(block.content, block.content.contains("/tmp/c16"))
+    }
+
+    /**
+     * The regression that cost a red build: a worker wrote a file, read it back, and could no longer
+     * see the write, so it wrote again. The write and its receipt have to survive into the later calls.
+     */
+    @Test fun aWriteStaysVisibleToTheReadsAfterIt() {
+        val messages = mutableListOf<ChatMessage>(ChatMessage(MessageRole.USER, request))
+        messages += ChatMessage(MessageRole.ASSISTANT, "", toolCalls = listOf(ToolCall("w0", "write_file", mapOf("path" to "/tmp/Source.kt"))))
+        messages += ChatMessage(MessageRole.TOOL, "", toolResults = listOf(ToolCallResult("w0", "write_file", "Wrote 1204 bytes to /tmp/Source.kt")))
+        repeat(2) { i ->
+            messages += ChatMessage(MessageRole.ASSISTANT, "", toolCalls = listOf(ToolCall("r$i", "read_file", mapOf("path" to "/tmp/Source.kt"))))
+            messages += ChatMessage(MessageRole.TOOL, "", toolResults = listOf(ToolCallResult("r$i", "read_file", "source " + "y".repeat(5_000))))
+        }
+        val state = ContextCompressor.perCallState(messages)
+        val calls = state.flatMap { it.toolCalls }
+        val results = state.flatMap { it.toolResults }
+        assertTrue(calls.toString(), calls.any { it.name == "write_file" && it.arguments["path"] == "/tmp/Source.kt" })
+        assertTrue(results.toString(), results.any { it.toolName == "write_file" && it.output.contains("1204 bytes") })
     }
 
     @Test fun theOpeningRequestIsStillThere() {
