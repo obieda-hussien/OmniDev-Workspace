@@ -2,51 +2,71 @@
 # Tells a broken emulator apart from a broken app.
 #
 # The wake proof arms a notification watch by running one instrumentation test on the
-# emulator. When the emulator's UiAutomation never connects, that test crashes before its
+# emulator. When the emulator's automation connection dies, that test crashes before its
 # body runs, and the job used to report the crash as a test failure - five times over, as
-# if the app had failed to wake five times. Those are different facts about different
-# things, and a gate that cannot separate them stops being a gate, so every seed attempt is
-# classified before anything is reported:
+# if the app had failed to wake five times.
+#
+# This does not recognise the emulator's dying by its wording. Every run taught a phrase
+# list a new sentence, and the list's default was "blame the app", which is the one default
+# this gate must not have. It reads the structure of the result instead:
+#
+#   1. The JUnit runner prints OK (n tests) or FAILURES!!! only when it got far enough to
+#      report results. Either one is the structural fact "the test ran".
+#   2. No result at all means the process died before it could report, and the only question
+#      left is whose crash it was - answered by whether the trace carries a frame in the
+#      app's own package.
+#   3. No result and no app frame: the harness or the device died before the app could be
+#      judged, which is bring-up.
 #
 #   seed-ok       the app armed the watch and the proof can run
-#   bring-up      the emulator never gave the instrumentation a UiAutomation, so no app
-#                 behaviour was tested at all
-#   test-failure  instrumentation ran and the app did not arm the watch
+#   bring-up      no test result exists and the app's code is not in the trace, so no app
+#                 behaviour was judged
+#   test-failure  the test ran and failed, or it crashed inside the app's own code
 #
-# `--self-test` feeds all three in and fails if any classification is wrong, so the signal
+# `--self-test` feeds every case in and fails if any classification is wrong, so the signal
 # is known to be real rather than assumed.
 set -Eeuo pipefail
 
-# The emulator's automation connection dying, in the forms it actually takes. Run 2547 was the
-# second form: "Error while disconnecting UiAutomation" caused by DeadObjectException, which the
-# first form did not match, so the job told him the app had failed to arm the watch.
-BRING_UP_SIGNATURE='UiAutomation not connected|Error while disconnecting UiAutomation|Error shutting down UiAutomationConnection|DeadObjectException'
-# adb's own transport failures. A seed that never reached the device says nothing about the
-# app, and an empty seed is what a hung adb leaves behind, so both are bring-up failures.
+# adb's own transport failures: a seed that never reached the device says nothing about the app.
 TRANSPORT_SIGNATURE='error: device offline|error: closed|no devices/emulators found|device unauthorized'
+# A stack frame in the app's own package - not any mention of it. The runner's status lines
+# carry class=com.omnidev.workspace... on every run, including runs where the emulator died
+# before the test started, so matching the package name anywhere would blame the app every
+# time: the same false sentence in a new place.
+APP_FRAME='[[:space:]]+at[[:space:]]+com\.omnidev\.workspace\.'
+
 # Distinct from 1 on purpose: a bring-up failure is not a failing test.
 BRING_UP_EXIT=78
 
 classify_seed() {
-  local seed="${1-}" runtime="${2-}"
-  if grep -q 'OK (1 test)' <<< "$seed"; then
+  local seed="${1-}" runtime="${2-}" all="${1-}"$'\n'"${2-}"
+  # 1. A result proves the test ran. That is the only proof there is.
+  if grep -q '^OK (' <<< "$seed"; then
     printf 'seed-ok\n'
     return 0
   fi
-  if grep -Eq "$BRING_UP_SIGNATURE" <<< "$seed" || grep -Eq "$BRING_UP_SIGNATURE" <<< "$runtime"; then
-    printf 'bring-up\n'
+  if grep -q 'FAILURES!!!' <<< "$seed"; then
+    printf 'test-failure\n'
     return 0
   fi
+  # 2. No result: whose crash was it?
   if [[ -z "${seed//[[:space:]]/}" ]] || grep -Eq "$TRANSPORT_SIGNATURE" <<< "$seed"; then
     printf 'bring-up\n'
     return 0
   fi
-  printf 'test-failure\n'
+  if grep -Eq "$APP_FRAME" <<< "$all"; then
+    printf 'test-failure\n'
+    return 0
+  fi
+  # 3. No result and no frame in the app: the harness or the device died before the app could
+  #    be judged. Erring here means the app gets a free pass it did not earn - the right side
+  #    to err on, because the alternative is telling someone their app failed when it never ran.
+  printf 'bring-up\n'
 }
 
 # One line, with a title, so the run page and any reader can tell it apart from a red test.
 bring_up_line() {
-  printf '::error title=Notification wake bring-up::the emulator never gave the instrumentation a UiAutomation, so the notification wake was NOT tested; this is a harness failure, not an app failure\n'
+  printf '::error title=Notification wake bring-up::the instrumentation process died without producing a test result, so the notification wake was NOT tested; this is a harness failure, not an app failure\n'
 }
 
 self_test() {
@@ -63,27 +83,36 @@ self_test() {
     fi
   }
 
+  # A result, either way, is proof that the test ran.
   check seed-ok 'an armed watch' \
     $'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)' ''
-  check bring-up 'a UiAutomation crash in the runtime log' \
-    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
-    $'java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@937b981[id=-1, flags=0]\n\tat android.app.UiAutomation.disconnect(UiAutomation.java:296)'
-  check test-failure 'a real app assertion failure' \
-    $'INSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_RESULT: stream=\njava.lang.AssertionError: the watch was not armed' \
-    $'E AndroidRuntime: java.lang.AssertionError: the watch was not armed\n\tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed'
-  check test-failure 'an app crash that says nothing about UiAutomation' \
-    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
-    'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference'
-  # The exact text from run 2547, which the first signature missed and which the job therefore
-  # reported as the app failing to arm the watch.
+  check test-failure 'a reported JUnit failure' \
+    $'INSTRUMENTATION_STATUS_CODE: -2\nFAILURES!!!\nTests run: 1,  Failures: 1' ''
+  # The runner echoing OK inside a longer line is not a result.
+  check bring-up 'an echoed OK that is not a result line' \
+    'INSTRUMENTATION_RESULT: stream=OK (1 test) would be nice' ''
+
+  # No result and no app frame: the harness died. Run 2547 is the case that made this structural.
   check bring-up 'a UiAutomation connection dying as a dead object' \
     $'INSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: 1' \
-    $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: Caused by: android.os.DeadObjectException'
-  # A hung or disconnected adb leaves an empty seed. That is not the app failing to wake, and
-  # saying so was the same false sentence this file exists to remove.
+    $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: \tat androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:476)\nE AndroidRuntime: Caused by: android.os.DeadObjectException'
+  check bring-up 'a crash with only framework frames' \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    $'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference\nE AndroidRuntime: \tat android.app.Instrumentation.finish(Instrumentation.java:249)'
   check bring-up 'an empty seed' '' ''
   check bring-up 'an offline device' 'error: device offline' ''
   check bring-up 'a closed transport' 'error: closed' ''
+
+  # The trap the structural rule has to survive: every seed carries the app's package name in
+  # its status lines, so a crashed run that never reached the app still mentions it.
+  check bring-up 'a crash whose seed only names the app in a status line' \
+    $'INSTRUMENTATION_STATUS: class=com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest\nINSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: 1' \
+    $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: Caused by: android.os.DeadObjectException'
+
+  # No result and an app frame: the app's own code is in the trace, so it is the app's crash.
+  check test-failure 'a crash inside the app code' \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    $'E AndroidRuntime: java.lang.IllegalStateException: the watch was not armed\nE AndroidRuntime: \tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed(NotificationWakeAfterKillTest.kt:42)'
 
   if (( failures > 0 )); then
     echo "the bring-up classifier failed $failures of $total self-tests" >&2
