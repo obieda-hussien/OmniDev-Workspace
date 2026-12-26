@@ -93,4 +93,40 @@ class ProviderRequestCapTest {
             events.filterIsInstance<AgentEvent.Error>().none { it.message.contains("model-call ceiling") }
         )
     }
+
+    /**
+     * The case a count of returned turns misses: one turn that retries is two requests. With a
+     * ceiling of two, the failed attempt and the retry spend it, and the next turn is refused - a
+     * cap that counted only returned turns would have let that third request through.
+     */
+    @Test fun `a retried turn counts as two requests`() = runTest {
+        val provider = ScriptedProvider(
+            script = listOf(
+                CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt")))),
+                CompletionResponse("The file has two functions.")
+            ),
+            failingAttempts = 1
+        )
+        val events = AgentPipeline(
+            Tools(),
+            completionProvider = { provider.respond(it) },
+            config = AgentConfig(
+                maxIterations = 8,
+                enableRetry = true,
+                maxRetries = 2,
+                baseRetryDelayMs = 0L,
+                enableMemoryTrimming = false,
+                maxProviderRequests = 2
+            )
+        ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+
+        assertEquals("one failed attempt plus its retry, and the next turn refused", 2, provider.invocations)
+        val calls = provider.observe(events.reportedModelCalls()).observedCalls()
+        assertTrue("the first attempt is recorded as failed", calls[0].failed)
+        assertTrue("the retry is not", !calls[1].failed)
+        assertTrue(
+            "and the run ends at the ceiling rather than making a third request",
+            events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("model-call ceiling") }
+        )
+    }
 }

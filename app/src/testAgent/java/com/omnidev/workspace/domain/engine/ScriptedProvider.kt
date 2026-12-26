@@ -19,13 +19,19 @@ import com.omnidev.workspace.data.model.CompletionResponse
  * land there once, and a request that never returned does not. Counting usage updates instead would
  * measure a different quantity from the one the cap enforces and the run-details row shows.
  */
-class ScriptedProvider(private val script: List<CompletionResponse>) {
+class ScriptedProvider(
+    private val script: List<CompletionResponse>,
+    /** How many leading attempts fail before the script is answered. A retried turn fails and retries. */
+    private val failingAttempts: Int = 0,
+    private val failure: () -> Throwable = { java.io.IOException("simulated transport failure") }
+) {
     /** One recorded provider call. [inputTokens] is the same estimate the pipeline budgets with. */
     data class Call(
         val index: Int,
         val inputTokens: Int,
         val messages: Int,
-        val toolResults: Int
+        val toolResults: Int,
+        val failed: Boolean = false
     )
 
     sealed interface Observation {
@@ -39,22 +45,29 @@ class ScriptedProvider(private val script: List<CompletionResponse>) {
     }
 
     private val recorded = mutableListOf<Call>()
+    private var answered = 0
 
-    /** How many times the pipeline asked this provider for a response. */
+    /** How many times the pipeline asked this provider for a response, failed attempts included. */
     val invocations: Int get() = recorded.size
 
     /** The lambda to hand to `AgentPipeline(completionProvider = ...)`. */
     suspend fun respond(request: CompletionRequest): CompletionResponse {
-        val index = recorded.size
-        val response = script.getOrNull(index) ?: throw AssertionError(
-            "the pipeline asked for model call ${index + 1} and the script holds ${script.size}"
-        )
+        val index = recorded.size + 1
+        val failed = index <= failingAttempts
         recorded += Call(
-            index = index + 1,
+            index = index,
             inputTokens = TokenAccounting.estimateInputTokens(request),
             messages = request.messages.size,
-            toolResults = request.messages.sumOf { it.toolResults.size }
+            toolResults = request.messages.sumOf { it.toolResults.size },
+            failed = failed
         )
+        // A failed attempt is a request that was made, so it is recorded before it throws: a ceiling
+        // that did not count it would under-report exactly the requests that cost the most.
+        if (failed) throw failure()
+        val response = script.getOrNull(answered) ?: throw AssertionError(
+            "the pipeline asked for model call ${answered + 1} and the script holds ${script.size}"
+        )
+        answered += 1
         return response
     }
 
