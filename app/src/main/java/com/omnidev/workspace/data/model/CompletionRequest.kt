@@ -55,7 +55,9 @@ data class ToolCallResult(
     val toolCallId: String,
     val toolName: String,
     val output: String,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    /** What the tool reported it did, keyed by ToolFacts; see [ToolExecutionResult.facts]. */
+    val facts: Map<String, String> = emptyMap()
 )
 
 @Serializable

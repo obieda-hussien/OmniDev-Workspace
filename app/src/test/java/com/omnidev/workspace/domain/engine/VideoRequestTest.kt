@@ -14,8 +14,19 @@ class VideoRequestTest {
     private fun gate(text: String) = FinishGate(ledger, RunState(text, ledger, emptyList(), true),
         FinalizationPolicy(true, true), RunIdentity("video"))
     private fun record(tool: String, action: String, output: String, error: Boolean = false, vararg args: Pair<String, String>) {
+        recordWithFacts(tool, action, output, error, emptyMap(), *args)
+    }
+
+    private fun recordWithFacts(
+        tool: String,
+        action: String,
+        output: String,
+        error: Boolean,
+        facts: Map<String, String>,
+        vararg args: Pair<String, String>
+    ) {
         val call = ToolCall("call" + ledger.size(), tool, mapOf("action" to action, *args))
-        ledger.record(call, ToolCallResult(call.id, tool, output, error))
+        ledger.record(call, ToolCallResult(call.id, tool, output, error, facts))
     }
 
     @Test fun repeatedResumeKeepsTheOriginalTopicAndExclusion() {
@@ -78,7 +89,8 @@ class VideoRequestTest {
         record(tool, "search_youtube", "HTTP 502", true)
         assertEquals(3, ledger.missingSteps(goal).size)
         record(tool, "search_youtube", "1. Orion Lab\n   URL     : $video\n\n2. Orion Lab second\n   URL     : $other", false, "query" to "Orion Lab")
-        record(tool, "play", "Sent the YouTube link to YouTube.", false, "url" to video)
+        recordWithFacts(tool, "play", "Sent the YouTube link to YouTube.", false,
+            mapOf("video.outcome" to "OPENED", "video.app" to "YouTube"), "url" to video)
         val text = "📝 Captions [en]:\n\nAn actual caption about the universe and its stars."
         record(tool, "get_captions", text, false, "url" to other)
         assertEquals(1, ledger.missingSteps(goal).size)
@@ -91,9 +103,22 @@ class VideoRequestTest {
         val video = "https://www.youtube.com/watch?v=ABCDEFGHIJK"
         val tool = VideoRequest.SOCIAL
         record(tool, "search_youtube", "1. Orion Lab\n   URL     : $video", false, "query" to "Orion Lab")
-        record(tool, "play", "Nothing on this device accepted the YouTube link, so no video was opened.", true, "url" to video)
+        recordWithFacts(tool, "play", "Nothing on this device accepted the YouTube link, so no video was opened.", true,
+            mapOf("video.outcome" to "REFUSED"), "url" to video)
         assertTrue(ledger.missingSteps(goal).any { it.contains("Open the requested video") })
-        record(tool, "play", "Sent the YouTube link to YouTube.", false, "url" to video)
+        recordWithFacts(tool, "play", "Sent the YouTube link to YouTube.", false,
+            mapOf("video.outcome" to "OPENED", "video.app" to "YouTube"), "url" to video)
+        assertFalse(ledger.missingSteps(goal).any { it.contains("Open the requested video") })
+    }
+
+    @Test fun theGateReadsTheFactRatherThanTheSentence() {
+        gate(goal)
+        val video = "https://www.youtube.com/watch?v=ABCDEFGHIJK"
+        val tool = VideoRequest.SOCIAL
+        record(tool, "search_youtube", "1. Orion Lab\n   URL     : $video", false, "query" to "Orion Lab")
+        // The wording of the sentence is free to change: the fact is what closes the step.
+        recordWithFacts(tool, "play", "Handed off to the player.", false,
+            mapOf("video.outcome" to "OPENED", "video.app" to "YouTube"), "url" to video)
         assertFalse(ledger.missingSteps(goal).any { it.contains("Open the requested video") })
     }
 

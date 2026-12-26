@@ -456,7 +456,8 @@ class ChatToolLoop(
                     call.id,
                     call.name,
                     output,
-                    modelSafe.isError
+                    modelSafe.isError,
+                    modelSafe.facts
                 )
             }
 

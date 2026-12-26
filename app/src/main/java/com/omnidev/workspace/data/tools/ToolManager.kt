@@ -113,7 +113,12 @@ data class ToolExecutionResult(
      */
     val images: List<ToolImage> = emptyList(),
     /** Structured verdict of the goal this action declared, when it declared one. */
-    val postcondition: PostconditionReport? = null
+    val postcondition: PostconditionReport? = null,
+    /**
+     * Machine-readable facts about what this call did, keyed by [ToolFacts]. Gates read these
+     * instead of [output], whose wording is written for the model and may change at any time.
+     */
+    val facts: Map<String, String> = emptyMap()
 ) {
     val isSuccess: Boolean get() = !isError
 }
