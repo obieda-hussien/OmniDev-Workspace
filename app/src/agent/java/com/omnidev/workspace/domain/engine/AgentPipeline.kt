@@ -546,8 +546,16 @@ When improving: keep every other sentence, the structure, the language and the l
             permittedDefinitions.isNotEmpty(), modelId, config.enableModelProfiles, taskStateStore, userMessage,
             workspaceScope = scopePath).ledger
         evidenceLedger.fin.attach(coroutineContext[kotlinx.coroutines.Job])
-        configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
-            scopePath, permittedDefinitions, conversationHistory)
+        // Planning is a provider request and it is inside the ceiling, so a refusal here has to end
+        // the run with the ceiling sentence rather than escape the flow: nothing above this point
+        // catches an Error, and an Error out of a channelFlow is a crash in the app.
+        try {
+            configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
+                scopePath, permittedDefinitions, conversationHistory)
+        } catch (cap: ProviderRequestCeilingReached) {
+            send(AgentEvent.Error(cap.report()))
+            return@channelFlow
+        }
 
         val systemPrompt = AgentPromptCompiler.compile(
             tier = model.tier,
@@ -677,16 +685,23 @@ When improving: keep every other sentence, the structure, the language and the l
 
             // Keep context compaction and request serialization outside invokeSuspend:
             // the AgentPipeline coroutine must remain under the JVM 64 KB method limit.
-            val prepared = prepareRequestContext(
-                messages = messages, plan = plan, modelId = modelId,
-                desiredOutputBudget = desiredOutputBudget,
-                enableThinking = enableDeepThinking && model.supportsThinking && !runtimeBackends.reportOnly &&
-                    !actionProgressBudget.focusedRecovery,
-                nativeTools = nativeTools, scopePath = scopePath, apiKey = resolvedApiKey,
-                autoRouteRole = autoRouteRole, spentTokens = totalTokensUsed,
-                iteration = iteration, evidenceLedger = evidenceLedger,
-                onEvent = { send(it) }
-            )
+            // Compaction is a provider request and it is inside the ceiling too, so its refusal is
+            // caught here for the same reason planning's is.
+            val prepared = try {
+                prepareRequestContext(
+                    messages = messages, plan = plan, modelId = modelId,
+                    desiredOutputBudget = desiredOutputBudget,
+                    enableThinking = enableDeepThinking && model.supportsThinking && !runtimeBackends.reportOnly &&
+                        !actionProgressBudget.focusedRecovery,
+                    nativeTools = nativeTools, scopePath = scopePath, apiKey = resolvedApiKey,
+                    autoRouteRole = autoRouteRole, spentTokens = totalTokensUsed,
+                    iteration = iteration, evidenceLedger = evidenceLedger,
+                    onEvent = { send(it) }
+                )
+            } catch (cap: ProviderRequestCeilingReached) {
+                send(AgentEvent.Error(cap.report()))
+                return@channelFlow
+            }
             if (prepared.compactionTokens > 0) {
                 totalTokensUsed += prepared.compactionTokens
                 emitUsage(prepared.compactionTokens, totalTokensUsed)
