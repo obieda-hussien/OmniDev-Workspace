@@ -102,6 +102,6 @@ Third-party components keep their own licenses: see [THIRD_PARTY_NOTICES.md](THI
 
 ## Contributing, support and security
 
-Security reports go through the private route in [SECURITY.md](SECURITY.md), not a public issue. Issue creation is temporarily limited to collaborators by the repository's interaction limit, so for now the way to report a problem is the contact on the [maintainer profile](https://github.com/obieda-hussien). When that limit lifts, the bug report form opens and asks for your phone model, Android version, what you did and what happened. Pull requests are not open to outside contributions yet; read [CONTRIBUTING.md](CONTRIBUTING.md) before you propose one.
+Issues are open: if something breaks, use the bug report form and include your phone model, Android version, what you did and what happened. Pull requests are not open to outside contributions yet; if you want to fix something, open an issue first so the shape of the change can be agreed. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you propose one. Security reports go through the private route in [SECURITY.md](SECURITY.md), not a public issue.
 
 Built by [Abdelrahman Hussein](https://github.com/obieda-hussien). Much of the code was written with AI assistance: early work with Claude, Gemini, Jules and GitHub Copilot, later work with ChatGPT and OpenAI Codex, all under my review and merged through CI.
