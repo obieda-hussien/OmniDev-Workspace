@@ -78,9 +78,25 @@ class PerCallStateTest {
         val block = state.single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
         assertTrue(block.content, block.content.contains("read_file"))
         assertTrue(block.content, block.content.contains("/tmp/c0"))
+        assertTrue(block.content, block.content.contains("/tmp/c3"))
         assertFalse(block.content, block.content.contains("x".repeat(2_000)))
         // The dropped rounds are gone as messages; only their digest remains.
         assertEquals(1, state.count { it.role == MessageRole.TOOL })
+    }
+
+    /**
+     * A digest that kept its own beginning would freeze on the first rounds it ever dropped: the new
+     * material would be appended after a full window and then cut off the end, and a long run would be
+     * told it was looking at a summary of rounds it had never seen.
+     */
+    @Test fun theDigestSlidesToTheNewestRounds() {
+        val block = ContextCompressor.perCallState(transcript(20))
+            .single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
+        assertTrue(block.content, block.content.contains("/tmp/c18"))
+        assertFalse(block.content, block.content.contains("/tmp/c0"))
+        assertTrue(block.content, block.content.contains("characters of older history omitted"))
+        // It says how much it left out, so the model can tell a small gap from a large one.
+        assertTrue(block.content.length, block.content.length < 4_600)
     }
 
     @Test fun theOpeningRequestIsStillThere() {
