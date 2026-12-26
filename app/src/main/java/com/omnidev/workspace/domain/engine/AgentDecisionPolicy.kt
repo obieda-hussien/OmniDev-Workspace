@@ -87,11 +87,18 @@ internal object AgentDecisionPolicy {
     }
 
     /** No tool ran, so a claim that something happened or succeeded has nothing behind it. */
-    private fun claimsSomethingHappened(draft: String): Boolean = CLAIM.containsMatchIn(draft)
+    private fun claimsSomethingHappened(draft: String): Boolean =
+        CLAIM.containsMatchIn(draft) || STANDALONE_DONE.containsMatchIn(draft)
 
     /** A path or a named file in the draft that appears nowhere in what the tools actually returned. */
     private fun namesSomethingTheLedgerNeverShowed(draft: String, ledger: String): Boolean =
         REFERENCES.findAll(draft).map { it.value }.any { reference -> !ledger.contains(reference) }
+
+    /**
+     * His single-word completion. It is a whole line of its own, so it is matched as one rather than as a
+     * substring: inside a sentence the same letters are part of other words.
+     */
+    private val STANDALONE_DONE = Regex("""(?m)^\s*تم\s*[.!]?\s*$""")
 
     /** Sentence terminators in the two languages he writes; a question mark is the only exempt ending. */
     private val SENTENCE_END = Regex("""[.!?\u061F]+""")
@@ -104,9 +111,14 @@ internal object AgentDecisionPolicy {
     /**
      * Claim words in the two languages he writes, used only where no tool ran. The Arabic verbs are whole
      * words and the "done + noun" forms are compounds, so ordinary Arabic prose does not trigger the gate.
+     *
+     * Arabic attaches its conjunctions without a space, so a boundary in front of a claim has to accept
+     * the two proclitics, waw and fa, written as the letters U+0648 and U+0641. Treating those as ordinary
+     * letters makes every claim that follows an "and" invisible, and chaining claims with an "and" is how
+     * he writes: the same verb prefixed by either letter is the same claim.
      */
     private val CLAIM = Regex(
-        """(?i)(?<![\p{L}])(?:fixed|changed|updated|created|deleted|wrote|written|edited|ran|executed|""" +
+        """(?i)(?<![^\s\p{P}\u0648\u0641])(?:fixed|changed|updated|created|deleted|wrote|written|edited|ran|executed|""" +
             """installed|deployed|pushed|committed|opened|sent|saved|built|moved|renamed|added|removed|""" +
             """pass(?:es|ed)?|succeed(?:s|ed)?|successful(?:ly)?|works?|working|done|complete(?:d)?|found|""" +
             """all\s+good|no\s+errors|""" +

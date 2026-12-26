@@ -182,6 +182,47 @@ class CriticGateTest {
         ))
     }
 
+    /**
+     * Arabic joins its sentences with waw and fa written onto the next word, so a claim that follows one
+     * has no space in front of it. All three of these are the same claim as their unprefixed forms.
+     */
+    @Test fun anArabicClaimAfterTheAndProcliticGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "وعدلت الملف.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    @Test fun anArabicClaimAfterTheThenProcliticGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "فعدلت الملف.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    @Test fun anArabicCompoundAfterTheAndProcliticGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "وتم التعديل.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    /** His single-word completion, on a line of its own. */
+    @Test fun aBareDoneWordOnItsOwnLineGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "تم.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    /** The same letters inside an ordinary word are not a claim. */
+    @Test fun anArabicWordThatMerelyStartsWithThoseLettersGetsNone() {
+        assertFalse(AgentDecisionPolicy.needsJudgement(
+            draft = "تمام، الشرح كده كامل.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
     // --- the facts the gate is fed ----------------------------------------------------------------
 
     @Test fun aCleanRunOfReadsNeedsNoChecking() {
