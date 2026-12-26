@@ -2,6 +2,8 @@ package com.omnidev.workspace.data.tools
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import com.omnidev.workspace.data.ipc.PrivilegedExecutionManager
 import com.omnidev.workspace.data.tools.TermuxEnvironmentBridge
@@ -74,7 +76,10 @@ Actions and required parameters:
 • download        — url: video URL. Optional: quality ("best"/"worst"/"audio_only", default "best"),
                     format ("mp4"/"mp3"/"mkv"/"webm", default "mp4"),
                     save_path (directory, default: /sdcard/Download).
-• play            — url: video URL. Opens in YouTube app / TikTok app / browser.
+• play            — url: video URL. Required: platform — the platform the video is on (youtube, tiktok,
+                    instagram, twitter/x, vimeo, twitch, facebook, reddit, dailymotion), or "any" when
+                    you do not care which app opens it. The call is refused when the URL is from a
+                    different platform than the one you named.
 • search_youtube  — query: search terms. Optional: max_results (1-20, default 5).
 • summarize       — url: video URL. Downloads captions and returns a concise summary of the transcript.
 • setup           — Check yt-dlp and ffmpeg availability; print installation instructions.
@@ -90,7 +95,14 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
                 ToolParameter("format", "string", "Output format: mp4, mp3, mkv, webm (default: mp4)", required = false),
                 ToolParameter("save_path", "string", "Download directory (default: /sdcard/Download)", required = false),
                 ToolParameter("lang", "string", "Subtitle language code (default: en)", required = false),
-                ToolParameter("max_results", "string", "Max search results 1-20 (default: 5)", required = false)
+                ToolParameter("max_results", "string", "Max search results 1-20 (default: 5)", required = false),
+                ToolParameter(
+                    "platform", "string",
+                    "Required for play: the platform the video is on (youtube, tiktok, instagram, twitter/x, " +
+                        "vimeo, twitch, facebook, reddit, dailymotion), or \"any\" when you do not care which " +
+                        "app opens it. The call is refused when the URL is from another platform.",
+                    required = true
+                )
             )
         )
     )
@@ -132,7 +144,13 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
                         isError = true
                     )
                 val url = args["url"] ?: return@withContext err("play requires 'url'")
-                playVideo(ctx, url)
+                val platform = args["platform"]?.trim()?.takeIf { it.isNotBlank() }
+                    ?: return@withContext err(
+                        "play requires 'platform': name the platform (youtube, tiktok, instagram, twitter/x, " +
+                            "vimeo, twitch, facebook, reddit, dailymotion), or pass \"any\" when you do not " +
+                            "care which app opens the link."
+                    )
+                playVideo(ctx, url, platform)
             }
 
             "search_youtube" -> {
@@ -366,20 +384,55 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
     }
 
     /**
-     * Open the video URL using an Android Intent so the OS routes it to the right app
-     * (YouTube, TikTok, browser, etc.).
+     * Hand the video URL to the app that claims it.
+     *
+     * The answer reports what the device did — which app took the link, or that nothing did, or why
+     * starting it failed — because those are the only facts the device gives. It does not say the
+     * video is opening before a handler has accepted it, and it names the app instead of calling it
+     * "the appropriate app".
      */
-    private fun playVideo(context: Context, url: String): ToolExecutionResult {
-        return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-            val platform = detectPlatform(url)
-            ToolExecutionResult("✅ Opening $platform video in the appropriate app…")
-        }.getOrElse { e ->
-            err("❌ Could not open video: ${e.message}")
+    private fun playVideo(context: Context, url: String, requested: String? = null): ToolExecutionResult {
+        val platform = detectPlatform(url)
+        VideoLaunch.mismatch(requested, platform)?.let { refused ->
+            return ToolExecutionResult(VideoLaunch.message(platform, refused), isError = true)
         }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val pm = context.packageManager
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }?.activityInfo
+        }.getOrNull()
+        // A missing or unreadable label must not turn a resolved handler into "nothing accepted it".
+        val handler = resolved?.let { info ->
+            VideoLaunch.Handler(
+                packageName = info.packageName,
+                label = runCatching {
+                    val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pm.getApplicationInfo(info.packageName, PackageManager.ApplicationInfoFlags.of(0L))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pm.getApplicationInfo(info.packageName, 0)
+                    }
+                    pm.getApplicationLabel(appInfo).toString()
+                }.getOrNull(),
+            )
+        }
+        val startError = handler?.let {
+            runCatching { context.startActivity(intent) }.exceptionOrNull()?.let { e ->
+                e.message?.takeIf { m -> m.isNotBlank() } ?: e::class.java.simpleName
+            }
+        }
+        val outcome = VideoLaunch.decide(platform, handler, startError)
+        return ToolExecutionResult(
+            output = VideoLaunch.message(platform, outcome),
+            isError = VideoLaunch.isError(outcome),
+        )
     }
 
     /**
@@ -633,7 +686,7 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
         "facebook.com" in url || "fb.watch" in url -> "Facebook"
         "reddit.com" in url || "redd.it" in url -> "Reddit"
         "dailymotion.com" in url -> "Dailymotion"
-        else -> "Video"
+        else -> VideoLaunch.UNKNOWN_PLATFORM
     }
 
     /**

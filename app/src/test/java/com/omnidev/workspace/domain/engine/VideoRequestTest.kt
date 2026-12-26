@@ -78,12 +78,23 @@ class VideoRequestTest {
         record(tool, "search_youtube", "HTTP 502", true)
         assertEquals(3, ledger.missingSteps(goal).size)
         record(tool, "search_youtube", "1. Orion Lab\n   URL     : $video\n\n2. Orion Lab second\n   URL     : $other", false, "query" to "Orion Lab")
-        record(tool, "play", "Opening YouTube video", false, "url" to video)
+        record(tool, "play", "Sent the YouTube link to YouTube.", false, "url" to video)
         val text = "📝 Captions [en]:\n\nAn actual caption about the universe and its stars."
         record(tool, "get_captions", text, false, "url" to other)
         assertEquals(1, ledger.missingSteps(goal).size)
         record(tool, "get_captions", text, false, "url" to video)
         assertTrue(ledger.missingSteps(goal).isEmpty())
+    }
+
+    @Test fun aRefusedPlayDoesNotCountAsAnOpenedVideo() {
+        gate(goal)
+        val video = "https://www.youtube.com/watch?v=ABCDEFGHIJK"
+        val tool = VideoRequest.SOCIAL
+        record(tool, "search_youtube", "1. Orion Lab\n   URL     : $video", false, "query" to "Orion Lab")
+        record(tool, "play", "Nothing on this device accepted the YouTube link, so no video was opened.", true, "url" to video)
+        assertTrue(ledger.missingSteps(goal).any { it.contains("Open the requested video") })
+        record(tool, "play", "Sent the YouTube link to YouTube.", false, "url" to video)
+        assertFalse(ledger.missingSteps(goal).any { it.contains("Open the requested video") })
     }
 
     @Test fun detectsShortEgyptianPromisesEvenAfterAnEarlierResult() {

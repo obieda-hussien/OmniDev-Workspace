@@ -12,6 +12,16 @@
         <intent>
             <action android:name="com.omnilink.sdk.action.EXTENSION_BIND" />
         </intent>
+        <!-- The play action asks the system which app claims a video link before it says anything
+             about it; without this the answer is "nothing" on API 30+ even when a browser exists. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
     </queries>
     <uses-permission android:name="com.omnilink.sdk.permission.BIND_EXTENSION" />
     <uses-permission android:name="android.permission.INTERNET" />

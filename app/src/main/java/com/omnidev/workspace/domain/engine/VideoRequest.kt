@@ -1,5 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.tools.VideoLaunch
+
 import com.omnidev.workspace.data.model.ChatMessage
 import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ToolCall
@@ -135,7 +137,7 @@ internal class VideoProgress(private val goal: String) {
             }
             val id = videoUrl.matchEntire(call.arguments["url"].orEmpty())?.groupValues?.get(1) ?: return
             if (id !in candidates) return
-            if (action == "play" && "Opening" in body) opened = id
+            if (action == "play" && body.contains(VideoLaunch.HANDOFF_PREFIX)) opened = id
             if (action in setOf("get_captions", "summarize") && captionBody.containsMatchIn(body) &&
                 !body.contains("No transcript text available")) contents.add(id)
         }
