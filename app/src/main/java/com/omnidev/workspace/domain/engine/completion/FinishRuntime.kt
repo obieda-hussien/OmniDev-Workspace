@@ -141,7 +141,12 @@ class FinishRuntime private constructor(
             if (steering.isNotEmpty()) state.steer(steering)
             if (planner != null) planner?.redirect(goal) else recorder?.replan("steering: the user changed the objective", goal)
             state.goal = goal
-            raiseBar(goal)
+            // The bar is read off what the user just asked for, not off the original restated around it:
+            // the classifier's question and prohibition checks are anchored to the opening words, so a run
+            // that opened as a question would never raise its implementation bar when the correction asks
+            // for work. The goal still carries the whole objective for rendering and the planner redirect,
+            // and or() means the bar can only rise.
+            raiseBar(steering.joinToString("\n").ifBlank { goal })
         }
     }
 

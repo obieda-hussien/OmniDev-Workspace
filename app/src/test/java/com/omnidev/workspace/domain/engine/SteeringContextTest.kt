@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.domain.engine.completion.CompletionContract
 import com.omnidev.workspace.domain.engine.completion.FinishRuntime
 import com.omnidev.workspace.domain.engine.completion.RunState
 import org.junit.Assert.assertEquals
@@ -49,5 +50,40 @@ class SteeringContextTest {
         assertFalse(runtime.contract.requiresImplementation)
         runtime.setGoal("$original\n\n$correction", listOf(correction))
         assertTrue(runtime.contract.requiresImplementation)
+    }
+
+    /**
+     * The bar is read off the correction, not off the original restated around it. A run that opens as a
+     * question and is then told to fix something must demand a non-read action: the question check is
+     * anchored to the opening words, so reading it off the concatenation kept the whole run at
+     * "reads are enough" while the user was asking for a change.
+     */
+    @Test fun aQuestionThatIsThenCorrectedWithWorkRaisesTheImplementationBar() {
+        val runtime = FinishRuntime.create(
+            null, "explain what Foo.kt does",
+            IntentClassifier.TaskSignals(6, 0.4f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1),
+            isWorker = false, toolsAvailable = true, modelId = "test-model", enableModelProfiles = false
+        )
+        assertFalse(runtime.contract.requiresImplementation)
+        runtime.setGoal("explain what Foo.kt does\n\n$correction", listOf(correction))
+        assertTrue(runtime.contract.requiresImplementation)
+        // The checks still run against the whole objective; only the bar is read off the correction.
+        assertEquals("explain what Foo.kt does\n\n$correction", runtime.currentGoal)
+    }
+
+    @Test fun aProhibitionStillDoesNotRaiseTheBar() {
+        val runtime = FinishRuntime.create(
+            null, "explain what Foo.kt does",
+            IntentClassifier.TaskSignals(6, 0.4f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1),
+            isWorker = false, toolsAvailable = true, modelId = "test-model", enableModelProfiles = false
+        )
+        runtime.setGoal("explain what Foo.kt does\n\ndon't change anything", listOf("don't change anything"))
+        assertFalse(runtime.contract.requiresImplementation)
+    }
+
+    /** A correction is joined with newlines, so a directive on the next line has to count as a directive. */
+    @Test fun aDirectiveOnTheNextLineTurnsAQuestionIntoWork() {
+        assertTrue(CompletionContract.asksOnly("explain what Foo.kt does"))
+        assertFalse(CompletionContract.asksOnly("explain what Foo.kt does\n\nFix it."))
     }
 }

@@ -75,7 +75,7 @@ data class CompletionContract(
          * question.
          */
         private val DIRECTIVE = Regex(
-            """(?i)(?:^|[.;,]\s*|\band\s+|\bthen\s+|\bplease\s+|\bnow\s+)""" +
+            """(?i)(?:^|[.;,\n]\s*|\band\s+|\bthen\s+|\bplease\s+|\bnow\s+)""" +
                 """(?:do\s+it|go\s+ahead|just\s+do\s+it|fix\s+(?:it|this|that|them)\b|""" +
                 """apply\s+(?:it|the\s+change)\b|implement\s+(?:it|this)\b|make\s+the\s+change\b|""" +
                 """change\s+it\b|update\s+it\b)"""
