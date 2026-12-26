@@ -63,6 +63,22 @@ class AgentPipeline(
     private val taskStateStore: com.omnidev.workspace.domain.taskstate.TaskStateStore? = null,
     private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null
 ) {
+    /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
+    private val requestBudget = ProviderRequestBudget(config.maxProviderRequests)
+    private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
+        requestBudget.recordOrRefuse()
+        completionProvider(request)
+    }
+    private val countedStreaming: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? =
+        if (streamingCompletionProvider == null) null else this::countedStreamingRequest
+
+    private suspend fun countedStreamingRequest(
+        request: CompletionRequest,
+        onChunk: suspend (String) -> Unit
+    ): CompletionResponse {
+        requestBudget.recordOrRefuse()
+        return streamingCompletionProvider!!.invoke(request, onChunk)
+    }
 
     companion object {
         /** Images travel as evidence for one round only, so a run never re-sends a screenshot it already showed. */
@@ -120,7 +136,7 @@ When improving: keep every other sentence, the structure, the language and the l
     private fun configureTaskPlanning(runtime: FinishRuntime, model: com.omnidev.workspace.data.model.AIModel,
         modelId: String, apiKey: String?, autoRouteRole: com.omnidev.workspace.data.model.ModelRole?, scopePath: String,
         definitions: List<com.omnidev.workspace.data.tools.ToolDefinition>, history: List<ChatMessage>) {
-        runtime.configurePlanning(completionProvider,
+        runtime.configurePlanning(countedCompletion,
             CompletionRequest(modelId, emptyList(), apiKey = apiKey, maxTokens = minOf(model.maxOutputTokens, 2_400),
                 targetContext = scopePath, autoRouteRole = autoRouteRole), model.contextWindow, definitions, history,
             (toolManager as? CompositeToolManager)?.confirmationGate)
@@ -159,7 +175,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 messages = messages,
                 tokenBudget = plan.inputBudget,
                 modelId = modelId,
-                completionProvider = completionProvider,
+                completionProvider = countedCompletion,
                 apiKey = apiKey,
                 remainingTokenBudget = config.tokenBudget?.minus(spentTokens),
                 allowModelSummary = AgentDecisionPolicy.useModelCompaction(
@@ -237,7 +253,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
             )
         }
-        return if (steering == null) complete() else steering.reasoning(revision) { complete() }
+        return try {
+            if (steering == null) complete() else steering.reasoning(revision) { complete() }
+        } catch (cap: ProviderRequestCeilingReached) {
+            // A ceiling, not a failed request: it ends the run with one sentence and does not retry.
+            onEvent(AgentEvent.Error(cap.report()))
+            null
+        }
     }
 
     /** Critique and deterministic grounding never bypass the P0 finish gate. */
@@ -1656,12 +1678,17 @@ When improving: keep every other sentence, the structure, the language and the l
         val started = System.currentTimeMillis()
         val critic = try {
             val response = withTimeout(config.maxIterationTimeMs ?: 180_000L) {
-                completionProvider(criticRequest)
+                countedCompletion(criticRequest)
             }
             recordAnalytics(criticRequest, response, started, false)
             response
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (cap: ProviderRequestCeilingReached) {
+            // The answer is finished and the ceiling is spent, so the critic is skipped rather than
+            // fatal: the run keeps its answer and the request count in the run details shows why.
+            recordAnalytics(criticRequest, null, started, true)
+            null
         } catch (_: Exception) {
             recordAnalytics(criticRequest, null, started, true)
             null
@@ -1713,14 +1740,14 @@ When improving: keep every other sentence, the structure, the language and the l
                 )
                 val response = if (config.maxIterationTimeMs != null) {
                     withTimeout(config.maxIterationTimeMs) {
-                        if (streamingCompletionProvider != null) {
-                            streamingCompletionProvider.invoke(streamRequest, chunkHandler)
-                        } else completionProvider(managedRequest)
+                        if (countedStreaming != null) {
+                            countedStreaming.invoke(streamRequest, chunkHandler)
+                        } else countedCompletion(managedRequest)
                     }
                 } else {
-                    if (streamingCompletionProvider != null) {
-                        streamingCompletionProvider.invoke(streamRequest, chunkHandler)
-                    } else completionProvider(managedRequest)
+                    if (countedStreaming != null) {
+                        countedStreaming.invoke(streamRequest, chunkHandler)
+                    } else countedCompletion(managedRequest)
                 }
                 recordAnalytics(request, response, callStarted, false)
                 return response

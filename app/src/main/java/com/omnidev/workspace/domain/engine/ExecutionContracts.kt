@@ -8,6 +8,15 @@ data class AgentConfig(
     val maxRetries: Int = 3,
     val baseRetryDelayMs: Long = 500L,
     val tokenBudget: Int? = null,
+    /**
+     * A ceiling on provider requests for one run: every request the pipeline makes counts, including
+     * retries, context compaction, task planning and the critic. Null means no ceiling, which is the
+     * default so nothing changes until a number is chosen.
+     *
+     * This is the lever the speed ceiling is measured with. It is deliberately not a count of
+     * [AgentEvent.ModelCall], which counts turns that returned and misses retries and planning.
+     */
+    val maxProviderRequests: Int? = null,
     val contextWindowBuffer: Int = 4_096,
     val enableMemoryTrimming: Boolean = true,
     /**
