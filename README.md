@@ -4,14 +4,14 @@
 
 > **Status: alpha. One maintainer. No stable release.** Read [Maturity and limits](#maturity-and-limits) before you install it.
 
-[![Android CI](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/android-ci.yml)
 [![Security gate](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/security-gate.yml/badge.svg?branch=main)](https://github.com/obieda-hussien/OmniDev-Workspace/actions/workflows/security-gate.yml)
 
 <!-- Screenshots: three images belong here, and they are the first thing anyone will look for.
      1. Chat with a reply in progress.
      2. An Agent run with the Agent Console open, showing steps and evidence.
      3. The floating assistant over another app.
-     Add them under docs/screenshots/ and replace this comment with a three-column image table. -->
+     Add them under docs/screenshots/ and replace this line with a three-column image table. -->
+Screenshots are coming: chat, an agent run with its evidence, and the assistant over another app. They go here as soon as the first build is released.
 
 ## What it does
 
@@ -34,20 +34,9 @@ It talks to a model you configure: a cloud provider with your own key, or a GGUF
 
 ## Install
 
-### Option A: download the APK
+**There is no published release yet.** The first signed APK is still being prepared, so for now the only way to run OmniDev is to build it from source. When the release is here, this section gets the download link, the SHA-256 of each APK and the certificate fingerprint to compare it against.
 
-Download the APK for your edition from [Releases](https://github.com/obieda-hussien/OmniDev-Workspace/releases), then check it before installing:
-
-```sh
-sha256sum OmniDev-norm-0.1.0.apk    # compare with the SHA256SUMS file in the release
-apksigner verify --print-certs OmniDev-norm-0.1.0.apk
-```
-
-Android will refuse an APK signed by a different key over an existing install. If you already have a build from another source, uninstall it first, and expect to lose its app data.
-
-Each edition has its own application ID, so Lite, Standard and Pro install side by side and do not share conversations, keys or learned tasks.
-
-### Option B: build it yourself
+### Build it yourself
 
 You need JDK 17, the Android SDK for API 36, build tools 35.0.0, CMake 3.22.1 and NDK 27.0.12077973.
 
@@ -89,6 +78,7 @@ The app asks for broad access because its job is to act on the phone. Every acti
 Written to be true rather than flattering:
 
 - **Alpha, and one person.** Developed and tested mainly on a single physical phone. Features land continuously; there is no stable release and no promise that a build will not break something. What it does have is 563 merged pull requests, about 2,700 test methods and six CI workflows, because the execution engine is where the bugs were worth catching.
+- **CI is not all green, and the red is not the build.** Every pull request runs unit tests, lint, an API 30 emulator UI pass, a release build and a notification wake proof. The wake proof fails intermittently in instrumentation teardown, after the test itself has run, so the run reports no result and the workflow goes red. That is a harness problem being fixed, not a failing build, and it is why there is no CI badge at the top of this page.
 - **Coverage is uneven.** The parts with heavy test coverage are the execution engine, the tool contracts, the evidence gate and the database migrations. The parts that need a real phone (voice, lock screen, OEM behaviour, media generation, messaging bridges) are verified by hand, by me, on one device.
 - **Your provider is your provider.** Model availability, price, quota and capability belong to the account you connect. A configured key does not prove a listed model works.
 - **Some subsystems are experiments.** Neural rerankers and support models are in the repository and off in the normal APK. The local wake phrase is acoustic matching, not voice authentication, and no accuracy figure is claimed.
