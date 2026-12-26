@@ -72,6 +72,23 @@ object VideoLaunch {
         else -> Outcome.HandedOff(handler.label?.takeIf { it.isNotBlank() } ?: handler.packageName)
     }
 
+    /** The machine-readable class of what happened, for a gate to read instead of the sentence. */
+    enum class Kind { OPENED, REFUSED, FAILED }
+
+    fun kindOf(outcome: Outcome): Kind = when (outcome) {
+        is Outcome.HandedOff -> Kind.OPENED
+        is Outcome.NoHandler -> Kind.REFUSED
+        is Outcome.Mismatch -> Kind.REFUSED
+        is Outcome.Failed -> Kind.FAILED
+    }
+
+    /** What this call reports it did, so no gate has to read [message] to find out. */
+    fun facts(platform: String, outcome: Outcome): Map<String, String> = buildMap {
+        put(ToolFacts.Video.OUTCOME, kindOf(outcome).name)
+        put(ToolFacts.Video.PLATFORM, platform)
+        (outcome as? Outcome.HandedOff)?.let { put(ToolFacts.Video.APP, it.app) }
+    }
+
     /** The sentence the tool returns. It reports a handoff, never a promise about playback. */
     fun message(platform: String, outcome: Outcome): String = when (outcome) {
         is Outcome.HandedOff -> "$HANDOFF_PREFIX$platform link to ${outcome.app}."

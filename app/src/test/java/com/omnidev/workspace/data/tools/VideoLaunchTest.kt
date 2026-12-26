@@ -80,6 +80,23 @@ class VideoLaunchTest {
         assertTrue(message, message.startsWith(VideoLaunch.HANDOFF_PREFIX))
     }
 
+    @Test fun `the facts say what happened without the sentence saying anything`() {
+        val opened = VideoLaunch.facts("YouTube", VideoLaunch.decide("YouTube", youtube, startError = null))
+        assertEquals(VideoLaunch.Kind.OPENED.name, opened[ToolFacts.Video.OUTCOME])
+        assertEquals("YouTube", opened[ToolFacts.Video.APP])
+        assertEquals("YouTube", opened[ToolFacts.Video.PLATFORM])
+
+        val refused = VideoLaunch.facts("YouTube", VideoLaunch.decide("YouTube", handler = null, startError = null))
+        assertEquals(VideoLaunch.Kind.REFUSED.name, refused[ToolFacts.Video.OUTCOME])
+        assertFalse("a refusal names no app", refused.containsKey(ToolFacts.Video.APP))
+
+        val failed = VideoLaunch.facts("TikTok", VideoLaunch.decide("TikTok", youtube, startError = "boom"))
+        assertEquals(VideoLaunch.Kind.FAILED.name, failed[ToolFacts.Video.OUTCOME])
+
+        val mismatch = VideoLaunch.facts("TikTok", VideoLaunch.mismatch("youtube", "TikTok")!!)
+        assertEquals(VideoLaunch.Kind.REFUSED.name, mismatch[ToolFacts.Video.OUTCOME])
+    }
+
     @Test fun `an app with no readable label is named by its package`() {
         val unnamed = VideoLaunch.Handler(packageName = "com.example.player", label = "  ")
         val message = VideoLaunch.message("Vimeo", VideoLaunch.decide("Vimeo", unnamed, startError = null))

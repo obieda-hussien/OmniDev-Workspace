@@ -394,7 +394,11 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
     private fun playVideo(context: Context, url: String, requested: String? = null): ToolExecutionResult {
         val platform = detectPlatform(url)
         VideoLaunch.mismatch(requested, platform)?.let { refused ->
-            return ToolExecutionResult(VideoLaunch.message(platform, refused), isError = true)
+            return ToolExecutionResult(
+                output = VideoLaunch.message(platform, refused),
+                isError = true,
+                facts = VideoLaunch.facts(platform, refused),
+            )
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -432,6 +436,7 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
         return ToolExecutionResult(
             output = VideoLaunch.message(platform, outcome),
             isError = VideoLaunch.isError(outcome),
+            facts = VideoLaunch.facts(platform, outcome),
         )
     }
 

@@ -142,7 +142,7 @@ class RunEvidenceLedger(
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
         if (outcome == Outcome.OK) {
-            video?.observe(call, output)
+            video?.observe(call, result)
             corpus.append('\n').append(output.take(MAX_OUTPUT_IN_CORPUS))
         }
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)

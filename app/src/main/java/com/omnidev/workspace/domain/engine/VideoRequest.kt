@@ -1,5 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.data.tools.ToolFacts
 import com.omnidev.workspace.data.tools.VideoLaunch
 
 import com.omnidev.workspace.data.model.ChatMessage
@@ -122,10 +124,10 @@ internal class VideoProgress(private val goal: String) {
 
     private fun screenOf(body: String) = screen.find(body)?.groupValues?.get(1)?.trim()
 
-    @Synchronized fun observe(call: ToolCall, output: String) {
+    @Synchronized fun observe(call: ToolCall, result: ToolCallResult) {
         val action = call.arguments["action"]
         if (call.name != VideoRequest.SOCIAL && call.name != "semantic_ui") return
-        val body = output.take(32000)
+        val body = result.output.take(32000)
         if (call.name == VideoRequest.SOCIAL && !device) {
             if (action == "search_youtube" && matches(call.arguments["query"].orEmpty())) {
                 for (item in body.split("\n\n")) {
@@ -137,7 +139,15 @@ internal class VideoProgress(private val goal: String) {
             }
             val id = videoUrl.matchEntire(call.arguments["url"].orEmpty())?.groupValues?.get(1) ?: return
             if (id !in candidates) return
-            if (action == "play" && body.contains(VideoLaunch.HANDOFF_PREFIX)) opened = id
+            if (action == "play") {
+                val kind = result.facts[ToolFacts.Video.OUTCOME]
+                when {
+                    kind == VideoLaunch.Kind.OPENED.name -> opened = id
+                    // No fact at all: a result recorded before the facts existed carries only its
+                    // sentence. A fact that says refused or failed means nothing was opened.
+                    kind == null && body.contains(VideoLaunch.HANDOFF_PREFIX) -> opened = id
+                }
+            }
             if (action in setOf("get_captions", "summarize") && captionBody.containsMatchIn(body) &&
                 !body.contains("No transcript text available")) contents.add(id)
         }
