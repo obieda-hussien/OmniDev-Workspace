@@ -83,11 +83,16 @@ class ProviderRequestCapTest {
     @Test fun `a ceiling below what the task needs stops the run and says so`() = runTest {
         val stopped = run(listOf(readTurn(), answer()), ceiling = 1)
 
-        assertEquals("the request after the first was refused, not made", 1, stopped.invocations)
+        assertEquals(
+            "the request after the first was refused, not made: invocations=${stopped.invocations}",
+            1,
+            stopped.invocations
+        )
         val stop = stopped.stop ?: error("no ceiling ending in ${stopped.events}")
         assertEquals("the ceiling it stopped at", 1, stop.ceiling)
         assertEquals(
-            "and the number the row will show is the number the provider saw",
+            "the number the row will show (used=${stop.used}) is the number the provider saw " +
+                "(invocations=${stopped.invocations}), and the ceiling is ${stop.ceiling}",
             stopped.invocations,
             stop.used
         )
@@ -108,7 +113,8 @@ class ProviderRequestCapTest {
 
         val answer = finished.answer ?: error("no answer in ${finished.events}")
         assertEquals(
-            "the row's number is exactly what the provider was asked for",
+            "the row's number (requests=${answer.requests}) is exactly what the provider was asked " +
+                "for (invocations=${finished.invocations})",
             finished.invocations,
             answer.requests
         )
@@ -143,7 +149,12 @@ class ProviderRequestCapTest {
         val refused = run(script, ceiling = criticRequest - 1, reflection = true)
         val answer = refused.answer ?: error("the answer did not survive the refused critic: ${refused.events}")
         assertTrue("the answer survives a ceiling spent at the critic", answer.content.contains("/tmp/Out.kt"))
-        assertEquals("no slot past the ceiling was used", criticRequest - 1, refused.invocations)
+        assertEquals(
+            "the critic was request #$criticRequest, the ceiling was ${criticRequest - 1}, and the run " +
+                "made ${refused.invocations} requests",
+            criticRequest - 1,
+            refused.invocations
+        )
         assertTrue("and the answer says it was never fact-checked", answer.factCheckSkipped)
         assertFalse(
             "and the review is never announced, because it cannot happen",
@@ -166,7 +177,11 @@ class ProviderRequestCapTest {
         // The first request is the attempt that fails and the second is its retry, so a ceiling of one
         // allows the failing attempt and refuses the retry.
         val refused = run(script, ceiling = 1, retries = true, failingAttempts = 1)
-        assertEquals("the retry was the request refused, not made", 1, refused.invocations)
+        assertEquals(
+            "the retry was the request refused, not made: invocations=${refused.invocations}",
+            1,
+            refused.invocations
+        )
         assertTrue("and the run ends at the ceiling", refused.stop != null)
         assertTrue(
             "the failed attempt consumed a slot, which only holds if a retried turn counts twice: " +
