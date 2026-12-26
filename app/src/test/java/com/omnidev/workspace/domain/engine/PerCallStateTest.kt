@@ -96,7 +96,7 @@ class PerCallStateTest {
         assertFalse(block.content, block.content.contains("/tmp/c0"))
         assertTrue(block.content, block.content.contains("characters of older history omitted"))
         // It says how much it left out, so the model can tell a small gap from a large one.
-        assertTrue(block.content.length, block.content.length < 4_600)
+        assertTrue("block=${block.content.length}", block.content.length < 4_600)
     }
 
     @Test fun theOpeningRequestIsStillThere() {
