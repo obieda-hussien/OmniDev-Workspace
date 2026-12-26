@@ -9,13 +9,15 @@ import com.omnidev.workspace.data.model.CompletionResponse
  *
  * Two outcomes, and the difference is the point:
  *  - [Observation.Observed] the provider was called, and here is what each call carried.
- *  - [Observation.Unobservable] the run reached some other provider, or none at all. A test that
- *    read "zero calls" as a pass would be reporting a fact about the wiring as a fact about the
- *    run, which is how a gate ends up green and wrong.
+ *  - [Observation.NeverReached] the run reported model calls but this provider was never asked for
+ *    one. That is a wiring failure - a harness watching the wrong provider - and it is a different
+ *    variant from [Observation.NoCalls] on purpose, so a test can assert it by type instead of
+ *    reading a sentence.
  *
- * The second outcome is checked against the run's own count, not against silence: the pipeline
- * emits [AgentEvent.TokenUsageUpdate] for every model call it makes, so a run that says it made
- * calls while this provider was never asked for one is a wiring failure that has to fail loudly.
+ * The second outcome is checked against the run's own count of [AgentEvent.ModelCall], which is
+ * emitted where the response is in hand: the ordinary turn, the critic and the final render each
+ * land there once, and a request that never returned does not. Counting usage updates instead would
+ * measure a different quantity from the one the cap enforces and the run-details row shows.
  */
 class ScriptedProvider(private val script: List<CompletionResponse>) {
     /** One recorded provider call. [inputTokens] is the same estimate the pipeline budgets with. */
@@ -28,7 +30,12 @@ class ScriptedProvider(private val script: List<CompletionResponse>) {
 
     sealed interface Observation {
         data class Observed(val calls: List<Call>) : Observation
-        data class Unobservable(val reason: String) : Observation
+
+        /** The run reported [reportedModelCalls] calls and none of them reached this provider. */
+        data class NeverReached(val reportedModelCalls: Int) : Observation
+
+        /** The run made no model call at all. */
+        object NoCalls : Observation
     }
 
     private val recorded = mutableListOf<Call>()
@@ -54,14 +61,12 @@ class ScriptedProvider(private val script: List<CompletionResponse>) {
     /**
      * What this provider saw, given the number of model calls the run itself reported.
      *
-     * @param reportedModelCalls the count of [AgentEvent.TokenUsageUpdate] in the run's events
+     * @param reportedModelCalls the count of [AgentEvent.ModelCall] in the run's events
      */
     fun observe(reportedModelCalls: Int): Observation = when {
         recorded.isNotEmpty() -> Observation.Observed(recorded.toList())
-        reportedModelCalls > 0 -> Observation.Unobservable(
-            "the run reported $reportedModelCalls model calls but this provider was never asked for one"
-        )
-        else -> Observation.Unobservable("the run made no model call at all")
+        reportedModelCalls > 0 -> Observation.NeverReached(reportedModelCalls)
+        else -> Observation.NoCalls
     }
 }
 
@@ -71,9 +76,11 @@ class ScriptedProvider(private val script: List<CompletionResponse>) {
  */
 fun ScriptedProvider.Observation.observedCalls(): List<ScriptedProvider.Call> = when (this) {
     is ScriptedProvider.Observation.Observed -> calls
-    is ScriptedProvider.Observation.Unobservable ->
-        throw AssertionError("the harness could not observe the provider: $reason")
+    is ScriptedProvider.Observation.NeverReached ->
+        throw AssertionError("the run reported $reportedModelCalls model calls and this provider saw none")
+    ScriptedProvider.Observation.NoCalls ->
+        throw AssertionError("the run made no model call at all, so there is nothing to count")
 }
 
 /** The run's own count of model calls, from the events it emitted. */
-fun List<AgentEvent>.reportedModelCalls(): Int = count { it is AgentEvent.TokenUsageUpdate }
+fun List<AgentEvent>.reportedModelCalls(): Int = count { it is AgentEvent.ModelCall }
