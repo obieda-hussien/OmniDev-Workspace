@@ -18,6 +18,9 @@
 set -Eeuo pipefail
 
 BRING_UP_SIGNATURE='UiAutomation not connected'
+# adb's own transport failures. A seed that never reached the device says nothing about the
+# app, and an empty seed is what a hung adb leaves behind, so both are bring-up failures.
+TRANSPORT_SIGNATURE='error: device offline|error: closed|no devices/emulators found|device unauthorized'
 # Distinct from 1 on purpose: a bring-up failure is not a failing test.
 BRING_UP_EXIT=78
 
@@ -31,6 +34,10 @@ classify_seed() {
     printf 'bring-up\n'
     return 0
   fi
+  if [[ -z "${seed//[[:space:]]/}" ]] || grep -Eq "$TRANSPORT_SIGNATURE" <<< "$seed"; then
+    printf 'bring-up\n'
+    return 0
+  fi
   printf 'test-failure\n'
 }
 
@@ -40,43 +47,41 @@ bring_up_line() {
 }
 
 self_test() {
-  local failures=0 got
+  local failures=0 total=0 got expected label
 
-  got=$(classify_seed $'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)' '')
-  if [[ "$got" != 'seed-ok' ]]; then
-    echo "self-test: an armed watch was classified as $got" >&2
-    failures=$((failures + 1))
-  fi
+  check() {
+    expected="$1"
+    label="$2"
+    total=$((total + 1))
+    got=$(classify_seed "$3" "${4-}")
+    if [[ "$got" != "$expected" ]]; then
+      echo "self-test: $label was classified as $got, expected $expected" >&2
+      failures=$((failures + 1))
+    fi
+  }
 
-  got=$(classify_seed \
+  check seed-ok 'an armed watch' \
+    $'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)' ''
+  check bring-up 'a UiAutomation crash in the runtime log' \
     'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
-    $'java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@937b981[id=-1, flags=0]\n\tat android.app.UiAutomation.disconnect(UiAutomation.java:296)')
-  if [[ "$got" != 'bring-up' ]]; then
-    echo "self-test: a UiAutomation crash was classified as $got" >&2
-    failures=$((failures + 1))
-  fi
-
-  got=$(classify_seed \
+    $'java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@937b981[id=-1, flags=0]\n\tat android.app.UiAutomation.disconnect(UiAutomation.java:296)'
+  check test-failure 'a real app assertion failure' \
     $'INSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_RESULT: stream=\njava.lang.AssertionError: the watch was not armed' \
-    $'E AndroidRuntime: java.lang.AssertionError: the watch was not armed\n\tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed')
-  if [[ "$got" != 'test-failure' ]]; then
-    echo "self-test: a real app failure was classified as $got" >&2
-    failures=$((failures + 1))
-  fi
-
-  # A crash that says nothing about UiAutomation is the app's problem, not the emulator's.
-  got=$(classify_seed 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
-    'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference')
-  if [[ "$got" != 'test-failure' ]]; then
-    echo "self-test: an app crash was classified as $got" >&2
-    failures=$((failures + 1))
-  fi
+    $'E AndroidRuntime: java.lang.AssertionError: the watch was not armed\n\tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed'
+  check test-failure 'an app crash that says nothing about UiAutomation' \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference'
+  # A hung or disconnected adb leaves an empty seed. That is not the app failing to wake, and
+  # saying so was the same false sentence this file exists to remove.
+  check bring-up 'an empty seed' '' ''
+  check bring-up 'an offline device' 'error: device offline' ''
+  check bring-up 'a closed transport' 'error: closed' ''
 
   if (( failures > 0 )); then
-    echo "the bring-up classifier failed $failures of 4 self-tests" >&2
+    echo "the bring-up classifier failed $failures of $total self-tests" >&2
     return 1
   fi
-  echo 'the bring-up classifier separates an emulator that never connected from an app that never woke: 4 of 4'
+  echo "the bring-up classifier separates an emulator that never connected from an app that never woke: $total of $total"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
