@@ -373,6 +373,9 @@ class ChatViewModel(
         recoveryLoadJob = viewModelScope.launch {
             try {
                 val summaries = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    // A run that died without releasing its claim is reconciled before the screen reports it,
+                    // so a task is never shown as running when nothing is running it.
+                    runCatching { coordinator?.reconcileAbandoned() }
                     coordinator?.tasksForSession(sessionId).orEmpty()
                 }
                 val teams = withContext(kotlinx.coroutines.Dispatchers.IO) { teamStateStore?.summaries(sessionId).orEmpty() }
@@ -484,6 +487,24 @@ class ChatViewModel(
         }
     }
 
+    /** Ends a task the user no longer wants, including one stuck on a claim that nothing holds. */
+    fun cancelPersistentTask(taskId: String) {
+        val coordinator = taskRecovery ?: return
+        viewModelScope.launch {
+            try {
+                val result = withContext(kotlinx.coroutines.Dispatchers.IO) { coordinator.cancel(taskId) }
+                when (result) {
+                    TransitionResult.Applied, TransitionResult.Duplicate -> refreshTaskRecovery()
+                    is TransitionResult.Rejected -> _uiState.update { it.copy(recoveryError = result.reason) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(recoveryError = error.message?.take(240) ?: "The task could not be cancelled.") }
+            }
+        }
+    }
+
     /** Explicitly resumes the same task through AgentPipeline and its original P0 identity. */
     fun resumePersistentTask(taskId: String, additionalInstruction: String? = null) {
         val coordinator = taskRecovery ?: return
@@ -567,7 +588,8 @@ class ChatViewModel(
                     activeMode = OmniMode.AGENT,
                     isProcessing = true,
                     canSteer = true,
-                    agentStatus = "Resuming saved task…",
+                    agentStatus = if (prepared.recoveredAbandonedRun) "Recovering the interrupted run…"
+                        else "Resuming saved task…",
                     streamingContent = null,
                     errorMessage = null,
                     recoveryError = null

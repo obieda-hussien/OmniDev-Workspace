@@ -182,7 +182,9 @@ data class TaskRecoverySnapshot(
 
 data class TaskResumeClaim(
     val snapshot: TaskSnapshot,
-    val recoveryPlan: RecoveryPlan
+    val recoveryPlan: RecoveryPlan,
+    /** The task was still marked RUNNING by a run that no longer exists; the claim recovered it first. */
+    val recoveredAbandonedRun: Boolean = false
 )
 
 sealed class TaskResumeClaimResult {
@@ -227,12 +229,26 @@ interface TaskStateStore {
 
     suspend fun snapshot(taskId: String): TaskSnapshot?
     suspend fun recoverySnapshot(taskId: String): TaskRecoverySnapshot?
-    /** Atomically normalizes interrupted records and claims an eligible task for exactly one resume caller. */
-    suspend fun claimForResume(taskId: String, at: Long, eventKey: String): TaskResumeClaimResult
+    /**
+     * Atomically normalizes interrupted records and claims an eligible task for exactly one resume caller.
+     *
+     * A task still marked RUNNING is refused while a live run holds it. When [staleCutoff] is given and the
+     * task is not in [liveTaskIds] and its heartbeat is older than that cutoff, the run that held it is gone:
+     * the claim recovers it first instead of refusing for ever.
+     */
+    suspend fun claimForResume(
+        taskId: String,
+        at: Long,
+        eventKey: String,
+        staleCutoff: Long? = null,
+        liveTaskIds: Set<String> = emptySet()
+    ): TaskResumeClaimResult
     /** Release a claim that failed before a new execution cycle was persisted. */
     suspend fun releaseResumeClaim(taskId: String, expectedCycle: Int, at: Long, eventKey: String): TransitionResult
     /** Atomically apply the recovery plan to a task after user cancellation or run completion. */
     suspend fun recoverTask(taskId: String, at: Long): RecoveryOutcome?
+    /** End a task the user no longer wants, settling its open cycle, steps and invocations first. */
+    suspend fun cancelTask(taskId: String, at: Long, eventKey: String): TransitionResult
     /** Re-check status and heartbeat in the same transaction as recovery to avoid interrupting an active run. */
     suspend fun recoverIfStale(taskId: String, cutoff: Long, liveTaskIds: Set<String>, at: Long): RecoveryOutcome?
     /** Append a bounded operational event without changing task state. */

@@ -274,16 +274,35 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
 
     /**
      * The recovery normalization and the RUNNING claim share one Room transaction. A second caller
-     * sees RUNNING and is rejected before it can alter the first caller's task state.
+     * sees RUNNING and is rejected before it can alter the first caller's task state, unless the run
+     * that held the task is provably gone: no live run in this process and an expired lease.
      */
-    override suspend fun claimForResume(taskId: String, at: Long, eventKey: String): TaskResumeClaimResult = backend.atomic {
+    override suspend fun claimForResume(
+        taskId: String,
+        at: Long,
+        eventKey: String,
+        staleCutoff: Long?,
+        liveTaskIds: Set<String>
+    ): TaskResumeClaimResult = backend.atomic {
         val initial = task(taskId) ?: return@atomic TaskResumeClaimResult.Rejected("Task no longer exists.")
         appendEvent(taskId, "resume", taskId, initial.status.name, "RESUME_REQUESTED",
             "user explicitly requested task continuation", at, "resume-requested:$eventKey")
         appendEvent(taskId, "recovery", taskId, initial.status.name, "DISCOVERED",
             "user requested task recovery", at, "recovery-discovered:$eventKey")
-        if (initial.status != TaskStatus.INTERRUPTED && initial.status != TaskStatus.INCOMPLETE) {
-            val reason = when (initial.status) {
+        var recoveredAbandoned = false
+        if (initial.status == TaskStatus.RUNNING && staleCutoff != null &&
+            taskId !in liveTaskIds && initial.heartbeatAt < staleCutoff) {
+            // Nothing in this process is running the task any more and its lease expired: the RUNNING
+            // flag is a leftover from a run that died, not a live claim. Recover it here, in this same
+            // transaction, instead of refusing the user for ever.
+            appendEvent(taskId, "resume", taskId, "RUNNING", "RECLAIM_ABANDONED_RUN",
+                "no live run holds this task and its lease expired", at, "resume-reclaim:$eventKey")
+            applyRecovery(taskId, at)
+            recoveredAbandoned = true
+        }
+        val claimBase = task(taskId) ?: return@atomic TaskResumeClaimResult.Rejected("Task no longer exists.")
+        if (claimBase.status != TaskStatus.INTERRUPTED && claimBase.status != TaskStatus.INCOMPLETE) {
+            val reason = when (claimBase.status) {
                 TaskStatus.RUNNING -> "This task is already running."
                 TaskStatus.COMPLETED -> "This task is already completed."
                 TaskStatus.FAILED, TaskStatus.CANCELLED -> "This task has permanently ended."
@@ -291,11 +310,11 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
                 TaskStatus.AWAITING_APPROVAL -> "This task is waiting for approval."
                 else -> "This task is not in a resumable state."
             }
-            appendEvent(taskId, "resume", taskId, initial.status.name, "CLAIM_REJECTED",
+            appendEvent(taskId, "resume", taskId, claimBase.status.name, "CLAIM_REJECTED",
                 reason, at, "resume-rejected:$eventKey")
             return@atomic TaskResumeClaimResult.Rejected(reason)
         }
-        val before = TaskSnapshot(initial, plans(taskId), steps(taskId), cycles(taskId), invocations(taskId))
+        val before = TaskSnapshot(claimBase, plans(taskId), steps(taskId), cycles(taskId), invocations(taskId))
         val recovery = TaskRecoveryPlanner.plan(before)
         appendEvent(taskId, "recovery", taskId, "DISCOVERED", recovery.decision.name,
             recovery.reasons.joinToString("; ").take(300), at, "recovery-decision:$eventKey")
@@ -329,28 +348,28 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         }
         if (recovery.decision !in setOf(RecoveryDecision.SAFE_TO_RESUME, RecoveryDecision.SAFE_TO_RETRY)) {
             val reason = recovery.reasons.joinToString("; ").ifBlank { "Recovery policy requires user intervention." }
-            appendEvent(taskId, "resume", taskId, initial.status.name, "CLAIM_REJECTED",
+            appendEvent(taskId, "resume", taskId, claimBase.status.name, "CLAIM_REJECTED",
                 reason, at, "resume-rejected:$eventKey")
             return@atomic TaskResumeClaimResult.Rejected(reason, recovery.decision)
         }
-        val current = task(taskId) ?: return@atomic TaskResumeClaimResult.Rejected("Task no longer exists.")
-        if (current.status !in setOf(TaskStatus.INTERRUPTED, TaskStatus.INCOMPLETE)) {
-            appendEvent(taskId, "resume", taskId, current.status.name, "CLAIM_REJECTED",
+        val claimable = task(taskId) ?: return@atomic TaskResumeClaimResult.Rejected("Task no longer exists.")
+        if (claimable.status !in setOf(TaskStatus.INTERRUPTED, TaskStatus.INCOMPLETE)) {
+            appendEvent(taskId, "resume", taskId, claimable.status.name, "CLAIM_REJECTED",
                 "task state changed before claim", at, "resume-rejected:$eventKey")
             return@atomic TaskResumeClaimResult.Rejected("The task changed while recovery was being prepared.")
         }
-        val transition = TaskStateRules.taskTransition(current.status, TaskStatus.RUNNING)
+        val transition = TaskStateRules.taskTransition(claimable.status, TaskStatus.RUNNING)
         if (transition != TransitionResult.Applied) {
             return@atomic TaskResumeClaimResult.Rejected((transition as? TransitionResult.Rejected)?.reason ?: "Resume claim was already taken.")
         }
-        updateTask(current.copy(status = TaskStatus.RUNNING, updatedAt = at, heartbeatAt = at))
-        appendEvent(taskId, "resume", taskId, current.status.name, "RESUME_CLAIMED",
+        updateTask(claimable.copy(status = TaskStatus.RUNNING, updatedAt = at, heartbeatAt = at))
+        appendEvent(taskId, "resume", taskId, claimable.status.name, "RESUME_CLAIMED",
             "exclusive persistent claim acquired", at, "resume-claimed:$eventKey")
-        appendEvent(taskId, "task", taskId, current.status.name, TaskStatus.RUNNING.name,
+        appendEvent(taskId, "task", taskId, claimable.status.name, TaskStatus.RUNNING.name,
             "user requested resume; exclusive claim acquired", at, eventKey)
         val after = task(taskId) ?: return@atomic TaskResumeClaimResult.Rejected("Task disappeared after claim.")
         val claimed = TaskSnapshot(after, plans(taskId), steps(taskId), cycles(taskId), invocations(taskId))
-        TaskResumeClaimResult.Claimed(TaskResumeClaim(claimed, recovery))
+        TaskResumeClaimResult.Claimed(TaskResumeClaim(claimed, recovery, recoveredAbandoned))
     }
 
     override suspend fun releaseResumeClaim(taskId: String, expectedCycle: Int, at: Long, eventKey: String): TransitionResult = backend.atomic {
@@ -369,6 +388,46 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
 
     override suspend fun recoverTask(taskId: String, at: Long): RecoveryOutcome? =
         backend.atomic { applyRecovery(taskId, at) }
+
+    /**
+     * Ends a task the user no longer wants. Open cycles, steps and invocations are settled first so the
+     * record does not claim work is still in flight; a side effect that may have run stays UNKNOWN.
+     */
+    override suspend fun cancelTask(taskId: String, at: Long, eventKey: String): TransitionResult = backend.atomic {
+        val t = task(taskId) ?: return@atomic TransitionResult.Rejected("unknown task")
+        if (hasEvent(taskId, eventKey)) return@atomic TransitionResult.Duplicate
+        if (t.status.terminal) return@atomic TransitionResult.Rejected("task already ended as ${t.status}")
+        closeInterruptedCycles(taskId, at, "task cancelled by the user")
+        val latestPlanId = plans(taskId).maxByOrNull { it.revision }?.planId
+        for (s in steps(taskId)) {
+            if (s.planId != latestPlanId || s.status.terminal) continue
+            if (TaskStateRules.stepTransition(s.status, StepStatus.INTERRUPTED) != TransitionResult.Applied) continue
+            saveStep(s.copy(status = StepStatus.INTERRUPTED, statusReason = "task cancelled by the user", updatedAt = at))
+            appendEvent(taskId, "step", s.stepId, s.status.name, StepStatus.INTERRUPTED.name,
+                "task cancelled by the user", at, "cancel-step:${s.stepId}")
+        }
+        for (i in unresolvedInvocations(taskId)) {
+            val target = when {
+                i.status == InvocationStatus.PENDING -> InvocationStatus.CANCELLED
+                i.effect == Effect.SIDE_EFFECT -> InvocationStatus.UNKNOWN
+                else -> InvocationStatus.INTERRUPTED
+            }
+            if (TaskStateRules.invocationTransition(i.status, target) != TransitionResult.Applied) continue
+            updateInvocation(i.copy(status = target,
+                completedAt = if (target == InvocationStatus.CANCELLED) at else i.completedAt,
+                isError = i.isError || target != InvocationStatus.CANCELLED))
+            appendEvent(taskId, "invocation", i.invocationId, i.status.name, target.name,
+                "task cancelled by the user", at, "cancel-invocation:${i.invocationId}")
+        }
+        val current = task(taskId) ?: return@atomic TransitionResult.Rejected("unknown task")
+        val result = TaskStateRules.taskTransition(current.status, TaskStatus.CANCELLED)
+        if (result == TransitionResult.Applied) {
+            updateTask(current.copy(status = TaskStatus.CANCELLED, updatedAt = at))
+            appendEvent(taskId, "task", taskId, current.status.name, TaskStatus.CANCELLED.name,
+                "cancelled by the user", at, eventKey)
+        }
+        result
+    }
 
     override suspend fun recoverIfStale(taskId: String, cutoff: Long, liveTaskIds: Set<String>, at: Long): RecoveryOutcome? =
         backend.atomic {

@@ -1,6 +1,7 @@
 package com.omnidev.workspace.domain.taskstate
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.omnidev.workspace.domain.engine.SensitiveObservationRedactor
 
 enum class RecoveryDecision {
@@ -205,11 +206,13 @@ internal class TaskRecoveryBarrier {
  */
 object TaskRecoveryBootstrap {
     private val barrier = TaskRecoveryBarrier()
+    private val reconcileLock = kotlinx.coroutines.sync.Mutex()
 
     fun runOnce(store: TaskStateStore, scope: kotlinx.coroutines.CoroutineScope, log: (String) -> Unit) {
         barrier.startOnce(scope, recovery = {
             // Agent task creation is held behind this sweep, so no current-process task can enter this query.
-            val outcomes = TaskRecovery(store).recoverStale(staleAfterMs = 0L, liveTaskIds = emptySet())
+            // A run that is already live in this process is never swept, whatever its persisted status says.
+            val outcomes = TaskRecovery(store).recoverStale(staleAfterMs = 0L, liveTaskIds = TaskRunLease.snapshot())
             if (outcomes.isNotEmpty()) log("recovered ${outcomes.size} interrupted task(s): ${outcomes.joinToString { it.plan.decision.name }}")
         }, onFailure = { e ->
             log("task recovery failed; agent task creation remains blocked: ${e.message}")
@@ -218,4 +221,19 @@ object TaskRecoveryBootstrap {
 
     /** Await before creating persistent task state or executing a side effect. */
     suspend fun awaitReady() = barrier.awaitReady()
+
+    /**
+     * Reconciles tasks whose run died without releasing its claim. This is the second half of the lease:
+     * the process-start sweep above cannot help a process that outlived the run, so the app reconciles again
+     * whenever it comes back to the foreground. Only tasks with no live run in this process and an expired
+     * lease are touched, so a run that is really working is never interrupted.
+     */
+    suspend fun reconcileAbandoned(
+        store: TaskStateStore,
+        now: Long = System.currentTimeMillis(),
+        staleAfterMs: Long = TaskRunLease.STALE_AFTER_MS
+    ): List<RecoveryOutcome> = reconcileLock.withLock {
+        awaitReady()
+        TaskRecovery(store) { now }.recoverStale(staleAfterMs, TaskRunLease.snapshot())
+    }
 }

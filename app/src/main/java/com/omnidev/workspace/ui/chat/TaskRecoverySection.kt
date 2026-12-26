@@ -23,13 +23,14 @@ internal fun TaskRecoverySection(
     onResume: (String, String?) -> Unit,
     additionalInstruction: String = "",
     onReconcile: (String, String, InvocationStatus, String) -> Unit,
-    onDismiss: (String) -> Unit
+    onDismiss: (String) -> Unit,
+    onCancel: (String) -> Unit = {}
 ) {
     if (tasks.isEmpty() && !loading && error.isNullOrBlank()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tasks.isNotEmpty()) {
             Text("Task progress and recovery", style = MaterialTheme.typography.titleMedium)
-            tasks.forEach { task -> TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss) }
+            tasks.forEach { task -> TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss, onCancel) }
         }
         if (loading) Text("Checking saved task activity…", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -48,9 +49,11 @@ private fun TaskRecoveryCard(
     onResume: (String, String?) -> Unit,
     additionalInstruction: String,
     onReconcile: (String, String, InvocationStatus, String) -> Unit,
-    onDismiss: (String) -> Unit
+    onDismiss: (String) -> Unit,
+    onCancel: (String) -> Unit
 ) {
     var expanded by rememberSaveable(task.taskId) { mutableStateOf(false) }
+    var confirmCancel by rememberSaveable(task.taskId) { mutableStateOf(false) }
     val lastActivity = remember(task.latestActivityAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
             .format(Date(task.latestActivityAt))
@@ -96,6 +99,10 @@ private fun TaskRecoveryCard(
                 else if (task.decision == RecoveryDecision.REQUIRES_RECONCILIATION) {
                     Text("Resume unavailable", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                 }
+                // A task that cannot continue must still be endable from here, or it stays on the screen for ever.
+                if (task.canCancel) {
+                    TextButton(onClick = { confirmCancel = true }, enabled = actionsEnabled) { Text("Cancel task") }
+                }
             }
             task.plan?.activeKey?.let { Text("Active step: $it", style = MaterialTheme.typography.labelLarge) }
             if (expanded) {
@@ -134,6 +141,19 @@ private fun TaskRecoveryCard(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+    if (confirmCancel) {
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            title = { Text("Cancel this task?") },
+            text = {
+                Text("The task ends and stops appearing as work in progress. Completed steps and the conversation stay recorded.")
+            },
+            confirmButton = {
+                Button(onClick = { confirmCancel = false; onCancel(task.taskId) }) { Text("Yes, cancel it") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep it") } }
+        )
     }
     selectedInvocation?.let { invocation ->
         ReconcileInvocationDialog(task.taskId, invocation,

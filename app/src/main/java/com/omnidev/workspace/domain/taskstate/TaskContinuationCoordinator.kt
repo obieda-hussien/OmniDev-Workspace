@@ -31,7 +31,9 @@ data class TaskRecoverySummary(
     val decision: RecoveryDecision,
     val reasons: List<String>,
     val canResume: Boolean,
-    val plan: TaskPlanSummary? = null
+    val plan: TaskPlanSummary? = null,
+    /** True while the task has not reached a terminal status, so the user can still end it. */
+    val canCancel: Boolean = false
 )
 
 data class RecoveryInvocationSummary(
@@ -54,7 +56,9 @@ data class TaskContinuation(
     val identity: RunIdentity,
     /** Cycle counter at claim time; used to release only an unstarted claim. */
     val claimedCycle: Int,
-    val workspaceScope: String? = null
+    val workspaceScope: String? = null,
+    /** The task was left RUNNING by a run that no longer exists, and this resume recovered it. */
+    val recoveredAbandonedRun: Boolean = false
 ) {
     /** Only older tasks need to recover a workspace from their conversation. */
     fun workspaceForResume(messages: List<ChatMessage>, currentScope: String?, godModeEnabled: Boolean): String? {
@@ -164,13 +168,40 @@ class TaskContinuationCoordinator(
         val summaries = ArrayList<TaskRecoverySummary>(records.size)
         for (record in records) {
             if (record.status !in visible) continue
-            store.recoverySnapshot(record.taskId)?.let { summaries += summarize(it) }
+            reconciledSnapshot(record.taskId)?.let { summaries += summarize(it) }
         }
         return summaries
     }
 
     suspend fun summary(taskId: String): TaskRecoverySummary? =
-        store.recoverySnapshot(taskId)?.let(::summarize)
+        reconciledSnapshot(taskId)?.let(::summarize)
+
+    /**
+     * Reads a task's recovery view after reconciling a run that no longer exists. A task left RUNNING by a
+     * dead run is a leftover status, not work in progress: reconcile it here so the screen never reports a
+     * claim that nothing holds. A task whose run is live in this process is never touched.
+     */
+    private suspend fun reconciledSnapshot(taskId: String): TaskRecoverySnapshot? {
+        val snapshot = store.recoverySnapshot(taskId) ?: return null
+        if (!TaskRunLease.isAbandoned(snapshot.task, now())) return snapshot
+        store.recoverIfStale(taskId, TaskRunLease.cutoff(now()), TaskRunLease.snapshot(), now())
+        return store.recoverySnapshot(taskId)
+    }
+
+    /**
+     * Reconciles every task whose run died without releasing its claim. Called when the screen comes back:
+     * the process-start sweep cannot help a process that outlived the run.
+     */
+    suspend fun reconcileAbandoned(): List<RecoveryOutcome> =
+        TaskRecoveryBootstrap.reconcileAbandoned(store, now())
+
+    /** Ends a task the user no longer wants, including one stuck on a claim that nothing holds. */
+    suspend fun cancel(taskId: String): TransitionResult {
+        TaskRecoveryBootstrap.awaitReady()
+        val result = store.cancelTask(taskId, now(), "cancel:${UUID.randomUUID()}")
+        if (result !is TransitionResult.Rejected) TaskRunLease.release(taskId)
+        return result
+    }
 
     suspend fun reconcile(
         taskId: String,
@@ -188,7 +219,10 @@ class TaskContinuationCoordinator(
         val before = store.task(taskId) ?: return TaskResumeResult.Rejected("Task no longer exists.")
         val sessionId = before.sessionId ?: return TaskResumeResult.Rejected("This task is not linked to a chat session.")
         val eventKey = "resume-claim:${UUID.randomUUID()}"
-        return when (val result = store.claimForResume(taskId, now(), eventKey)) {
+        val at = now()
+        // The lease decides whether the RUNNING flag is a live claim or a leftover from a dead run.
+        return when (val result = store.claimForResume(taskId, at, eventKey,
+            staleCutoff = TaskRunLease.cutoff(at), liveTaskIds = TaskRunLease.snapshot())) {
             is TaskResumeClaimResult.Rejected -> TaskResumeResult.Rejected(result.reason, result.decision)
             is TaskResumeClaimResult.Claimed -> {
                 var snapshot = result.claim.snapshot
@@ -264,7 +298,8 @@ class TaskContinuationCoordinator(
                     prompt = continuationPrompt(snapshot, instruction),
                     identity = identity,
                     claimedCycle = task.currentCycle,
-                    workspaceScope = TaskResumeMetadata.workspaceScope(metadata)
+                    workspaceScope = TaskResumeMetadata.workspaceScope(metadata),
+                    recoveredAbandonedRun = result.claim.recoveredAbandonedRun
                 ))
             }
         }
@@ -287,7 +322,15 @@ class TaskContinuationCoordinator(
             TaskStatus.FAILED, TaskStatus.CANCELLED -> RecoveryDecision.PERMANENTLY_FAILED to listOf("Task has permanently ended as ${task.status}.")
             TaskStatus.BLOCKED -> RecoveryDecision.REQUIRES_USER_INTERVENTION to listOf("Task is blocked and needs user action.")
             TaskStatus.AWAITING_APPROVAL -> RecoveryDecision.REQUIRES_USER_INTERVENTION to listOf("Task is waiting for an approval decision.")
-            TaskStatus.RUNNING -> RecoveryDecision.REQUIRES_USER_INTERVENTION to listOf("Task is still marked RUNNING; it cannot be resumed concurrently.")
+            TaskStatus.RUNNING -> when {
+                TaskRunLease.isLive(task.taskId) ->
+                    RecoveryDecision.REQUIRES_USER_INTERVENTION to listOf("This task is running right now.")
+                TaskRunLease.isAbandoned(task, now()) ->
+                    RecoveryDecision.SAFE_TO_RESUME to listOf("The run that started this task stopped without finishing. Resuming recovers it.")
+                else ->
+                    RecoveryDecision.REQUIRES_USER_INTERVENTION to
+                        listOf("The run that started this task is gone. It becomes resumable once its lease expires.")
+            }
             TaskStatus.INTERRUPTED, TaskStatus.INCOMPLETE -> when {
                 uncertain.isNotEmpty() ->
                     RecoveryDecision.REQUIRES_RECONCILIATION to listOf("One or more side effects have an unknown outcome.")
@@ -319,7 +362,8 @@ class TaskContinuationCoordinator(
             )
         }
         val latestAt = snapshot.latestCycle?.endedAt ?: snapshot.latestCycle?.startedAt ?: task.updatedAt
-        val resumable = task.status in setOf(TaskStatus.INTERRUPTED, TaskStatus.INCOMPLETE) &&
+        val resumable = (task.status in setOf(TaskStatus.INTERRUPTED, TaskStatus.INCOMPLETE) ||
+            (task.status == TaskStatus.RUNNING && !TaskRunLease.isLive(task.taskId))) &&
             decisionAndReasons.first in setOf(RecoveryDecision.SAFE_TO_RESUME, RecoveryDecision.SAFE_TO_RETRY)
         return TaskRecoverySummary(
             taskId = task.taskId,
@@ -340,7 +384,8 @@ class TaskContinuationCoordinator(
             decision = decisionAndReasons.first,
             reasons = decisionAndReasons.second,
             canResume = resumable,
-            plan = TaskPlanSummary.from(snapshot)
+            plan = TaskPlanSummary.from(snapshot),
+            canCancel = !task.status.terminal
         )
     }
 

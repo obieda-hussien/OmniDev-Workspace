@@ -69,6 +69,14 @@ original task and session ids and enters the normal AgentPipeline/FinishRuntime 
 restored into the P0 ledger. A new cycle is created; historical tool calls are never replayed. If resume setup fails before
 the new cycle is stored, the unused claim is released.
 
+A `RUNNING` task is only a live claim while a run holds it. Runs hold a lease (`TaskRunLease`): a run registers while it is
+alive, refreshes the task heartbeat every 15 s, and releases the lease when its flow ends however it ends. A task left
+`RUNNING` by a run that died is therefore reclaimed instead of refused: recovery reconciles such tasks at process start and
+again whenever the chat screen comes back, and a resume of one recovers it in the same transaction and reports that it is
+recovering. A run that is live in this process is never touched. A task that cannot continue can be ended from the card
+(`cancelTask`): the open cycle is closed, open steps are marked interrupted, and a side effect that may have run stays
+`UNKNOWN`.
+
 The effective finish-gate enforcement flag, execution requirement and task kind are written to the existing
 `constraintsJson` field for P2-created tasks. No Room migration is required. Older P1 rows have no such policy payload:
 finish-protocol enforcement is preserved, but exact original `requireExecution` and `TaskKind` cannot be reconstructed for
@@ -82,6 +90,7 @@ protocol.
 ## Known limits
 
 - Nothing resumes by itself. The user must press Resume in the original chat session; there is no background restart.
+  A task whose run died is reconciled automatically, but it still waits for the user's Resume or Cancel.
 - The plan is the coordinator's acceptance list or one objective step per revision (new revision on a user redirect).
   The model does not author plans, and steps are attributed to the first open step rather than mapped per call.
 - The verdict is stored right after the gate decides, concurrently with sending the answer. A crash in that window leaves
