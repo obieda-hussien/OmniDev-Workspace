@@ -12,9 +12,12 @@ import org.junit.Test
 /**
  * Every call used to carry the whole transcript, trimmed only once it filled the window, so the
  * seventh call of a simple task re-sent the six tool rounds before it and each step made the next one
- * slower and dearer. These pin the replacement: a bounded state per call - the opening turn, one
- * digest of the older rounds, the newest tool round intact - so the cost of a call does not depend on
- * how many calls came before it.
+ * slower and dearer.
+ *
+ * These pin the replacement: a bounded state per call that keeps every round's identity. The first
+ * shape of it dropped whole rounds and broke multi-step work - a worker that could no longer see its
+ * own earlier write issued the write again - so the rounds behind the newest keep their call and
+ * result with the output cut to a line, and only the rounds furthest back fold into one digest.
  */
 class PerCallStateTest {
     private val request = "Open YouTube and search for the new Avengers film"
@@ -38,11 +41,11 @@ class PerCallStateTest {
     private fun tokens(messages: List<ChatMessage>) = messages.sumOf { ContextCompressor.estimatedTokens(it) }
 
     @Test fun aCallIsBoundedWhateverTheNumberOfRounds() {
-        val nine = tokens(ContextCompressor.perCallState(transcript(9)))
         val twenty = tokens(ContextCompressor.perCallState(transcript(20)))
-        // The digest saturates at its own cap, so a run twice as long costs the same per call.
-        assertTrue("9=$nine 20=$twenty", twenty <= nine * 1.1)
-        assertTrue("20=$twenty", twenty < 6_000)
+        val thirty = tokens(ContextCompressor.perCallState(transcript(30)))
+        // The stub window and the digest both saturate, so a run half again as long costs the same per call.
+        assertTrue("20=$twenty 30=$thirty", thirty <= twenty * 1.1)
+        assertTrue("30=$thirty", thirty < 6_000)
     }
 
     @Test fun theSeventhCallStopsPayingForTheRoundsBeforeIt() {
@@ -55,15 +58,14 @@ class PerCallStateTest {
             messages += call("c$i")
             messages += result("c$i", "output $i " + "x".repeat(5_000))
         }
-        // The replayed transcript grows with every round; the state grows only until its digest fills.
+        // The replayed transcript grows with every round; the state grows only until its windows fill.
         assertTrue("state=$state", state.last() <= state[1] * 2)
         assertTrue("state=$state replayed=$replayed", state.last() * 3 < replayed.last())
         assertTrue("state=$state replayed=$replayed", state.sum() < replayed.sum() / 2)
     }
 
     @Test fun theNewestToolRoundSurvivesIntact() {
-        val transcript = transcript(4)
-        val state = ContextCompressor.perCallState(transcript)
+        val state = ContextCompressor.perCallState(transcript(4))
         val lastCall = state.filter { it.role == MessageRole.ASSISTANT && it.toolCalls.isNotEmpty() }.last()
         val lastResult = state.filter { it.role == MessageRole.TOOL }.last()
         assertEquals("c3", lastCall.toolCalls.single().id)
@@ -73,30 +75,31 @@ class PerCallStateTest {
         assertTrue(state.indexOf(lastResult) == state.indexOf(lastCall) + 1)
     }
 
-    @Test fun olderRoundsBecomeADigestThatStillNamesThem() {
-        val state = ContextCompressor.perCallState(transcript(5))
-        val block = state.single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
-        assertTrue(block.content, block.content.contains("read_file"))
-        assertTrue(block.content, block.content.contains("/tmp/c0"))
-        assertTrue(block.content, block.content.contains("/tmp/c3"))
-        assertFalse(block.content, block.content.contains("x".repeat(2_000)))
-        // The dropped rounds are gone as messages; only their digest remains.
-        assertEquals(1, state.count { it.role == MessageRole.TOOL })
+    /**
+     * The rounds behind the newest keep their tool and their result, cut to a line. Dropping them
+     * instead is what let a worker repeat a write it had already made: the request no longer showed it.
+     */
+    @Test fun everyRoundKeepsItsToolAndItsResult() {
+        val state = ContextCompressor.perCallState(transcript(6))
+        val results = state.filter { it.role == MessageRole.TOOL }.flatMap { it.toolResults }
+        assertEquals(6, results.size)
+        assertTrue(results.all { it.toolName == "read_file" })
+        assertEquals(6, results.map { it.toolCallId }.distinct().size)
+        // Only the newest keeps its full output; the rest say what they were and how much was cut.
+        assertTrue(results.dropLast(1).all { it.output.length < 300 })
+        assertTrue(results.dropLast(1).all { it.output.contains("chars omitted") })
+        assertEquals(5_000 + "output 5 ".length, results.last().output.length)
     }
 
-    /**
-     * A digest that kept its own beginning would freeze on the first rounds it ever dropped: the new
-     * material would be appended after a full window and then cut off the end, and a long run would be
-     * told it was looking at a summary of rounds it had never seen.
-     */
-    @Test fun theDigestSlidesToTheNewestRounds() {
-        val block = ContextCompressor.perCallState(transcript(20))
-            .single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
-        assertTrue(block.content, block.content.contains("/tmp/c18"))
-        assertFalse(block.content, block.content.contains("/tmp/c0"))
+    @Test fun theRoundsFurthestBackFoldIntoOneBoundedDigest() {
+        val state = ContextCompressor.perCallState(transcript(30))
+        val block = state.single { it.role == MessageRole.SYSTEM && it.content.startsWith("[COMPACTED HISTORY") }
+        assertTrue(block.content, block.content.contains("RESULT read_file"))
+        assertFalse(block.content, block.content.contains("/tmp/c29"))
         assertTrue(block.content, block.content.contains("characters of older history omitted"))
-        // It says how much it left out, so the model can tell a small gap from a large one.
-        assertTrue("block=${block.content.length}", block.content.length < 4_600)
+        assertTrue("block=${block.content.length}", block.content.length < 2_600)
+        // The rounds just behind the newest are still there as messages, not folded away.
+        assertTrue(state.any { it.role == MessageRole.ASSISTANT && it.toolCalls.any { c -> c.arguments["path"] == "/tmp/c28" } })
     }
 
     @Test fun theOpeningRequestIsStillThere() {
@@ -110,7 +113,7 @@ class PerCallStateTest {
     }
 
     @Test fun theLedgerBlockIsNeverDropped() {
-        val transcript = transcript(5)
+        val transcript = transcript(30)
         transcript.add(1, ChatMessage(MessageRole.SYSTEM, "[RUN LEDGER — real tool results]\n#1 ok"))
         val state = ContextCompressor.perCallState(transcript)
         assertTrue(state.any { it.role == MessageRole.SYSTEM && it.content.startsWith("[RUN LEDGER") })
