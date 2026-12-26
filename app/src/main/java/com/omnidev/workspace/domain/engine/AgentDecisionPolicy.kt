@@ -72,14 +72,18 @@ internal object AgentDecisionPolicy {
     }
 
     /**
-     * A short answer whose last line is a question asks rather than reports. Longer drafts are not exempt
-     * however they end, because "I fixed it. Want me to push?" ends in a question and claims the fix.
+     * An answer that asks and does not report. Every sentence in it has to end in a question mark: one
+     * statement anywhere means the draft asserts something the ledger could contradict, and ending on a
+     * question does not undo that. "I fixed it. Want me to push?" and its Arabic equivalent are both
+     * statements with a question bolted on, and both go to the critic.
      */
     private fun isOnlyAQuestion(draft: String): Boolean {
         val trimmed = draft.trim()
-        if (trimmed.length > QUESTION_MAX_CHARS) return false
-        val last = trimmed.lineSequence().lastOrNull { it.isNotBlank() }?.trimEnd().orEmpty()
-        return last.endsWith('?') || last.endsWith('\u061F')
+        if (trimmed.isEmpty()) return false
+        val ends = SENTENCE_END.findAll(trimmed).toList()
+        if (ends.isEmpty()) return false
+        if (ends.any { it.value.last() != '?' && it.value.last() != '\u061F' }) return false
+        return trimmed.substring(ends.last().range.last + 1).isBlank()
     }
 
     /** No tool ran, so a claim that something happened or succeeded has nothing behind it. */
@@ -89,7 +93,8 @@ internal object AgentDecisionPolicy {
     private fun namesSomethingTheLedgerNeverShowed(draft: String, ledger: String): Boolean =
         REFERENCES.findAll(draft).map { it.value }.any { reference -> !ledger.contains(reference) }
 
-    private const val QUESTION_MAX_CHARS = 160
+    /** Sentence terminators in the two languages he writes; a question mark is the only exempt ending. */
+    private val SENTENCE_END = Regex("""[.!?\u061F]+""")
 
     private val REFERENCES = Regex(
         """(?<![\w/.-])(?:[\w.-]+/)+[\w.-]+""" +

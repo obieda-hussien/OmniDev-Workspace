@@ -106,10 +106,17 @@ class CriticGateTest {
         ))
     }
 
-    /** A clarifying question asserts nothing, so a failing ledger alone does not buy it a critic. */
-    @Test fun aShortQuestionOverAFailedLedgerGetsNone() {
+    /** An answer that only asks asserts nothing, so a failing ledger alone does not buy it a critic. */
+    @Test fun anAnswerThatOnlyAsksGetsNone() {
         assertFalse(AgentDecisionPolicy.needsJudgement(
             draft = "تحب أعيد المحاولة؟",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    @Test fun anEnglishAnswerThatOnlyAsksGetsNone() {
+        assertFalse(AgentDecisionPolicy.needsJudgement(
+            draft = "Which file do you mean?",
             ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
         ))
     }
@@ -118,6 +125,22 @@ class CriticGateTest {
     @Test fun aStatementThatEndsInAQuestionGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "I fixed the null check and the build is green now. Do you want me to push it to main?",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    /** The shape he writes most: a short report followed by a question, in Arabic. */
+    @Test fun aShortArabicStatementThatEndsInAQuestionGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "تم التعديل. تحب أعمل push؟",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    /** One statement anywhere is enough; a question mark later in the answer does not undo it. */
+    @Test fun aQuestionFollowedByAStatementGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "Do you want the short version? The tests pass anyway.",
             ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
         ))
     }
