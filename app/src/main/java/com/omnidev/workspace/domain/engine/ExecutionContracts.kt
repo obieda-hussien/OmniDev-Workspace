@@ -10,6 +10,11 @@ data class AgentConfig(
     val tokenBudget: Int? = null,
     val contextWindowBuffer: Int = 4_096,
     val enableMemoryTrimming: Boolean = true,
+    /**
+     * Build each call's model input from the run (opening turn, one digest, the newest tool round)
+     * instead of replaying the trimmed transcript, so a call never pays for the rounds before it.
+     */
+    val compactPerCallState: Boolean = true,
     val maxExecutionTimeMs: Long? = null,
     val maxIterationTimeMs: Long? = 3 * 60 * 1_000L,
     val maxRepeatedToolCalls: Int = 15,

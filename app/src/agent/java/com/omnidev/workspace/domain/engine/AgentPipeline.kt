@@ -170,7 +170,8 @@ When improving: keep every other sentence, the structure, the language and the l
         } else null
         val compactionTokens = compaction?.tokensUsed?.coerceAtLeast(0) ?: 0
         val requestMessages = if (config.enableMemoryTrimming) {
-            ContextCompressor.trim(messages, plan.inputBudget)
+            if (config.compactPerCallState) ContextCompressor.perCallState(messages)
+            else ContextCompressor.trim(messages, plan.inputBudget)
         } else messages.toList()
         if (requestMessages.sumOf(ContextCompressor::estimatedTokens) > plan.inputBudget) {
             return PreparedRequestContext(null, 0, compactionTokens,
