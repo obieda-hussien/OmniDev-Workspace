@@ -161,6 +161,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                             is AgentEvent.StreamChunk -> partial += event.delta
                             is AgentEvent.FinalAnswer -> partial = event.content
                             is AgentEvent.ToolExecution -> toolsUsed++
+                            is SwarmEvent.WorkerModelCall -> Unit
                             else -> Unit
                         }
                         persist(agentStatus(event))
@@ -408,6 +409,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         is AgentEvent.ThinkingBlock -> "Deep thinking…"
         is AgentEvent.ToolExecution -> "Using ${event.toolName}…"
         is AgentEvent.ToolResult -> if (event.isError) "${event.toolName} returned an error" else "${event.toolName} completed"
+        is AgentEvent.ModelCall -> "Thinking • ${event.inputTokens + event.outputTokens} tokens in this call"
         is AgentEvent.TokenUsageUpdate -> "Thinking • ${event.totalTokens} tokens"
         is AgentEvent.StreamChunk -> "Writing response…"
         is AgentEvent.FinalAnswer -> "Finalizing…"
@@ -422,6 +424,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         SwarmEvent.PlanningStarted -> "Swarm is planning…"
         is SwarmEvent.PlanCompleted -> "Plan ready • ${event.tasks.size} sub-tasks"
         is SwarmEvent.TaskStarted -> "Worker ${event.task.id} started…"
+        is SwarmEvent.WorkerModelCall -> "Worker ${event.task.id} is thinking…"
         is SwarmEvent.TaskCompleted -> "Worker ${event.task.id} completed"
         is SwarmEvent.TaskFailed -> "Worker ${event.task.id} failed"
         is SwarmEvent.TaskSkipped -> "Worker ${event.task.id} skipped"

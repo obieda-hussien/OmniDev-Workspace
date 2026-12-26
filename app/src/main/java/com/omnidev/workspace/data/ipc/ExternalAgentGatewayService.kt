@@ -699,6 +699,7 @@ class ExternalAgentGatewayService : Service() {
                         is AgentEvent.Reflecting -> "Reviewing…"
                         is AgentEvent.Error -> "Interrupted"
                         is AgentEvent.ContextCompaction -> "Compacting context…"
+                        is AgentEvent.ModelCall -> "Working…"
                     },
                     force = event is AgentEvent.FinalAnswer || event is AgentEvent.Error
                 )
@@ -828,6 +829,7 @@ class ExternalAgentGatewayService : Service() {
                         is SwarmEvent.WorkerStreamChunk -> "Writing response…"
                         SwarmEvent.SynthesisStarted -> "Synthesizing…"
                         is SwarmEvent.Completed -> event.completion?.sessionStatus ?: "Interrupted"
+                        is SwarmEvent.WorkerModelCall -> "Team working…"
                         is SwarmEvent.Error -> "Interrupted"
                     },
                     force = event is SwarmEvent.Completed || event is SwarmEvent.Error
@@ -923,6 +925,10 @@ class ExternalAgentGatewayService : Service() {
             is AgentEvent.ContextCompaction -> AgentTaskEvent.Console(
                 taskId, seq, now, "context", null, event.summary.take(800)
             )
+            is AgentEvent.ModelCall -> AgentTaskEvent.Status(
+                taskId, seq, now, "Call",
+                event.inputTokens.toString() + " in / " + event.outputTokens + " out"
+            )
         }
         emitBestEffort(callback, out)
         updateSequenceSnapshot(taskId, seq)
@@ -988,6 +994,10 @@ class ExternalAgentGatewayService : Service() {
             is SwarmEvent.Completed -> if (event.completion?.verified == true) AgentTaskEvent.FinalAnswer(
                 taskId, seq, now, event.summary.take(MAX_FINAL_ANSWER_CHARS)
             ) else AgentTaskEvent.Error(taskId, seq, now, "team_incomplete", event.summary.take(MAX_FINAL_ANSWER_CHARS))
+            is SwarmEvent.WorkerModelCall -> AgentTaskEvent.Status(
+                taskId, seq, now, "Worker call",
+                event.task.id + ": " + event.inputTokens + " in / " + event.outputTokens + " out"
+            )
             is SwarmEvent.Error -> AgentTaskEvent.Error(
                 taskId, seq, now, "team_error", event.message
             )
@@ -1037,6 +1047,7 @@ class ExternalAgentGatewayService : Service() {
                 event.isError,
                 event.output.take(1600)
             )
+            is SwarmEvent.WorkerModelCall -> Unit
             is SwarmEvent.WorkerThinking -> entries += AgentConsoleEntry.ThinkingEntry(event.iteration)
             is SwarmEvent.WorkerThinkingBlock -> entries += AgentConsoleEntry.DeepThinkingEntry(
                 event.content.take(280)
