@@ -564,6 +564,11 @@ jobs:
           done
           adb shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent 82
+      - name: Wait for the device to offer UiAutomation
+        # Its own step so the check list says what actually failed: a device that never offers
+        # UiAutomation is a different red from an app that did not wake, and the seed cannot start
+        # without it. Bounded, so a device that never offers it fails fast instead of hanging.
+        run: bash .github/scripts/run-notification-wake.sh --probe-uiautomation
       - name: Run the wake proof
         run: bash .github/scripts/run-notification-wake.sh
       - name: Upload the wake proof log

@@ -93,6 +93,19 @@ print_evidence() {
 }
 trap print_evidence EXIT
 
+# Its own entry point, so the workflow can run it as a step of its own: a device that never
+# offers UiAutomation then reads as "the device never offered UiAutomation" in the check list,
+# not as a wake proof that failed.
+if [[ "${1-}" == '--probe-uiautomation' ]]; then
+  wait_for_emulator
+  if ! probe_uiautomation; then
+    uiautomation_unavailable_line
+    printf 'the device never offered UiAutomation\n' > "$bringup_file"
+    exit "$BRING_UP_EXIT"
+  fi
+  exit 0
+fi
+
 wait_for_emulator
 
 # Assembled before the emulator boots. Norm is the flavor that carries the listener.
@@ -108,6 +121,13 @@ adbq logcat -c || true
 ( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
 
 echo '--- arming the watch from the app itself'
+# One probe before the first seed: on a device that offers UiAutomation it costs a few seconds,
+# and on one that does not it replaces a ninety-second crash with a named failure.
+if ! probe_uiautomation; then
+  uiautomation_unavailable_line
+  printf 'the device never offered UiAutomation before the seed\n' > "$bringup_file"
+  exit "$BRING_UP_EXIT"
+fi
 seed_ok=
 for attempt in 1 2; do
   adbq shell am force-stop "$app" || true
@@ -137,6 +157,13 @@ for attempt in 1 2; do
           ! wait_for_emulator || ! check_instrumentation; then
           bring_up_line
           printf 'the emulator never connected UiAutomation and could not be restarted\n' > "$bringup_file"
+          exit "$BRING_UP_EXIT"
+        fi
+        # Waiting on boot properties again would re-run against the same unready device: the
+        # seed needs UiAutomation, so ask the device for it before spending another attempt.
+        if ! probe_uiautomation; then
+          uiautomation_unavailable_line
+          printf 'the device never offered UiAutomation across the adb restart\n' > "$bringup_file"
           exit "$BRING_UP_EXIT"
         fi
         ( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
