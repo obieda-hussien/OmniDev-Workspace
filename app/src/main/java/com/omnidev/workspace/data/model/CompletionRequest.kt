@@ -23,7 +23,9 @@ data class ChatMessage(
     /** Mode selected when this user turn began; survives history reloads. */
     val userMode: String? = null,
     val userScopePath: String? = null,
-    val titleReplyComplete: Boolean = false
+    val titleReplyComplete: Boolean = false,
+    /** What the run cost, carried with the message it produced; null on user and legacy rows. */
+    val runDetails: com.omnidev.workspace.domain.engine.RunDetails? = null
 )
 
 @Serializable

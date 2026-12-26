@@ -278,9 +278,17 @@ class ChatViewModel(
     private var statusBaseLabel = ""
     private var statusWaitingForModel = false
 
+    /** What the run in flight has cost so far; reset when it starts, reported on its message. */
+    private val runTotals = com.omnidev.workspace.domain.engine.RunTotals()
+
+    /** True when the run in flight resumed a saved task, so its counters cover one segment only. */
+    private var runResumed = false
+
     private fun beginAgentStatusClock(runId: Long) {
         statusClockJob?.cancel()
         val now = System.currentTimeMillis()
+        runTotals.reset()
+        runResumed = false
         statusRunStartedAtMs = now
         statusStepStartedAtMs = now
         statusBaseLabel = "Starting agent…"
@@ -1429,7 +1437,12 @@ class ChatViewModel(
         // run whose own label says it completed.
         val alreadyEnded = runOutcomes.standing(stoppedRunId) != null
         val checkpoint = buildInterruptionCheckpointMessage(USER_STOPPED_MESSAGE, state)
-        val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)
+        val status = (checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)).copy(
+            runDetails = runTotals.details(
+                elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                ending = "stopped", resumed = runResumed
+            )
+        )
         val persistableSessionId = state.currentSessionId?.takeIf { it >= 0L }
         val console = state.consoleEntries
 
@@ -1811,6 +1824,7 @@ class ChatViewModel(
         runIdentity: RunIdentity? = null
     ) {
         beginAgentStatusClock(runId)
+        runResumed = runIdentity?.resume != null
         if (enableSteering && currentSteering == null) {
             currentSteering = RunSteering()
             runSessionReady = CompletableDeferred(sessionId)
@@ -2042,6 +2056,7 @@ class ChatViewModel(
                     it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ResultEntry(event.toolName, snippet, event.isError, event.output, duration))
                 }
             }
+            is AgentEvent.ModelCall -> runTotals.add(event.inputTokens, event.outputTokens, event.estimated)
             is AgentEvent.TokenUsageUpdate -> {
                 updateAgentStatus(agentStatusReducer.currentLabel ?: "Thinking…", waitingForModel = true)
                 _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)) }
@@ -2064,7 +2079,17 @@ class ChatViewModel(
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
                 val protocolOnly = event.protocolOnly
-                val message = if (event.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed) else null
+                val runDetails = runTotals.details(
+                    elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                    ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly),
+                    resumed = event.resumed
+                )
+                // A run that produced no answer still cost something, and that is the run whose cost
+                // is most worth seeing: its row travels with the sentence that says why it stopped.
+                val text = event.content.ifBlank {
+                    if (protocolOnly) event.failureReason ?: "Tool output was malformed; no action or reply was produced." else ""
+                }
+                val message = if (text.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, text, titleReplyComplete = completed, runDetails = runDetails) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
                     AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()
@@ -2093,6 +2118,11 @@ class ChatViewModel(
                 val terminal = event.terminal
                 val language = conversationLanguage(_uiState.value)
                 val status = RunEnding.message(terminal, event.message, _uiState.value.streamingContent, language)
+                    .copy(runDetails = runTotals.details(
+                        elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                        ending = if (terminal != null) "failed" else "interrupted",
+                        resumed = runResumed
+                    ))
                 val console = _uiState.value.consoleEntries
                 _uiState.update {
                     it.copy(
@@ -2185,6 +2215,7 @@ class ChatViewModel(
             is SwarmEvent.WorkerThinkingBlock -> _uiState.update {
                 it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.DeepThinkingEntry(event.content))
             }
+            is SwarmEvent.WorkerModelCall -> runTotals.add(event.inputTokens, event.outputTokens, event.estimated)
             is SwarmEvent.WorkerTokenUsage -> _uiState.update {
                 it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget))
             }
@@ -2199,7 +2230,13 @@ class ChatViewModel(
             }
             is SwarmEvent.Completed -> {
                 steeringSaveJob?.join()
-                val message = ChatMessage(MessageRole.ASSISTANT, event.summary, titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED)
+                val message = ChatMessage(MessageRole.ASSISTANT, event.summary,
+                    titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED,
+                    runDetails = runTotals.details(
+                        elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                        ending = event.completion?.status?.wire ?: "incomplete",
+                        resumed = runResumed
+                    ))
                 val console = _uiState.value.consoleEntries + teamCompletionEntries(event.completion)
                 chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
                 recordRunOutcome(sessionId, runId, if (event.completion?.sessionStatus == STATUS_COMPLETED)

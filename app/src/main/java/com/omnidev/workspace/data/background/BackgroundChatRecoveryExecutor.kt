@@ -198,6 +198,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                             is SwarmEvent.WorkerThinkingBlock -> entries += AgentConsoleEntry.DeepThinkingEntry(event.content.take(280))
                             is SwarmEvent.WorkerTokenUsage -> entries += AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)
                             is SwarmEvent.WorkerPhaseChanged -> entries += AgentConsoleEntry.PhaseEntry(event.phase, event.detail)
+                            // A worker's model call adds nothing to the background console; the token
+                            // entry above already reports what it cost.
+                            is SwarmEvent.WorkerModelCall -> Unit
                             is SwarmEvent.WorkerStreamChunk -> partial += event.delta
                             is SwarmEvent.Completed -> partial = event.summary
                             is SwarmEvent.Error -> entries += AgentConsoleEntry.ErrorEntry(event.message)
@@ -408,6 +411,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         is AgentEvent.ThinkingBlock -> "Deep thinking…"
         is AgentEvent.ToolExecution -> "Using ${event.toolName}…"
         is AgentEvent.ToolResult -> if (event.isError) "${event.toolName} returned an error" else "${event.toolName} completed"
+        // The token-usage update right after carries the cumulative figure; showing a per-call number
+        // here would flash a value that changes under it on a line he watches.
+        is AgentEvent.ModelCall -> "Thinking…"
         is AgentEvent.TokenUsageUpdate -> "Thinking • ${event.totalTokens} tokens"
         is AgentEvent.StreamChunk -> "Writing response…"
         is AgentEvent.FinalAnswer -> "Finalizing…"
@@ -422,6 +428,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         SwarmEvent.PlanningStarted -> "Swarm is planning…"
         is SwarmEvent.PlanCompleted -> "Plan ready • ${event.tasks.size} sub-tasks"
         is SwarmEvent.TaskStarted -> "Worker ${event.task.id} started…"
+        is SwarmEvent.WorkerModelCall -> "Worker ${event.task.id} is thinking…"
         is SwarmEvent.TaskCompleted -> "Worker ${event.task.id} completed"
         is SwarmEvent.TaskFailed -> "Worker ${event.task.id} failed"
         is SwarmEvent.TaskSkipped -> "Worker ${event.task.id} skipped"
