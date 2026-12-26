@@ -39,14 +39,24 @@ class RunSteering {
         return true
     }
 
+    /** The follow-ups up to [revision], in order, as the user wrote them. */
+    fun followUps(revision: Long = this.revision): List<String> =
+        updates.value.filter { it.revision <= revision }.map { it.text }
+
+    /**
+     * The full objective for the runtime's own checks: the original request followed by the corrections.
+     *
+     * This text is not what the model is shown. The model gets the original once (as the immutable
+     * request), the corrections once (as the user's own messages) and one line in RUN STATE saying the
+     * latest correction supersedes conflicting earlier instructions. Stating the correction here as well
+     * was what made a single mid-run correction reach the model three times and come back as a doubled
+     * answer.
+     */
     fun objective(original: String, revision: Long = this.revision): String = buildString {
         append(original)
         updates.value.filter { it.revision <= revision }.forEach {
-            append("\n\nUser follow-up #${it.revision}:\n").append(it.text)
+            append("\n\n").append(it.text)
         }
-        if (revision > 0) append("\n\nContinue the same task. Later user corrections supersede conflicting earlier instructions. " +
-            "Keep completed work that is still relevant; verify existing state before repeating any action. " +
-            "Re-plan remaining work. Do not treat partial drafts as completed work.")
     }
 
     /** Interrupt model calls/retry waits only. In-flight tools settle under their own timeouts. */

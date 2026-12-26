@@ -136,8 +136,9 @@ class FinishRuntime private constructor(
     }
     internal val currentGoal: String get() = state.goal
 
-    fun setGoal(goal: String) {
+    fun setGoal(goal: String, steering: List<String> = emptyList()) {
         if (state.goal != goal) {
+            if (steering.isNotEmpty()) state.steer(steering)
             if (planner != null) planner?.redirect(goal) else recorder?.replan("steering: the user changed the objective", goal)
             state.goal = goal
             raiseBar(goal)
