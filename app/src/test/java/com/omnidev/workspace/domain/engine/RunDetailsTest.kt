@@ -30,7 +30,7 @@ class RunDetailsTest {
 
     @Test fun anEstimatedTotalIsMarkedRatherThanPresentedAsMeasured() {
         val details = RunDetails(calls = 2, inputTokens = 1_000, outputTokens = 200, estimated = true)
-        assertTrue(details.render(), details.render().contains("· ~1,000 in / 200 out"))
+        assertTrue(details.render(), details.render().contains("· ~1,000 in / ~200 out"))
     }
 
     @Test fun aResumedRunSaysItsCountersCoverOnlyItsSegment() {
