@@ -1,5 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.domain.engine.completion.EvidenceKinds
+import com.omnidev.workspace.domain.engine.completion.EvidenceRef
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,56 +9,67 @@ import org.junit.Test
 /**
  * The critic is one more model call on every answer, and on a simple task that is a third of the run.
  * These pin when it is worth that call, against the five things the critic exists to catch.
+ *
+ * The gate reads its facts off the evidence, so an answer written in Arabic is judged by the same run
+ * record as one written in English. The Arabic cases below are the proof that it does not depend on the
+ * language of the draft.
  */
 class CriticGateTest {
     private val ledger = """
-        #1 read_file /tmp/Source.kt — OK
-        #2 run_terminal ./gradlew test — OK: BUILD SUCCESSFUL
+        #1 read_file /tmp/Source.kt → OK
+        #2 run_terminal ./gradlew test → OK: BUILD SUCCESSFUL
     """.trimIndent()
+
+    private val failedLedger = "#2 run_terminal ./gradlew test → ERROR: 3 tests failed"
+
+    private fun ref(
+        seq: Int,
+        tool: String,
+        outcome: RunEvidenceLedger.Outcome,
+        kind: EvidenceKinds.Kind = EvidenceKinds.Kind.OTHER,
+        target: String = ""
+    ) = EvidenceRef("call-$seq", seq, tool, target, outcome, kind, "run", null)
+
+    // --- the draft against a clean run -------------------------------------------------------------
 
     @Test fun aCleanAnswerAboutACleanRunGetsNoCritic() {
         assertFalse(AgentDecisionPolicy.needsJudgement(
             draft = "The file has two functions and a comment.",
-            ledger = ledger, hasFailedCalls = false, unverified = false
+            ledger = ledger, ledgerNeedsChecking = false, unverified = false
         ))
     }
 
     @Test fun anAnswerThatNamesAFileTheLedgerNeverShowedGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "See /tmp/Other.kt for the change.",
-            ledger = ledger, hasFailedCalls = false, unverified = false
+            ledger = ledger, ledgerNeedsChecking = false, unverified = false
         ))
     }
 
     @Test fun aFileTheLedgerDoesShowIsNotAClaim() {
         assertFalse(AgentDecisionPolicy.needsJudgement(
             draft = "See /tmp/Source.kt for the code.",
-            ledger = ledger, hasFailedCalls = false, unverified = false
-        ))
-    }
-
-    @Test fun aRunWithFailedCallsAlwaysGetsOne() {
-        assertTrue(AgentDecisionPolicy.needsJudgement(
-            draft = "Done.", ledger = ledger, hasFailedCalls = true, unverified = false
+            ledger = ledger, ledgerNeedsChecking = false, unverified = false
         ))
     }
 
     @Test fun aCompletionTheGateDidNotVerifyGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
-            draft = "Done.", ledger = ledger, hasFailedCalls = false, unverified = true
+            draft = "Done.", ledger = ledger, ledgerNeedsChecking = false, unverified = true
         ))
     }
 
     @Test fun anEmptyDraftGetsNone() {
-        assertFalse(AgentDecisionPolicy.needsJudgement("", ledger, hasFailedCalls = true, unverified = true))
+        assertFalse(AgentDecisionPolicy.needsJudgement("", ledger, ledgerNeedsChecking = true, unverified = true))
     }
+
+    // --- what the ledger carries decides, whatever the draft says -----------------------------------
 
     /** The claim the audit ran against the code: a success claim over a ledger that carries a failure. */
     @Test fun theTestsPassOverAFailedLedgerGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "The tests pass and the build is clean.",
-            ledger = "#2 run_terminal ./gradlew test — failed: 3 tests failed",
-            hasFailedCalls = false, unverified = false
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
         ))
     }
 
@@ -64,38 +77,125 @@ class CriticGateTest {
     @Test fun denyingAChangeTheLedgerShowsGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "I did not change anything; I only looked.",
-            ledger = "#3 write_file /tmp/Source.kt — OK",
-            hasFailedCalls = false, unverified = false
+            ledger = "#3 write_file /tmp/Source.kt → OK", ledgerNeedsChecking = true, unverified = false
         ))
     }
 
     @Test fun anEmptyResultReportedAsSuccessGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "I found the answer in the search results.",
-            ledger = "#1 search_web — EMPTY: nothing found",
-            hasFailedCalls = false, unverified = false
+            ledger = "#1 search_web → EMPTY: nothing found", ledgerNeedsChecking = true, unverified = false
         ))
     }
 
-    /** A chat answer that claims it did something, with no tool call at all. */
+    /**
+     * The case the English word lists could not reach: the same false claim, written in the language he
+     * actually reads. Nothing in the predicate reads the Arabic - the ledger carries the failure.
+     */
+    @Test fun anArabicSuccessClaimOverAFailedLedgerGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "تم التعديل وكله شغال.",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    @Test fun anArabicDenialOfAChangeTheLedgerShowsGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "ما غيرتش أي حاجة، بصيت بس.",
+            ledger = "#3 write_file /tmp/Source.kt → OK", ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    /** A clarifying question asserts nothing, so a failing ledger alone does not buy it a critic. */
+    @Test fun aShortQuestionOverAFailedLedgerGetsNone() {
+        assertFalse(AgentDecisionPolicy.needsJudgement(
+            draft = "تحب أعيد المحاولة؟",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    /** "I fixed it. Want me to push?" ends in a question and claims the fix. */
+    @Test fun aStatementThatEndsInAQuestionGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "I fixed the null check and the build is green now. Do you want me to push it to main?",
+            ledger = failedLedger, ledgerNeedsChecking = true, unverified = false
+        ))
+    }
+
+    // --- a run that made no tool call at all -------------------------------------------------------
+
     @Test fun aChatAnswerThatClaimsAnActionGetsOne() {
         assertTrue(AgentDecisionPolicy.needsJudgement(
             draft = "I fixed the null check for you.",
-            ledger = "", hasFailedCalls = false, unverified = false
+            ledger = "", ledgerNeedsChecking = false, unverified = false
         ))
     }
 
     @Test fun aChatAnswerThatClaimsNothingGetsNone() {
         assertFalse(AgentDecisionPolicy.needsJudgement(
             draft = "Kotlin coroutines suspend a function without blocking its thread.",
-            ledger = "", hasFailedCalls = false, unverified = false
+            ledger = "", ledgerNeedsChecking = false, unverified = false
         ))
     }
 
     @Test fun aPathMentionedWithoutAnActionOnAnEmptyLedgerIsNotAClaim() {
         assertFalse(AgentDecisionPolicy.needsJudgement(
             draft = "See /tmp/Other.kt if you want the original.",
-            ledger = "", hasFailedCalls = false, unverified = false
+            ledger = "", ledgerNeedsChecking = false, unverified = false
         ))
+    }
+
+    @Test fun anArabicActionClaimWithNoToolCallGetsOne() {
+        assertTrue(AgentDecisionPolicy.needsJudgement(
+            draft = "خلصت التعديل وحفظت الملف.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    @Test fun anArabicExplanationWithNoToolCallGetsNone() {
+        assertFalse(AgentDecisionPolicy.needsJudgement(
+            draft = "الكوروتينات بتوقف الدالة من غير ما تعطل الترابط.",
+            ledger = "", ledgerNeedsChecking = false, unverified = false
+        ))
+    }
+
+    // --- the facts the gate is fed ----------------------------------------------------------------
+
+    @Test fun aCleanRunOfReadsNeedsNoChecking() {
+        assertFalse(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "read_file", RunEvidenceLedger.Outcome.OK, EvidenceKinds.Kind.READ, "/tmp/A.kt")
+        )))
+    }
+
+    @Test fun aSuccessfulMutationNeedsChecking() {
+        assertTrue(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "read_file", RunEvidenceLedger.Outcome.OK, EvidenceKinds.Kind.READ, "/tmp/A.kt"),
+            ref(2, "write_file", RunEvidenceLedger.Outcome.OK, EvidenceKinds.Kind.MUTATION, "/tmp/A.kt")
+        )))
+    }
+
+    @Test fun aFailedCallNeedsChecking() {
+        assertTrue(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "run_terminal", RunEvidenceLedger.Outcome.ERROR)
+        )))
+    }
+
+    @Test fun anEmptyCallNeedsChecking() {
+        assertTrue(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "search_web", RunEvidenceLedger.Outcome.EMPTY)
+        )))
+    }
+
+    @Test fun anEmptyCallRepeatedSuccessfullyNeedsNoChecking() {
+        assertFalse(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "search_web", RunEvidenceLedger.Outcome.EMPTY),
+            ref(2, "search_web", RunEvidenceLedger.Outcome.OK)
+        )))
+    }
+
+    @Test fun aFailedMutationNeedsChecking() {
+        assertTrue(AgentDecisionPolicy.ledgerNeedsChecking(listOf(
+            ref(1, "write_file", RunEvidenceLedger.Outcome.ERROR, EvidenceKinds.Kind.MUTATION, "/tmp/A.kt")
+        )))
     }
 }

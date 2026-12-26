@@ -1,5 +1,9 @@
 package com.omnidev.workspace.domain.engine
 
+import com.omnidev.workspace.domain.engine.completion.EvidenceKinds
+import com.omnidev.workspace.domain.engine.completion.EvidenceRef
+import com.omnidev.workspace.domain.engine.completion.FinishVerifier
+
 /** Cheap request-time caps. These bound spend; they never grant tool or mode permissions. */
 internal object AgentDecisionPolicy {
     fun outputCap(
@@ -27,60 +31,82 @@ internal object AgentDecisionPolicy {
      * the run. It earns that call where the draft could disagree with what the tools actually did, and
      * only there: a clean answer about a clean run does not need a second opinion.
      *
-     * The checks mirror what the critic's own prompt exists to catch: a run with failed or empty calls,
-     * a completion the gate declined to verify, a draft that denies an action the ledger shows, a draft
-     * that claims success where the ledger carries a failure, a path the ledger never showed, and - when
-     * no tool ran at all - a draft that claims an action happened.
+     * The trigger is read off the ledger, not off the draft. A failed or empty call and a successful
+     * mutation are facts about the run in whatever language the ledger is written, so a claim written in
+     * Arabic is judged by the same evidence as one written in English - there is no word list to keep in
+     * step with the languages he actually answers in. The only check that has to read the draft is the
+     * one for a run that made no tool call at all, where any claim that something happened is unsupported.
      */
     fun needsJudgement(
         draft: String,
         ledger: String,
-        hasFailedCalls: Boolean,
+        ledgerNeedsChecking: Boolean,
         unverified: Boolean
     ): Boolean {
         if (draft.isBlank()) return false
-        if (hasFailedCalls || unverified) return true
-        // No tool ran: the only claim that can be checked against the run is that something happened.
-        if (ledger.isBlank()) return ACTION.containsMatchIn(draft)
-        if (deniesWhatTheLedgerDid(draft, ledger)) return true
-        if (claimsSuccessAgainstFailure(draft, ledger)) return true
+        if (unverified) return true
+        // A clarifying question asserts nothing, so there is nothing for the critic to check.
+        if (ledgerNeedsChecking && !isOnlyAQuestion(draft)) return true
+        if (ledger.isBlank()) return claimsSomethingHappened(draft)
         return namesSomethingTheLedgerNeverShowed(draft, ledger)
     }
 
-    /** "I did not change anything" over a ledger that shows a successful write. */
-    private fun deniesWhatTheLedgerDid(draft: String, ledger: String): Boolean =
-        DENIAL.containsMatchIn(draft) && MUTATION.containsMatchIn(ledger)
+    /**
+     * What the tools actually did, as facts a draft can be wrong about: a call that failed and was never
+     * recovered, a call that came back EMPTY and was never repeated successfully, or a mutation that
+     * succeeded. The draft is not read here, which is the point - this is the same answer for an Arabic
+     * answer and an English one.
+     */
+    fun ledgerNeedsChecking(evidence: List<EvidenceRef>): Boolean {
+        if (FinishVerifier.openErrors(evidence).isNotEmpty()) return true
+        val emptyNeverResolved = evidence.any { entry ->
+            entry.outcome == RunEvidenceLedger.Outcome.EMPTY && evidence.none { later ->
+                later.seq > entry.seq && later.tool == entry.tool &&
+                    later.outcome == RunEvidenceLedger.Outcome.OK
+            }
+        }
+        if (emptyNeverResolved) return true
+        return evidence.any {
+            it.kind == EvidenceKinds.Kind.MUTATION && it.outcome == RunEvidenceLedger.Outcome.OK
+        }
+    }
 
-    /** "the tests pass" over a ledger line that says a call failed, returned nothing, or was empty. */
-    private fun claimsSuccessAgainstFailure(draft: String, ledger: String): Boolean =
-        SUCCESS.containsMatchIn(draft) && FAILURE.containsMatchIn(ledger)
+    /**
+     * A short answer whose last line is a question asks rather than reports. Longer drafts are not exempt
+     * however they end, because "I fixed it. Want me to push?" ends in a question and claims the fix.
+     */
+    private fun isOnlyAQuestion(draft: String): Boolean {
+        val trimmed = draft.trim()
+        if (trimmed.length > QUESTION_MAX_CHARS) return false
+        val last = trimmed.lineSequence().lastOrNull { it.isNotBlank() }?.trimEnd().orEmpty()
+        return last.endsWith('?') || last.endsWith('\u061F')
+    }
+
+    /** No tool ran, so a claim that something happened or succeeded has nothing behind it. */
+    private fun claimsSomethingHappened(draft: String): Boolean = CLAIM.containsMatchIn(draft)
 
     /** A path or a named file in the draft that appears nowhere in what the tools actually returned. */
     private fun namesSomethingTheLedgerNeverShowed(draft: String, ledger: String): Boolean =
         REFERENCES.findAll(draft).map { it.value }.any { reference -> !ledger.contains(reference) }
 
+    private const val QUESTION_MAX_CHARS = 160
+
     private val REFERENCES = Regex(
         """(?<![\w/.-])(?:[\w.-]+/)+[\w.-]+""" +
             """|\b[\w-]+\.(?:kt|kts|java|xml|json|gradle|md|py|ts|js|txt|yaml|yml|toml|apk|aar|properties)\b"""
     )
-    private val ACTION = Regex(
-        """(?i)\b(?:fixed|changed|updated|created|deleted|wrote|written|edited|ran|executed|installed|""" +
-            """deployed|pushed|committed|opened|sent|saved|built|moved|renamed|added|removed)\b"""
-    )
-    private val DENIAL = Regex(
-        """(?i)\b(?:did\s*n[o']?t|did\s+not|never|no\s+changes?|nothing\s+(?:was\s+)?changed|""" +
-            """without\s+changing|left\s+.{0,20}unchanged)\b"""
-    )
-    private val MUTATION = Regex(
-        """(?i)\b(?:write_file|edit_file|apply_patch|create_file|delete_file|move_file|rename|""" +
-            """write|edit|patch|delete|move|rename)\b"""
-    )
-    private val SUCCESS = Regex(
-        """(?i)\b(?:pass(?:es|ed)?|succeed(?:s|ed)?|successful(?:ly)?|works?|working|fixed|done|""" +
-            """complete(?:d)?|created|found|all\s+good|no\s+errors)\b"""
-    )
-    private val FAILURE = Regex(
-        """(?i)\b(?:failed|failure|error|not\s+found|no\s+output|empty|nothing\s+found|""" +
-            """did\s+not\s+run|exited\s+with)\b"""
+
+    /**
+     * Claim words in the two languages he writes, used only where no tool ran. The Arabic verbs are whole
+     * words and the "done + noun" forms are compounds, so ordinary Arabic prose does not trigger the gate.
+     */
+    private val CLAIM = Regex(
+        """(?i)(?<![\p{L}])(?:fixed|changed|updated|created|deleted|wrote|written|edited|ran|executed|""" +
+            """installed|deployed|pushed|committed|opened|sent|saved|built|moved|renamed|added|removed|""" +
+            """pass(?:es|ed)?|succeed(?:s|ed)?|successful(?:ly)?|works?|working|done|complete(?:d)?|found|""" +
+            """all\s+good|no\s+errors|""" +
+            """نجح|نجحت|خلصت|عملت|عدلت|غيرت|صلحت|نفذت|أنشأت|انشأت|حفظت|بعت|رفعت|مسحت|حذفت|شغلت|""" +
+            """تم(?:ت)?\s+(?:ال)?(?:حفظ|إنشاء|انشاء|تعديل|حذف|تحديث|تشغيل|إصلاح|اصلاح|تنفيذ|إنهاء|انهاء|""" +
+            """رفع|إرسال|ارسال))(?![\p{L}])"""
     )
 }

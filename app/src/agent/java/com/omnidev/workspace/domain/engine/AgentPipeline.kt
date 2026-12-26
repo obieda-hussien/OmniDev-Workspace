@@ -264,8 +264,9 @@ When improving: keep every other sentence, the structure, the language and the l
         val criticNeeded = AgentDecisionPolicy.needsJudgement(
             draft = response.content,
             ledger = criticLedger,
-            hasFailedCalls = com.omnidev.workspace.domain.engine.completion.FinishVerifier
-                .openErrors(evidenceLedger.snapshot()).isNotEmpty(),
+            // Read off the evidence, not the prose: a failed or empty call and a successful mutation are
+            // facts about the run whatever language the answer is written in.
+            ledgerNeedsChecking = AgentDecisionPolicy.ledgerNeedsChecking(evidenceLedger.snapshot()),
             unverified = evidenceLedger.fin.report()?.let {
                 it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED && !it.verified
             } == true

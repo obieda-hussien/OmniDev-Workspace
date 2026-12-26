@@ -107,6 +107,10 @@
     "sha256": "03a4fcc83499ba3cff1f87b4f7d1e411252671bf79b0bcfee6be2cf7103da9f4",
     "purpose": "Match explicit Arabic and English WhatsApp watch requests; not displayed as authored prose."
   },
+  "app/src/main/java/com/omnidev/workspace/domain/engine/AgentDecisionPolicy.kt": {
+    "sha256": "7fc8208561a3c536b1aca5f8b3c607a1a7508573ed2113d519da4c5c0ee5abb1",
+    "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
+  },
   "app/src/main/java/com/omnidev/workspace/domain/engine/AutomaticToolRouter.kt": {
     "sha256": "5528d59883f8d754e5b79443d6443fc546bcfd4119c57e660b6d88dec1e248fc",
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose."
