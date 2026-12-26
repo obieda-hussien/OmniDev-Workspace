@@ -255,6 +255,7 @@ When improving: keep every other sentence, the structure, the language and the l
         runtimeBackends: RuntimeBackendLedger,
         messages: List<ChatMessage>,
         onUsage: suspend (Int) -> Unit,
+        onModelCall: suspend (com.omnidev.workspace.domain.engine.TokenAccounting.Usage) -> Unit,
         onReflecting: suspend (Int) -> Unit
     ): FinalAnswerDisplay {
         suspend fun critique() = maybeCritique(
@@ -264,7 +265,7 @@ When improving: keep every other sentence, the structure, the language and the l
             scopePath = scopePath, apiKey = apiKey,
             totalTokensUsed = totalTokensUsed,
             ledger = evidenceLedger.render(maxOk = 60, maxProblems = 40),
-            onUsage = onUsage, onReflecting = onReflecting,
+            onUsage = onUsage, onModelCall = onModelCall, onReflecting = onReflecting,
             enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection)
         )
         val critiquedContent = when {
@@ -368,6 +369,13 @@ When improving: keep every other sentence, the structure, the language and the l
             }
         }
 
+        var modelCalls = 0
+
+        suspend fun emitModelCall(usage: com.omnidev.workspace.domain.engine.TokenAccounting.Usage) {
+            modelCalls++
+            send(AgentEvent.ModelCall(modelCalls, usage.inputTokens, usage.outputTokens, usage.estimated))
+        }
+
         suspend fun emitUsage(iterationTokens: Int, totalTokens: Int) {
             send(
                 AgentEvent.TokenUsageUpdate(
@@ -432,7 +440,8 @@ When improving: keep every other sentence, the structure, the language and the l
             send(AgentEvent.ToolResult("learned_routine", result.output.substringBefore("\nCheckpoint:"), result.isError, 0,
                 classification = result.classification, successfulCallMayHaveSideEffects = !result.isError))
             phase(AgentExecutionPhase.REPORT, "Local routine · 0 model tokens")
-            emitUsage(0, 0)
+            // A locally executed routine made no model call, so it reports no usage. Reporting (0, 0)
+            // here used to read as one call in the run's account.
             send(AgentEvent.FinalAnswer(result.output.substringBefore("\nCheckpoint:"), 0, 0, conversationHistory +
                 ChatMessage(MessageRole.USER, userMessage) + ChatMessage(MessageRole.ASSISTANT, result.output)))
             return@channelFlow
@@ -717,6 +726,7 @@ When improving: keep every other sentence, the structure, the language and the l
             val responseUsage = TokenAccounting.usage(request, nativeResponse)
             totalTokensUsed += responseUsage.totalTokens
             emitUsage(responseUsage.totalTokens, totalTokensUsed)
+            emitModelCall(responseUsage)
             val stepRecovery = evidenceLedger.fin.recoverStalledStep(
                 response.copy(routedModelId = nativeResponse.routedModelId), request.modelId,
                 responseUsage.totalTokens, permittedDefinitions.isNotEmpty() && !runtimeBackends.reportOnly,
@@ -854,6 +864,7 @@ When improving: keep every other sentence, the structure, the language and the l
                             totalTokensUsed += used
                             emitUsage(used, totalTokensUsed)
                         },
+                        onModelCall = { usage -> emitModelCall(usage) },
                         onReflecting = { send(AgentEvent.Reflecting(it)) }
                     )
                 } catch (redirected: RunRedirected) {
@@ -888,7 +899,8 @@ When improving: keep every other sentence, the structure, the language and the l
                         conversationHistory = messages.toList(),
                         completion = evidenceLedger.fin.report(),
                         protocolOnly = finalDisplay.protocolOnly,
-                        failureReason = finalDisplay.failureReason
+                        failureReason = finalDisplay.failureReason,
+                        resumed = runIdentity?.resume != null
                     )
                 )
                 return false
@@ -1575,6 +1587,7 @@ When improving: keep every other sentence, the structure, the language and the l
         totalTokensUsed: Int,
         ledger: String,
         onUsage: suspend (Int) -> Unit,
+        onModelCall: suspend (com.omnidev.workspace.domain.engine.TokenAccounting.Usage) -> Unit,
         onReflecting: suspend (Int) -> Unit,
         enabled: Boolean = config.enableSelfReflection
     ): String {
@@ -1627,7 +1640,9 @@ When improving: keep every other sentence, the structure, the language and the l
             null
         } ?: return draft
 
-        onUsage(TokenAccounting.usage(criticRequest, critic).totalTokens)
+        val criticUsage = TokenAccounting.usage(criticRequest, critic)
+        onUsage(criticUsage.totalTokens)
+        onModelCall(criticUsage)
         val text = critic.content.trim()
         if (!text.contains("VERDICT: NEEDS_IMPROVEMENT", ignoreCase = true)) return draft
         val marker = "IMPROVED_ANSWER:"

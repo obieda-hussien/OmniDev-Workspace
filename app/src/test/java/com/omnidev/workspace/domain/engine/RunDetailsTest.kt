@@ -3,12 +3,14 @@ package com.omnidev.workspace.domain.engine
 import com.omnidev.workspace.domain.engine.completion.CompletionReport
 import com.omnidev.workspace.domain.engine.completion.FinishStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * The row under a finished message is the only place a release build can say what a run cost: the
- * console that used to show it is debug-only. These pin the words it is allowed to use.
+ * console that used to show it is debug-only. These pin the words it may use and the arithmetic
+ * behind them.
  */
 class RunDetailsTest {
     private fun report(status: FinishStatus, verified: Boolean) = CompletionReport(
@@ -17,21 +19,32 @@ class RunDetailsTest {
     )
 
     @Test fun oneCallIsNotPluralised() {
-        assertEquals("1 model call · 900 tokens", RunDetails(calls = 1, tokens = 900, elapsedMs = 0).render())
+        assertEquals("1 model call · 600 in / 300 out", RunDetails(calls = 1, inputTokens = 600, outputTokens = 300).render())
     }
 
-    @Test fun aRealRunShowsCallsTokensTimeAndEnding() {
-        val details = RunDetails(calls = 7, tokens = 41_203, elapsedMs = 252_000, ending = "completed")
-        assertEquals("7 model calls · 41,203 tokens · 4m 12s · completed", details.render())
+    @Test fun aRealRunShowsCallsTokensTheLargestCallTimeAndEnding() {
+        val details = RunDetails(calls = 7, inputTokens = 38_900, outputTokens = 2_303,
+            maxCallTokens = 5_412, elapsedMs = 252_000, ending = "completed")
+        assertEquals("7 model calls · 38,900 in / 2,303 out · max call 5,412 · 4m 12s · completed", details.render())
+    }
+
+    @Test fun anEstimatedTotalIsMarkedRatherThanPresentedAsMeasured() {
+        val details = RunDetails(calls = 2, inputTokens = 1_000, outputTokens = 200, estimated = true)
+        assertTrue(details.render(), details.render().contains("· ~1,000 in / 200 out"))
+    }
+
+    @Test fun aResumedRunSaysItsCountersCoverOnlyItsSegment() {
+        val details = RunDetails(calls = 2, inputTokens = 10, outputTokens = 5, resumed = true)
+        assertTrue(details.render(), details.render().startsWith("2 model calls (resumed segment)"))
     }
 
     @Test fun secondsAreSecondsAndWholeMinutesHaveNoZeroSeconds() {
-        assertEquals("38s", RunDetails(1, 0, 38_000).render().substringAfter("model call · "))
-        assertEquals("2m", RunDetails(1, 0, 120_000).render().substringAfter("model call · "))
+        assertEquals("38s", RunDetails(1, elapsedMs = 38_000).render().substringAfter("1 model call · "))
+        assertEquals("2m", RunDetails(1, elapsedMs = 120_000).render().substringAfter("1 model call · "))
     }
 
     @Test fun aRunWithNoTokensDoesNotInventThem() {
-        assertEquals("3 model calls · 5s", RunDetails(3, 0, 5_000).render())
+        assertEquals("3 model calls · 5s", RunDetails(3, elapsedMs = 5_000).render())
     }
 
     @Test fun aVerifiedCompletionSaysSo() {
@@ -42,7 +55,7 @@ class RunDetailsTest {
         assertEquals("completed, unverified", RunDetails.endingOf(report(FinishStatus.COMPLETED, false), protocolOnly = false))
     }
 
-    @Test fun everyOtherEndingIsNamedAsItIs() {
+    @Test fun everyOtherEndingIsNamedAsTheReportNamesIt() {
         assertEquals("failed", RunDetails.endingOf(report(FinishStatus.FAILED, false), protocolOnly = false))
         assertEquals("blocked", RunDetails.endingOf(report(FinishStatus.BLOCKED, false), protocolOnly = false))
         assertEquals("awaiting approval", RunDetails.endingOf(report(FinishStatus.AWAITING_APPROVAL, false), protocolOnly = false))
@@ -51,10 +64,38 @@ class RunDetailsTest {
 
     @Test fun aRunWithNoFinishReportClaimsNoEnding() {
         assertEquals("", RunDetails.endingOf(null, protocolOnly = false))
-        assertTrue(RunDetails(calls = 2, tokens = 10, elapsedMs = 0).render().endsWith("tokens"))
     }
 
     @Test fun aProtocolOnlyRunSaysItProducedNoAnswer() {
         assertEquals("no answer produced", RunDetails.endingOf(null, protocolOnly = true))
+    }
+
+    @Test fun theTotalsCountCallsSumTheirTokensAndKeepTheLargest() {
+        val totals = RunTotals()
+        totals.add(inputTokens = 900, outputTokens = 100, estimated = false)
+        totals.add(inputTokens = 4_900, outputTokens = 512, estimated = false)
+        totals.add(inputTokens = 1_200, outputTokens = 80, estimated = true)
+        val details = totals.details(elapsedMs = 30_000, ending = "completed", resumed = false)
+        assertEquals(3, details.calls)
+        assertEquals(7_000, details.inputTokens)
+        assertEquals(692, details.outputTokens)
+        assertEquals(5_412, details.maxCallTokens)
+        assertTrue(details.estimated)
+    }
+
+    @Test fun aResetStartsTheNextRunAtZero() {
+        val totals = RunTotals()
+        totals.add(500, 500, estimated = true)
+        totals.reset()
+        val details = totals.details(elapsedMs = 1_000, ending = "", resumed = false)
+        assertEquals(0, details.calls)
+        assertEquals(0, details.tokens)
+        assertFalse(details.estimated)
+        assertEquals("0 model calls · 1s", details.render())
+    }
+
+    @Test fun aNegativeElapsedIsNotReported() {
+        val totals = RunTotals()
+        assertEquals(0L, totals.details(elapsedMs = -50, ending = "", resumed = false).elapsedMs)
     }
 }

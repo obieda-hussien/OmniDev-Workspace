@@ -5,24 +5,40 @@ import com.omnidev.workspace.domain.engine.completion.FinishStatus
 import kotlinx.serialization.Serializable
 
 /**
- * What one run cost, in numbers a person can check: how many model calls it took, how many tokens
- * they carried, how long it ran, and how it ended.
+ * What one run cost, in numbers a person can check: how many model calls it took, what they carried,
+ * the largest of them, how long it ran, and how it ended.
  *
  * The console that used to show this is a debug build only, so a release build had no way to say
  * anything about a run's weight. This travels with the message it produced and is shown under it in
- * every build. Nothing here is an estimate: the call count is counted as the run makes them, the
- * tokens are the provider's own total for the run, and the ending is the finish report's verdict.
+ * every build.
+ *
+ * The numbers are the runtime's own: a call is counted where its response comes back, the tokens are
+ * the provider's totals for those calls, and the ending is the finish report's verdict. When the
+ * provider did not report usage and the runtime fell back to its estimator, [estimated] is true and
+ * the row says so with a tilde instead of presenting an estimate as a measurement. A resumed run
+ * reports its own segment, and says so, because the counter starts again when it resumes.
  */
 @Serializable
 data class RunDetails(
     val calls: Int,
-    val tokens: Int,
-    val elapsedMs: Long,
-    val ending: String = ""
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val maxCallTokens: Int = 0,
+    val elapsedMs: Long = 0,
+    val ending: String = "",
+    val estimated: Boolean = false,
+    val resumed: Boolean = false
 ) {
+    val tokens: Int get() = inputTokens + outputTokens
+
     fun render(): String = buildString {
         append(calls).append(if (calls == 1) " model call" else " model calls")
-        if (tokens > 0) append(" · ").append(thousands(tokens)).append(" tokens")
+        if (resumed) append(" (resumed segment)")
+        if (tokens > 0) {
+            append(" · ").append(if (estimated) "~" else "")
+                .append(thousands(inputTokens)).append(" in / ").append(thousands(outputTokens)).append(" out")
+            if (maxCallTokens > 0) append(" · max call ").append(thousands(maxCallTokens))
+        }
         if (elapsedMs > 0) append(" · ").append(duration())
         if (ending.isNotBlank()) append(" · ").append(ending)
     }
@@ -58,4 +74,43 @@ data class RunDetails(
             else -> report.status.wire.replace('_', ' ')
         }
     }
+}
+
+/**
+ * Accumulates one run's model calls as they return. Kept separate from the ViewModel so the numbers
+ * the row shows can be tested without a UI, a provider or a clock.
+ */
+class RunTotals {
+    private var calls = 0
+    private var input = 0
+    private var output = 0
+    private var maxCall = 0
+    private var estimated = false
+
+    fun reset() {
+        calls = 0
+        input = 0
+        output = 0
+        maxCall = 0
+        estimated = false
+    }
+
+    fun add(inputTokens: Int, outputTokens: Int, estimated: Boolean) {
+        calls++
+        input += inputTokens.coerceAtLeast(0)
+        output += outputTokens.coerceAtLeast(0)
+        maxCall = maxOf(maxCall, inputTokens.coerceAtLeast(0) + outputTokens.coerceAtLeast(0))
+        this.estimated = this.estimated || estimated
+    }
+
+    fun details(elapsedMs: Long, ending: String, resumed: Boolean): RunDetails = RunDetails(
+        calls = calls,
+        inputTokens = input,
+        outputTokens = output,
+        maxCallTokens = maxCall,
+        elapsedMs = elapsedMs.coerceAtLeast(0L),
+        ending = ending,
+        estimated = estimated,
+        resumed = resumed
+    )
 }

@@ -67,6 +67,17 @@ sealed class AgentEvent {
         /** True means the exact call did not enter the tool; null marks a legacy/non-dispatcher event. */
         val knownNotDispatched: Boolean? = null
     ) : AgentEvent()
+    /**
+     * One model request whose response came back. Emitted where the response is in hand, so the
+     * count is calls that returned rather than usage notifications: the ordinary turn, the critic
+     * and the final render each land here once, and a request that never returned does not.
+     */
+    data class ModelCall(
+        val index: Int,
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val estimated: Boolean
+    ) : AgentEvent()
     data class TokenUsageUpdate(
         val iterationTokens: Int,
         val totalTokens: Int,
@@ -83,7 +94,9 @@ sealed class AgentEvent {
         val completion: com.omnidev.workspace.domain.engine.completion.CompletionReport? = null,
         /** Final-answer sanitation verdict computed once by the pipeline with its evidence sources. */
         val protocolOnly: Boolean = false,
-        val failureReason: String? = null
+        val failureReason: String? = null,
+        /** True when this run resumed a saved task, so its counters cover this segment only. */
+        val resumed: Boolean = false
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
 

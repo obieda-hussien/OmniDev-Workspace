@@ -278,13 +278,13 @@ class ChatViewModel(
     private var statusBaseLabel = ""
     private var statusWaitingForModel = false
 
-    /** Model calls made by the run in flight; reset when it starts, reported on its message. */
-    private var runModelCalls = 0
+    /** What the run in flight has cost so far; reset when it starts, reported on its message. */
+    private val runTotals = com.omnidev.workspace.domain.engine.RunTotals()
 
     private fun beginAgentStatusClock(runId: Long) {
         statusClockJob?.cancel()
         val now = System.currentTimeMillis()
-        runModelCalls = 0
+        runTotals.reset()
         statusRunStartedAtMs = now
         statusStepStartedAtMs = now
         statusBaseLabel = "Starting agent…"
@@ -2046,8 +2046,8 @@ class ChatViewModel(
                     it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.ResultEntry(event.toolName, snippet, event.isError, event.output, duration))
                 }
             }
+            is AgentEvent.ModelCall -> runTotals.add(event.inputTokens, event.outputTokens, event.estimated)
             is AgentEvent.TokenUsageUpdate -> {
-                runModelCalls++
                 updateAgentStatus(agentStatusReducer.currentLabel ?: "Thinking…", waitingForModel = true)
                 _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)) }
             }
@@ -2069,13 +2069,17 @@ class ChatViewModel(
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
                 val protocolOnly = event.protocolOnly
-                val runDetails = com.omnidev.workspace.domain.engine.RunDetails(
-                    calls = runModelCalls,
-                    tokens = event.totalTokensUsed,
-                    elapsedMs = (System.currentTimeMillis() - statusRunStartedAtMs).coerceAtLeast(0L),
-                    ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly)
+                val runDetails = runTotals.details(
+                    elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                    ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly),
+                    resumed = event.resumed
                 )
-                val message = if (event.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed, runDetails = runDetails) else null
+                // A run that produced no answer still cost something, and that is the run whose cost
+                // is most worth seeing: its row travels with the sentence that says why it stopped.
+                val text = event.content.ifBlank {
+                    if (protocolOnly) event.failureReason ?: "Tool output was malformed; no action or reply was produced." else ""
+                }
+                val message = if (text.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, text, titleReplyComplete = completed, runDetails = runDetails) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
                     AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()
@@ -2104,6 +2108,11 @@ class ChatViewModel(
                 val terminal = event.terminal
                 val language = conversationLanguage(_uiState.value)
                 val status = RunEnding.message(terminal, event.message, _uiState.value.streamingContent, language)
+                    .copy(runDetails = runTotals.details(
+                        elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                        ending = if (terminal != null) "failed" else "interrupted",
+                        resumed = false
+                    ))
                 val console = _uiState.value.consoleEntries
                 _uiState.update {
                     it.copy(
