@@ -49,5 +49,5 @@ class ProviderRequestCeilingReached(
     val used: Int
 ) : Error("the run stopped at the model-call ceiling ($used of $ceiling provider requests)") {
     /** The sentence the run ends with, in the words the ending and the conversation share. */
-    fun report(): String = RunEnding.ceilingReport(ceiling)
+    fun report(): String = RunEnding.ceilingReport(used)
 }

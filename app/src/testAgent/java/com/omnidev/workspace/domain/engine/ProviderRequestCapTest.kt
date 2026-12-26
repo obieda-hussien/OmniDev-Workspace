@@ -10,6 +10,8 @@ import com.omnidev.workspace.data.tools.ToolParameter
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,146 +42,136 @@ class ProviderRequestCapTest {
         maxProviderRequests = ceiling
     )
 
-    @Test fun `a ceiling below what the task needs stops the run and says so`() = runTest {
-        val provider = ScriptedProvider(
-            listOf(
-                CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt")))),
-                CompletionResponse("The file has two functions.")
-            )
-        )
-        val events = AgentPipeline(
-            Tools(),
-            completionProvider = { provider.respond(it) },
-            config = config(ceiling = 1)
-        ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+    private fun readTurn() = CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt"))))
+    private fun writeTurn() = CompletionResponse("", listOf(ToolCall("write", "write_file", mapOf("path" to "/tmp/Out.kt"))))
+    private fun answer() = CompletionResponse("The file has two functions.")
 
-        assertEquals("the first turn was refused, not made", 1, provider.invocations)
-        val stop = events.filterIsInstance<AgentEvent.CeilingReached>().single()
-        assertEquals("the ceiling it stopped at", 1, stop.ceiling)
-        assertEquals("and the requests it made, which is what the row shows", 1, stop.used)
-        assertTrue(
-            "a ceiling is its own ending, not a failure with a terminal outcome",
-            events.filterIsInstance<AgentEvent.Error>().isEmpty()
-        )
-        assertTrue(
-            "and no answer is presented as if the run finished",
-            events.filterIsInstance<AgentEvent.FinalAnswer>().isEmpty()
-        )
+    /** One run, with the tools it touched, so a test can ask what really ran. */
+    private class Run(val events: List<AgentEvent>, val invocations: Int, val tools: Tools) {
+        val answer: AgentEvent.FinalAnswer? get() = events.filterIsInstance<AgentEvent.FinalAnswer>().singleOrNull()
+        val stop: AgentEvent.CeilingReached? get() = events.filterIsInstance<AgentEvent.CeilingReached>().singleOrNull()
+        val errors: List<AgentEvent.Error> get() = events.filterIsInstance<AgentEvent.Error>()
+        val reflected: Boolean get() = events.any { it is AgentEvent.Reflecting }
     }
 
     /**
-     * The critic is a request like any other, and it happens after the answer is finished - the call
-     * a cap is most likely to miss. With the ceiling spent by the answer itself, the critic is
-     * refused and the run keeps its answer rather than failing.
+     * Runs the task once and reports what the provider actually saw. The ceiling is 8 here, so nothing
+     * is refused and the count is the run's own.
      */
-    @Test fun `a critic refused by the ceiling does not cost the answer`() = runTest {
-        val provider = ScriptedProvider(
-            listOf(
-                CompletionResponse("", listOf(ToolCall("write", "write_file", mapOf("path" to "/tmp/Out.kt")))),
-                // The draft names a file the ledger never showed, which is what the critic gate reads
-                // as needing a check: the critic is wanted here, and the ceiling is what refuses it.
-                CompletionResponse("I wrote /tmp/Out.kt with the new function; see /tmp/Other.kt for the change."),
-                // If the ceiling leaves room for the critic it runs; if it does not, this is never used.
-                CompletionResponse("I wrote /tmp/Out.kt with the new function; see /tmp/Other.kt for the change.")
-            )
-        )
-        val events = AgentPipeline(
-            Tools(),
-            completionProvider = { provider.respond(it) },
-            config = config(ceiling = 3).copy(enableSelfReflection = true)
-        ).execute("Write the function to /tmp/Out.kt", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
-
-        val answer = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
-        assertTrue(
-            "the answer survives a ceiling spent before or at the critic",
-            answer.content.contains("I wrote /tmp/Out.kt")
-        )
-        assertEquals(
-            "every slot was used and none was exceeded",
-            3,
-            provider.invocations
-        )
-        assertTrue(
-            "and a spent ceiling at the critic does not end the run as a failure",
-            events.filterIsInstance<AgentEvent.CeilingReached>().isEmpty()
-        )
-        assertTrue(
-            "and the answer says it was never fact-checked, because it was not",
-            answer.factCheckSkipped
-        )
-        assertEquals(
-            "the row counts the requests the run made, not the turns that returned",
-            3,
-            answer.requests
-        )
-        assertTrue(
-            "and the review is never announced, because it cannot happen",
-            events.filterIsInstance<AgentEvent.Reflecting>().isEmpty()
-        )
-    }
-
-    /**
-     * The row's number is the pipeline's own count. It has to be, because the ceiling sentence talks
-     * about requests: a run that showed returned calls beside a sentence about requests gave two
-     * numbers for one run.
-     */
-    @Test fun `the answer carries the request count the run actually made`() = runTest {
-        val provider = ScriptedProvider(
-            listOf(
-                CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt")))),
-                CompletionResponse("The file has two functions.")
-            )
-        )
-        val events = AgentPipeline(
-            Tools(),
-            completionProvider = { provider.respond(it) },
-            config = config(ceiling = 8)
-        ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
-
-        val answer = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
-        assertEquals("planning, the tool turn and the answer turn", 3, answer.requests)
-        assertEquals("and the provider was asked exactly that many times", provider.invocations, answer.requests)
-    }
-
-    /**
-     * The case a count of returned turns misses: one turn that retries is two requests. With a
-     * ceiling of two, the failed attempt and the retry spend it, and the next turn is refused - a
-     * cap that counted only returned turns would have let that third request through.
-     */
-    @Test fun `a retried turn counts as two requests`() = runTest {
-        val provider = ScriptedProvider(
-            script = listOf(
-                CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt")))),
-                CompletionResponse("The file has two functions.")
-            ),
-            failingAttempts = 1
-        )
+    private suspend fun run(
+        script: List<CompletionResponse>,
+        ceiling: Int,
+        reflection: Boolean = false,
+        failingAttempts: Int = 0,
+        retries: Boolean = false
+    ): Run {
         val tools = Tools()
+        val provider = ScriptedProvider(script, failingAttempts = failingAttempts)
         val events = AgentPipeline(
             tools,
             completionProvider = { provider.respond(it) },
-            config = AgentConfig(
-                maxIterations = 8,
-                enableRetry = true,
-                maxRetries = 2,
-                baseRetryDelayMs = 0L,
-                enableMemoryTrimming = false,
-                maxProviderRequests = 2
+            config = config(ceiling).copy(
+                enableSelfReflection = reflection,
+                enableRetry = retries,
+                maxRetries = if (retries) 2 else 0,
+                baseRetryDelayMs = 0L
             )
         ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+        return Run(events, provider.invocations, tools)
+    }
 
-        assertEquals("one failed attempt plus its retry, and the next turn refused", 2, provider.invocations)
-        val calls = provider.observe(events.reportedModelCalls()).observedCalls()
-        assertTrue("the first attempt is recorded as failed", calls[0].failed)
-        assertTrue("the retry is not", !calls[1].failed)
-        assertTrue(
-            "and the run ends at the ceiling rather than making a third request",
-            events.filterIsInstance<AgentEvent.CeilingReached>().isNotEmpty()
+    @Test fun `a ceiling below what the task needs stops the run and says so`() = runTest {
+        val stopped = run(listOf(readTurn(), answer()), ceiling = 1)
+
+        assertEquals("the request after the first was refused, not made", 1, stopped.invocations)
+        val stop = stopped.stop ?: error("no ceiling ending in ${stopped.events}")
+        assertEquals("the ceiling it stopped at", 1, stop.ceiling)
+        assertEquals(
+            "and the number the row will show is the number the provider saw",
+            stopped.invocations,
+            stop.used
         )
         assertTrue(
-            "the retry was the request refused, which only holds if the failed attempt was counted: " +
-                "nothing ran, because the tool call needed a retry that never got a slot",
-            tools.executed.isEmpty()
+            "a ceiling is its own ending, not a failure with a terminal outcome",
+            stopped.errors.isEmpty()
+        )
+        assertNull("and no answer is presented as if the run finished", stopped.answer)
+    }
+
+    /**
+     * The row's number is the pipeline's own count, and it has to be the same number the provider saw:
+     * the ceiling sentence talks about requests, and a run that showed returned calls beside a sentence
+     * about requests gave two numbers for one run.
+     */
+    @Test fun `the answer carries the request count the run actually made`() = runTest {
+        val finished = run(listOf(readTurn(), answer()), ceiling = 8)
+
+        val answer = finished.answer ?: error("no answer in ${finished.events}")
+        assertEquals(
+            "the row's number is exactly what the provider was asked for",
+            finished.invocations,
+            answer.requests
+        )
+        assertTrue("and it is a real count, not a placeholder", answer.requests > 0)
+        assertFalse("a run that finished under the ceiling is not marked as never checked", answer.factCheckSkipped)
+    }
+
+    /**
+     * The critic is a request like any other, and it happens after the answer is finished - the call a
+     * cap is most likely to miss. Measured rather than assumed: the task runs once with room for the
+     * critic, and then again with the ceiling one below the critic's own request, whatever number that
+     * turns out to be.
+     */
+    @Test fun `a critic refused by the ceiling does not cost the answer`() = runTest {
+        // The draft names a file the ledger never showed, which is what the critic gate reads as
+        // needing a check. Four responses so the critic gets a real one when it is allowed to run.
+        val script = listOf(
+            writeTurn(),
+            CompletionResponse("I wrote /tmp/Out.kt; see /tmp/Other.kt for the change."),
+            CompletionResponse("I wrote /tmp/Out.kt; see /tmp/Other.kt for the change."),
+            CompletionResponse("VERDICT: APPROVED")
+        )
+        val allowed = run(script, ceiling = 32, reflection = true)
+        assertNull("the run with room did not stop at a ceiling", allowed.stop)
+        assertTrue(
+            "the critic ran when it was allowed to, so this test is about refusing it",
+            allowed.reflected
+        )
+        val criticRequest = allowed.invocations
+        assertTrue("and it was a request", criticRequest > 0)
+
+        val refused = run(script, ceiling = criticRequest - 1, reflection = true)
+        val answer = refused.answer ?: error("the answer did not survive the refused critic: ${refused.events}")
+        assertTrue("the answer survives a ceiling spent at the critic", answer.content.contains("/tmp/Out.kt"))
+        assertEquals("no slot past the ceiling was used", criticRequest - 1, refused.invocations)
+        assertTrue("and the answer says it was never fact-checked", answer.factCheckSkipped)
+        assertFalse(
+            "and the review is never announced, because it cannot happen",
+            refused.reflected
+        )
+        assertNull("and the run ends with its answer, not with a ceiling stop", refused.stop)
+    }
+
+    /**
+     * The case a count of returned turns misses: one turn that retries is two requests. Measured the
+     * same way - run it with room, then set the ceiling one below the retry, so what is refused is the
+     * retry itself and the tool it would have enabled never runs.
+     */
+    @Test fun `a retried turn counts as two requests`() = runTest {
+        val script = listOf(readTurn(), answer())
+        val allowed = run(script, ceiling = 32, retries = true, failingAttempts = 1)
+        assertNull("the run with room did not stop at a ceiling", allowed.stop)
+        assertTrue("the retry happened when it was allowed to", allowed.tools.executed.isNotEmpty())
+
+        // The first request is the attempt that fails and the second is its retry, so a ceiling of one
+        // allows the failing attempt and refuses the retry.
+        val refused = run(script, ceiling = 1, retries = true, failingAttempts = 1)
+        assertEquals("the retry was the request refused, not made", 1, refused.invocations)
+        assertTrue("and the run ends at the ceiling", refused.stop != null)
+        assertTrue(
+            "the failed attempt consumed a slot, which only holds if a retried turn counts twice: " +
+                "the tool the retry would have enabled never ran",
+            refused.tools.executed.isEmpty()
         )
     }
 }

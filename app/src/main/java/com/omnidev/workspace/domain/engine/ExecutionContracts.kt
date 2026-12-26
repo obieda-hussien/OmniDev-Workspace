@@ -16,13 +16,16 @@ data class AgentConfig(
      * This is the lever the speed ceiling is measured with. It is deliberately not a count of
      * [AgentEvent.ModelCall], which counts turns that returned and misses retries and planning.
      *
-     * The arithmetic behind a number, measured on the harness rather than estimated: planning is one
-     * request before any turn, every turn is one, a retried attempt is another, context compaction is
-     * another, and the critic is one after the answer. So a task with no tool round spends two, a task
-     * with one tool round spends three, and two rounds spend four; one retry or one compaction adds a
-     * fifth or sixth. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is set where a two-step task still has room
-     * for both. Headless repair and standing tasks pass null: they are bounded by their own task
-     * limits, and a ceiling that stops unattended work has nobody to explain itself to. The Lite
+     * What spends it: every turn, every retried attempt, context compaction, the critic after the
+     * answer, and task planning where the run is bound by the finish protocol - planning is a request
+     * only for a run with a task store and an enforced policy, so a plain chat question never pays for
+     * one. A one-tool task therefore spends two to three requests depending on that binding, and the
+     * tests measure the count instead of asserting it: they run the task once with no ceiling, read the
+     * number the provider actually saw, and re-run it with the ceiling set one below the request they
+     * want refused. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is set where a two-step task still has room for
+     * a retry and a compaction; the review's arithmetic for that shape is seven, so eight is the first
+     * value with headroom. Headless repair and standing tasks pass null: they are bounded by their own
+     * task limits, and a ceiling that stops unattended work has nobody to explain itself to. The Lite
      * flavor compiles no engine at all (its AgentPipeline is a compatibility boundary), so the ceiling
      * has nothing to apply to there.
      */
@@ -62,7 +65,8 @@ data class AgentConfig(
 
         /**
          * The ceiling the interactive chat runs under. Eight is the first value that leaves a two-step
-         * task (four requests) room for a retry and a compaction; six stops it on the first hiccup.
+         * task room for a retry and a compaction (the review's arithmetic for that shape is seven);
+         * six stops it on the first hiccup.
          */
         const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 8
     }

@@ -473,6 +473,10 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                             completionReport = event.completion
                         }
                         is AgentEvent.Error -> taskError = event.message
+                        // A worker refused by the shared ceiling did not finish: without this branch it
+                        // fell through to the else, the task was recorded as one that produced no
+                        // answer, and the reason it produced none was lost.
+                        is AgentEvent.CeilingReached -> taskError = RunEnding.ceilingReport(event.used)
                         is AgentEvent.StreamChunk -> send(SwarmEvent.WorkerStreamChunk(task, event.delta))
                         is AgentEvent.ToolExecution -> {
                             observer.started(event)
