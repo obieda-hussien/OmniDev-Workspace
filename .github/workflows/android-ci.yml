@@ -565,8 +565,6 @@ jobs:
           adb shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent 82
       - name: Run the wake proof
-        env:
-          OMNI_WAKE_PROOF_FORCE_BRING_UP: '1'
         run: bash .github/scripts/run-notification-wake.sh
       - name: Upload the wake proof log
         if: always()
