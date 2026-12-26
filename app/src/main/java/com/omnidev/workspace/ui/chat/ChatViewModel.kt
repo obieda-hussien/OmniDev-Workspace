@@ -278,9 +278,13 @@ class ChatViewModel(
     private var statusBaseLabel = ""
     private var statusWaitingForModel = false
 
+    /** Model calls made by the run in flight; reset when it starts, reported on its message. */
+    private var runModelCalls = 0
+
     private fun beginAgentStatusClock(runId: Long) {
         statusClockJob?.cancel()
         val now = System.currentTimeMillis()
+        runModelCalls = 0
         statusRunStartedAtMs = now
         statusStepStartedAtMs = now
         statusBaseLabel = "Starting agent…"
@@ -2043,6 +2047,7 @@ class ChatViewModel(
                 }
             }
             is AgentEvent.TokenUsageUpdate -> {
+                runModelCalls++
                 updateAgentStatus(agentStatusReducer.currentLabel ?: "Thinking…", waitingForModel = true)
                 _uiState.update { it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget)) }
             }
@@ -2064,7 +2069,13 @@ class ChatViewModel(
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
                 val protocolOnly = event.protocolOnly
-                val message = if (event.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed) else null
+                val runDetails = com.omnidev.workspace.domain.engine.RunDetails(
+                    calls = runModelCalls,
+                    tokens = event.totalTokensUsed,
+                    elapsedMs = (System.currentTimeMillis() - statusRunStartedAtMs).coerceAtLeast(0L),
+                    ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly)
+                )
+                val message = if (event.content.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, event.content, titleReplyComplete = completed, runDetails = runDetails) else null
                 val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
                     AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
                 ) else emptyList()

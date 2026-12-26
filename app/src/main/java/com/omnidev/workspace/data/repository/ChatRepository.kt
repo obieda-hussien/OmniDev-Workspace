@@ -315,7 +315,8 @@ class ChatRepository(
             attachments = meta?.attachments.orEmpty(),
             userInput = meta?.userInput,
             userMode = meta?.userMode,
-            userScopePath = meta?.userScopePath
+            userScopePath = meta?.userScopePath,
+            runDetails = meta?.runDetails
         )
     }
 

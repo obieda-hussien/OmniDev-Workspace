@@ -185,6 +185,14 @@ internal fun MessageBubble(message: ChatMessage, consoleEntries: List<AgentConso
                     if (user && text.length > 500) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Read full message") }
                 }
             }
+            if (!user) message.runDetails?.let { details ->
+                Text(
+                    details.render(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("run-details-${message.messageId}")
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!mediaOnly) OmniIconButton(onClick = {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Omni", text))
