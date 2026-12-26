@@ -191,7 +191,8 @@ class FinishProtocolTest {
         val state = RunState(old, RunEvidenceLedger("steering-state"), originalUserRequest = old)
         state.goal = "New corrected objective from the user."
         val rendered = state.render()
-        assertTrue(rendered.contains("CURRENT GOAL (updated by steering; distinct from the original request): New corrected objective from the user."))
+        assertTrue(rendered.contains("CURRENT GOAL (the user's latest correction; it supersedes conflicting parts of the original request above):"))
+        assertTrue(rendered.contains("New corrected objective from the user."))
         assertTrue(rendered.contains("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint after steering):"))
         assertTrue(rendered.contains(old))
         assertEquals(1, rendered.windowed(old.length).count { it == old })
