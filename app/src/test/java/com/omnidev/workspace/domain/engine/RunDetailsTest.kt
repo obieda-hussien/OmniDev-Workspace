@@ -60,6 +60,14 @@ class RunDetailsTest {
         assertTrue(details.render(), details.render().endsWith("· completed, unverified · fact-check skipped at the ceiling"))
     }
 
+    @Test fun aRunThatCouldNotRecordItsCallsMarksTheCountsAsIncomplete() {
+        // Zero that means "we do not know" is the same lie as a success tick that means nothing, so the
+        // number carries the marker rather than standing alone.
+        val details = RunDetails(calls = 2, requests = 3, countsIncomplete = true)
+        assertEquals("3 model requests (incomplete)", details.render())
+        assertEquals("2 model calls (incomplete)", RunDetails(calls = 2, countsIncomplete = true).render())
+    }
+
     @Test fun aCheckedAnswerSaysNothingAboutAFactCheck() {
         val details = RunDetails(calls = 3, requests = 3, ending = "completed")
         assertFalse(details.render(), details.render().contains("fact-check"))

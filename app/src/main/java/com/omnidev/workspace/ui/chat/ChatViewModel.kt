@@ -2106,6 +2106,7 @@ class ChatViewModel(
                 val protocolOnly = event.protocolOnly
                 runTotals.requests(event.requests)
                 runTotals.factCheckSkipped(event.factCheckSkipped)
+                runTotals.countsIncomplete(event.recordingNote != null)
                 val runDetails = runTotals.details(
                     elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                     ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly),
@@ -2117,9 +2118,11 @@ class ChatViewModel(
                     if (protocolOnly) event.failureReason ?: "Tool output was malformed; no action or reply was produced." else ""
                 }
                 val message = if (text.isNotBlank()) ChatMessage(MessageRole.ASSISTANT, text, titleReplyComplete = completed, runDetails = runDetails) else null
-                val console = _uiState.value.consoleEntries + if (protocolOnly) listOf(
-                    AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
-                ) else emptyList()
+                val console = _uiState.value.consoleEntries +
+                    (if (protocolOnly) listOf(
+                        AgentConsoleEntry.ErrorEntry(event.failureReason ?: "Tool output was malformed; no action or reply was produced.")
+                    ) else emptyList<AgentConsoleEntry>()) +
+                    listOfNotNull(event.recordingNote?.let { AgentConsoleEntry.ErrorEntry(it) })
                 message?.let { chatRepository?.saveMessage(sessionId, it, AgentConsoleVisibility.persisted(console).orEmpty()) }
                 recordRunOutcome(sessionId, runId, if (completed && !protocolOnly)
                     com.omnidev.workspace.domain.engine.RunOutcome.completed()

@@ -992,7 +992,8 @@ When improving: keep every other sentence, the structure, the language and the l
                         failureReason = finalDisplay.failureReason,
                         resumed = runIdentity?.resume != null,
                         requests = requestBudget.used(),
-                        factCheckSkipped = finalDisplay.factCheckSkipped
+                        factCheckSkipped = finalDisplay.factCheckSkipped,
+                        recordingNote = evidenceLedger.fin.recordingNote()
                     )
                 )
                 return false
