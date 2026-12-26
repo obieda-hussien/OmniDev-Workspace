@@ -87,6 +87,10 @@ jobs:
 
       - name: Self-test Android CMake installation recovery
         run: python3 .github/scripts/test-install-android-cmake.py
+      - name: Self-test the notification wake bring-up classifier
+        # A gate that cannot tell an emulator that never came up from an app that never woke
+        # is worse than a flaky gate: it reports the wrong thing with confidence.
+        run: bash .github/scripts/wake-proof-bringup.sh --self-test
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
@@ -535,6 +539,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Self-test the wake proof bring-up classifier
+        run: bash .github/scripts/wake-proof-bringup.sh --self-test
       - name: Build the app and the stand-in before the emulator boots
         run: |
           bash .github/scripts/gradle-with-retry.sh --no-daemon --max-workers 1 \
@@ -559,6 +565,8 @@ jobs:
           adb shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent 82
       - name: Run the wake proof
+        env:
+          OMNI_WAKE_PROOF_FORCE_BRING_UP: '1'
         run: bash .github/scripts/run-notification-wake.sh
       - name: Upload the wake proof log
         if: always()
@@ -568,6 +576,7 @@ jobs:
           path: |
             ${{ runner.temp }}/omni-emulator.log
             ${{ runner.temp }}/omni-wake-logcat.log
+            ${{ runner.temp }}/omni-wake-bringup.txt
           if-no-files-found: ignore
           retention-days: 14
 

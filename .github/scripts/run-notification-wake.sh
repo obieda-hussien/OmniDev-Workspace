@@ -17,6 +17,11 @@ set -Eeuo pipefail
 # forever. A timeout turns that into a failure with a line number in the log.
 adbq() { timeout 90 adb "$@"; }
 
+# Classifies each seed attempt so an emulator that never came up is never reported as an
+# app that did not wake. Its own --self-test runs in Run Quality and at the top of this job.
+source "$(dirname "${BASH_SOURCE[0]}")/wake-proof-bringup.sh"
+bringup_file="${RUNNER_TEMP:-/tmp}/omni-wake-bringup.txt"
+
 app=com.omnidev.workspace.norm
 runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
 listener="$app/com.omnidev.workspace.data.tools.AgentNotificationService"
@@ -104,39 +109,56 @@ adbq logcat -c || true
 
 echo '--- arming the watch from the app itself'
 seed_ok=
-for attempt in 1 2 3 4 5; do
+for attempt in 1 2; do
   adbq shell am force-stop "$app" || true
-  seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
-    -e conversation "$conversation" "$runner" 2>&1 || true)
-  printf '%s\n' "$seed"
-  if grep -q 'OK (1 test)' <<< "$seed"; then
-    seed_ok=1
-    break
+  if [[ "${OMNI_WAKE_PROOF_FORCE_BRING_UP:-0}" == '1' ]]; then
+    # Proves the bring-up signal is real rather than assumed: the exact text the emulator
+    # produces when its UiAutomation never connects, pushed through the same classification
+    # and the same exit path. Set only in a scratch run, never on a branch that merges.
+    echo '  OMNI_WAKE_PROOF_FORCE_BRING_UP=1: reporting the bring-up failure on purpose'
+    seed='INSTRUMENTATION_RESULT: shortMsg=Process crashed.'
+    runtime='java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@0[id=-1, flags=0]'
+  else
+    seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
+      -e conversation "$conversation" "$runner" 2>&1 || true)
+    printf '%s\n' "$seed"
+    runtime=$(timeout 30 adb logcat -d -s AndroidRuntime || true)
   fi
-  runtime=$(timeout 30 adb logcat -d -s AndroidRuntime || true)
-  printf '%s\n' "$runtime" | tail -5
-  if [[ "$attempt" -eq 1 ]] && grep -Fq 'UiAutomation not connected' <<< "$seed"$'\n'"$runtime"; then
-    echo '  restarting the adb server after the UiAutomation startup failure'
-    if ! timeout 30 adb kill-server || ! timeout 30 adb start-server; then
-      echo '::error::Failed to restart the adb server' >&2
+  case "$(classify_seed "$seed" "$runtime")" in
+    seed-ok)
+      seed_ok=1
+      break
+      ;;
+    bring-up)
+      printf '%s\n' "$runtime" | tail -5
+      if [[ "$attempt" -eq 1 ]]; then
+        echo '  the emulator did not connect UiAutomation; restarting adb once before calling it a bring-up failure'
+        if ! timeout 30 adb kill-server || ! timeout 30 adb start-server ||
+          ! wait_for_emulator || ! check_instrumentation; then
+          bring_up_line
+          printf 'the emulator never connected UiAutomation and could not be restarted\n' > "$bringup_file"
+          exit "$BRING_UP_EXIT"
+        fi
+        ( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
+        continue
+      fi
+      # Twice, with a restart between them: this is the emulator, not the app. Say it once,
+      # in one line, and fail distinctly so a red here is never read as a failed wake.
+      bring_up_line
+      printf 'the emulator never connected UiAutomation across 2 seed attempts\n' > "$bringup_file"
+      exit "$BRING_UP_EXIT"
+      ;;
+    *)
+      printf '%s\n' "$runtime" | tail -5
+      echo "::error title=Notification wake proof::the instrumentation ran and the app did not arm the watch (seed attempt $attempt)"
       exit 1
-    fi
-    wait_for_emulator
-    check_instrumentation
-    ( timeout 3000 adb logcat >> "$logcat_file" 2>&1 & ) || true
-  fi
-  if [[ "$attempt" -lt 5 ]]; then
-    echo "  the seed attempt $attempt did not pass, retrying"
-    case "$attempt" in
-      1) sleep 5 ;;
-      2) sleep 15 ;;
-      *) sleep 30 ;;
-    esac
-  fi
+      ;;
+  esac
 done
 if [[ -z "$seed_ok" ]]; then
-  echo '::error::Seeding the watch failed'
-  exit 1
+  bring_up_line
+  printf 'the watch was never armed and no attempt was classified as a test failure\n' > "$bringup_file"
+  exit "$BRING_UP_EXIT"
 fi
 
 echo '--- wake record after seeding'

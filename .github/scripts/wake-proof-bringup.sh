@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Tells a broken emulator apart from a broken app.
+#
+# The wake proof arms a notification watch by running one instrumentation test on the
+# emulator. When the emulator's UiAutomation never connects, that test crashes before its
+# body runs, and the job used to report the crash as a test failure - five times over, as
+# if the app had failed to wake five times. Those are different facts about different
+# things, and a gate that cannot separate them stops being a gate, so every seed attempt is
+# classified before anything is reported:
+#
+#   seed-ok       the app armed the watch and the proof can run
+#   bring-up      the emulator never gave the instrumentation a UiAutomation, so no app
+#                 behaviour was tested at all
+#   test-failure  instrumentation ran and the app did not arm the watch
+#
+# `--self-test` feeds all three in and fails if any classification is wrong, so the signal
+# is known to be real rather than assumed.
+set -Eeuo pipefail
+
+BRING_UP_SIGNATURE='UiAutomation not connected'
+# Distinct from 1 on purpose: a bring-up failure is not a failing test.
+BRING_UP_EXIT=78
+
+classify_seed() {
+  local seed="${1-}" runtime="${2-}"
+  if grep -q 'OK (1 test)' <<< "$seed"; then
+    printf 'seed-ok\n'
+    return 0
+  fi
+  if grep -Fq "$BRING_UP_SIGNATURE" <<< "$seed" || grep -Fq "$BRING_UP_SIGNATURE" <<< "$runtime"; then
+    printf 'bring-up\n'
+    return 0
+  fi
+  printf 'test-failure\n'
+}
+
+# One line, with a title, so the run page and any reader can tell it apart from a red test.
+bring_up_line() {
+  printf '::error title=Notification wake bring-up::the emulator never gave the instrumentation a UiAutomation, so the notification wake was NOT tested; this is a harness failure, not an app failure\n'
+}
+
+self_test() {
+  local failures=0 got
+
+  got=$(classify_seed $'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)' '')
+  if [[ "$got" != 'seed-ok' ]]; then
+    echo "self-test: an armed watch was classified as $got" >&2
+    failures=$((failures + 1))
+  fi
+
+  got=$(classify_seed \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    $'java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@937b981[id=-1, flags=0]\n\tat android.app.UiAutomation.disconnect(UiAutomation.java:296)')
+  if [[ "$got" != 'bring-up' ]]; then
+    echo "self-test: a UiAutomation crash was classified as $got" >&2
+    failures=$((failures + 1))
+  fi
+
+  got=$(classify_seed \
+    $'INSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_RESULT: stream=\njava.lang.AssertionError: the watch was not armed' \
+    $'E AndroidRuntime: java.lang.AssertionError: the watch was not armed\n\tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed')
+  if [[ "$got" != 'test-failure' ]]; then
+    echo "self-test: a real app failure was classified as $got" >&2
+    failures=$((failures + 1))
+  fi
+
+  # A crash that says nothing about UiAutomation is the app's problem, not the emulator's.
+  got=$(classify_seed 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference')
+  if [[ "$got" != 'test-failure' ]]; then
+    echo "self-test: an app crash was classified as $got" >&2
+    failures=$((failures + 1))
+  fi
+
+  if (( failures > 0 )); then
+    echo "the bring-up classifier failed $failures of 4 self-tests" >&2
+    return 1
+  fi
+  echo 'the bring-up classifier separates an emulator that never connected from an app that never woke: 4 of 4'
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  case "${1-}" in
+    --self-test) self_test ;;
+    *)
+      echo "usage: $0 --self-test" >&2
+      exit 2
+      ;;
+  esac
+fi
