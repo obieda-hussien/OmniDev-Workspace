@@ -17,7 +17,10 @@
 # is known to be real rather than assumed.
 set -Eeuo pipefail
 
-BRING_UP_SIGNATURE='UiAutomation not connected'
+# The emulator's automation connection dying, in the forms it actually takes. Run 2547 was the
+# second form: "Error while disconnecting UiAutomation" caused by DeadObjectException, which the
+# first form did not match, so the job told him the app had failed to arm the watch.
+BRING_UP_SIGNATURE='UiAutomation not connected|Error while disconnecting UiAutomation|Error shutting down UiAutomationConnection|DeadObjectException'
 # adb's own transport failures. A seed that never reached the device says nothing about the
 # app, and an empty seed is what a hung adb leaves behind, so both are bring-up failures.
 TRANSPORT_SIGNATURE='error: device offline|error: closed|no devices/emulators found|device unauthorized'
@@ -30,7 +33,7 @@ classify_seed() {
     printf 'seed-ok\n'
     return 0
   fi
-  if grep -Fq "$BRING_UP_SIGNATURE" <<< "$seed" || grep -Fq "$BRING_UP_SIGNATURE" <<< "$runtime"; then
+  if grep -Eq "$BRING_UP_SIGNATURE" <<< "$seed" || grep -Eq "$BRING_UP_SIGNATURE" <<< "$runtime"; then
     printf 'bring-up\n'
     return 0
   fi
@@ -71,6 +74,11 @@ self_test() {
   check test-failure 'an app crash that says nothing about UiAutomation' \
     'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
     'E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference'
+  # The exact text from run 2547, which the first signature missed and which the job therefore
+  # reported as the app failing to arm the watch.
+  check bring-up 'a UiAutomation connection dying as a dead object' \
+    $'INSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: 1' \
+    $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: Caused by: android.os.DeadObjectException'
   # A hung or disconnected adb leaves an empty seed. That is not the app failing to wake, and
   # saying so was the same false sentence this file exists to remove.
   check bring-up 'an empty seed' '' ''
