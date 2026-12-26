@@ -34,6 +34,10 @@ TRANSPORT_SIGNATURE='error: device offline|error: closed|no devices/emulators fo
 # before the test started, so matching the package name anywhere would blame the app every
 # time: the same false sentence in a new place.
 APP_FRAME='[[:space:]]+at[[:space:]]+com\.omnidev\.workspace\.'
+# The test class lives in the app's package, and its frame is on the stack the whole time the
+# test runs, so it is harness code that wears the app's name. A trace whose app-package frames
+# are all this class is not the app crashing.
+TEST_FRAME='[[:space:]]+at[[:space:]]+com\.omnidev\.workspace\.data\.autopilot\.NotificationWakeAfterKillTest'
 
 # Distinct from 1 on purpose: a bring-up failure is not a failing test.
 BRING_UP_EXIT=78
@@ -54,7 +58,8 @@ classify_seed() {
     printf 'bring-up\n'
     return 0
   fi
-  if grep -Eq "$APP_FRAME" <<< "$all"; then
+  # -Eqv, not -qv: without -E the "+" in the pattern is literal and the exclusion never matches.
+  if grep -E "$APP_FRAME" <<< "$all" | grep -Eqv "$TEST_FRAME"; then
     printf 'test-failure\n'
     return 0
   fi
@@ -109,10 +114,19 @@ self_test() {
     $'INSTRUMENTATION_STATUS: class=com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest\nINSTRUMENTATION_STATUS: test=notificationWakeAfterKill\nINSTRUMENTATION_STATUS_CODE: 1' \
     $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: Caused by: android.os.DeadObjectException'
 
-  # No result and an app frame: the app's own code is in the trace, so it is the app's crash.
+  # No result and a production frame: the app's own code is in the trace, so it is the app's crash.
   check test-failure 'a crash inside the app code' \
     'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
-    $'E AndroidRuntime: java.lang.IllegalStateException: the watch was not armed\nE AndroidRuntime: \tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed(NotificationWakeAfterKillTest.kt:42)'
+    $'E AndroidRuntime: java.lang.IllegalStateException: the watch was not armed\nE AndroidRuntime: \tat com.omnidev.workspace.data.tools.AgentNotificationService.onStart(AgentNotificationService.kt:88)'
+  # The test class is harness code that wears the app's package name. Its frame alone is not the
+  # app crashing, which is the one innocent path the frame rule left open.
+  check bring-up 'a crash whose only app-package frame is the test class' \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    $'E AndroidRuntime: java.lang.RuntimeException: Error while disconnecting UiAutomation@d44d44[id=-1, flags=0]\nE AndroidRuntime: \tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed(NotificationWakeAfterKillTest.kt:42)'
+  # Both frames: the app is in the trace, so it is the app's crash.
+  check test-failure 'a crash with the test frame and a production frame' \
+    'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' \
+    $'E AndroidRuntime: java.lang.IllegalStateException: boom\nE AndroidRuntime: \tat com.omnidev.workspace.data.autopilot.NotificationWakeAfterKillTest.seed(NotificationWakeAfterKillTest.kt:42)\nE AndroidRuntime: \tat com.omnidev.workspace.data.tools.AgentNotificationService.onStart(AgentNotificationService.kt:88)'
 
   if (( failures > 0 )); then
     echo "the bring-up classifier failed $failures of $total self-tests" >&2
