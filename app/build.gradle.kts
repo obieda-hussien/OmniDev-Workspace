@@ -45,8 +45,8 @@ if (omniInCi && omniCiRun == null) {
 val omniVersionCode = (omniSetting("omniVersionCode") ?: omniCiRun ?: "1").toIntOrNull()
     ?: throw GradleException("omniVersionCode must be a number")
 val omniVersionName = omniSetting("omniVersionName")?.takeIf { it.isNotBlank() }
-    ?: omniCiRun?.let { "1.0.$it" }
-    ?: "1.0"
+    ?: omniCiRun?.let { "0.1.$it" }
+    ?: "0.1.0"
 
 val omniSharedDebugSigning = listOf(
     "OMNI_SHARED_DEBUG_STORE_FILE",
