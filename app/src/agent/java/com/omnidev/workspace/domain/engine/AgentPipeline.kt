@@ -61,8 +61,28 @@ class AgentPipeline(
     private val toolEligibility: ((String) -> String?)? = null,
     private val toolCallEligibility: ((ToolCall) -> String?)? = null,
     private val taskStateStore: com.omnidev.workspace.domain.taskstate.TaskStateStore? = null,
-    private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null
+    private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null,
+    /**
+     * The run's request budget. Passed in when several pipelines answer to one ceiling - a Team run
+     * gives its workers and its synthesis the same budget - and created from [config] otherwise.
+     */
+    private val requestBudget: ProviderRequestBudget = ProviderRequestBudget(config.maxProviderRequests)
 ) {
+    /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
+    private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
+        requestBudget.recordOrRefuse()
+        completionProvider(request)
+    }
+    private val countedStreaming: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? =
+        if (streamingCompletionProvider == null) null else this::countedStreamingRequest
+
+    private suspend fun countedStreamingRequest(
+        request: CompletionRequest,
+        onChunk: suspend (String) -> Unit
+    ): CompletionResponse {
+        requestBudget.recordOrRefuse()
+        return streamingCompletionProvider!!.invoke(request, onChunk)
+    }
 
     companion object {
         /** Images travel as evidence for one round only, so a run never re-sends a screenshot it already showed. */
@@ -120,7 +140,7 @@ When improving: keep every other sentence, the structure, the language and the l
     private fun configureTaskPlanning(runtime: FinishRuntime, model: com.omnidev.workspace.data.model.AIModel,
         modelId: String, apiKey: String?, autoRouteRole: com.omnidev.workspace.data.model.ModelRole?, scopePath: String,
         definitions: List<com.omnidev.workspace.data.tools.ToolDefinition>, history: List<ChatMessage>) {
-        runtime.configurePlanning(completionProvider,
+        runtime.configurePlanning(countedCompletion,
             CompletionRequest(modelId, emptyList(), apiKey = apiKey, maxTokens = minOf(model.maxOutputTokens, 2_400),
                 targetContext = scopePath, autoRouteRole = autoRouteRole), model.contextWindow, definitions, history,
             (toolManager as? CompositeToolManager)?.confirmationGate)
@@ -159,7 +179,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 messages = messages,
                 tokenBudget = plan.inputBudget,
                 modelId = modelId,
-                completionProvider = completionProvider,
+                completionProvider = countedCompletion,
                 apiKey = apiKey,
                 remainingTokenBudget = config.tokenBudget?.minus(spentTokens),
                 allowModelSummary = AgentDecisionPolicy.useModelCompaction(
@@ -237,7 +257,13 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
             )
         }
-        return if (steering == null) complete() else steering.reasoning(revision) { complete() }
+        return try {
+            if (steering == null) complete() else steering.reasoning(revision) { complete() }
+        } catch (cap: ProviderRequestCeilingReached) {
+            // A ceiling, not a failed request: it ends the run with its own ending and does not retry.
+            onEvent(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+            null
+        }
     }
 
     /** Critique and deterministic grounding never bypass the P0 finish gate. */
@@ -271,6 +297,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED && !it.verified
             } == true
         )
+        var factCheckSkipped = false
         suspend fun critique() = maybeCritique(
             draft = response.content,
             originalUserMessage = steering?.objective(userMessage, revision) ?: userMessage,
@@ -279,7 +306,8 @@ When improving: keep every other sentence, the structure, the language and the l
             totalTokensUsed = totalTokensUsed,
             ledger = criticLedger,
             onUsage = onUsage, onModelCall = onModelCall, onReflecting = onReflecting,
-            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection) && criticNeeded
+            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection) && criticNeeded,
+            onCeilingSkip = { factCheckSkipped = true }
         )
         val critiquedContent = when {
             runtimeBackends.hasBlocks() -> response.content + "\n\n" + runtimeBackends.reportSummary()
@@ -297,7 +325,9 @@ When improving: keep every other sentence, the structure, the language and the l
         val groundingNote = if (runtimeBackends.hasBlocks()) "" else evidenceLedger.groundingNote(
             display.content, toolResults.takeLast(256)
         )
-        return if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
+        val withNote =
+            if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
+        return withNote.copy(factCheckSkipped = factCheckSkipped)
     }
 
     /**
@@ -524,8 +554,16 @@ When improving: keep every other sentence, the structure, the language and the l
             permittedDefinitions.isNotEmpty(), modelId, config.enableModelProfiles, taskStateStore, userMessage,
             workspaceScope = scopePath).ledger
         evidenceLedger.fin.attach(coroutineContext[kotlinx.coroutines.Job])
-        configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
-            scopePath, permittedDefinitions, conversationHistory)
+        // Planning is a provider request and it is inside the ceiling, so a refusal here has to end
+        // the run with the ceiling sentence rather than escape the flow: nothing above this point
+        // catches an Error, and an Error out of a channelFlow is a crash in the app.
+        try {
+            configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
+                scopePath, permittedDefinitions, conversationHistory)
+        } catch (cap: ProviderRequestCeilingReached) {
+            send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+            return@channelFlow
+        }
 
         val systemPrompt = AgentPromptCompiler.compile(
             tier = model.tier,
@@ -655,16 +693,23 @@ When improving: keep every other sentence, the structure, the language and the l
 
             // Keep context compaction and request serialization outside invokeSuspend:
             // the AgentPipeline coroutine must remain under the JVM 64 KB method limit.
-            val prepared = prepareRequestContext(
-                messages = messages, plan = plan, modelId = modelId,
-                desiredOutputBudget = desiredOutputBudget,
-                enableThinking = enableDeepThinking && model.supportsThinking && !runtimeBackends.reportOnly &&
-                    !actionProgressBudget.focusedRecovery,
-                nativeTools = nativeTools, scopePath = scopePath, apiKey = resolvedApiKey,
-                autoRouteRole = autoRouteRole, spentTokens = totalTokensUsed,
-                iteration = iteration, evidenceLedger = evidenceLedger,
-                onEvent = { send(it) }
-            )
+            // Compaction is a provider request and it is inside the ceiling too, so its refusal is
+            // caught here for the same reason planning's is.
+            val prepared = try {
+                prepareRequestContext(
+                    messages = messages, plan = plan, modelId = modelId,
+                    desiredOutputBudget = desiredOutputBudget,
+                    enableThinking = enableDeepThinking && model.supportsThinking && !runtimeBackends.reportOnly &&
+                        !actionProgressBudget.focusedRecovery,
+                    nativeTools = nativeTools, scopePath = scopePath, apiKey = resolvedApiKey,
+                    autoRouteRole = autoRouteRole, spentTokens = totalTokensUsed,
+                    iteration = iteration, evidenceLedger = evidenceLedger,
+                    onEvent = { send(it) }
+                )
+            } catch (cap: ProviderRequestCeilingReached) {
+                send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+                return@channelFlow
+            }
             if (prepared.compactionTokens > 0) {
                 totalTokensUsed += prepared.compactionTokens
                 emitUsage(prepared.compactionTokens, totalTokensUsed)
@@ -927,7 +972,9 @@ When improving: keep every other sentence, the structure, the language and the l
                         completion = evidenceLedger.fin.report(),
                         protocolOnly = finalDisplay.protocolOnly,
                         failureReason = finalDisplay.failureReason,
-                        resumed = runIdentity?.resume != null
+                        resumed = runIdentity?.resume != null,
+                        requests = requestBudget.used(),
+                        factCheckSkipped = finalDisplay.factCheckSkipped
                     )
                 )
                 return false
@@ -1616,11 +1663,19 @@ When improving: keep every other sentence, the structure, the language and the l
         onUsage: suspend (Int) -> Unit,
         onModelCall: suspend (com.omnidev.workspace.domain.engine.TokenAccounting.Usage) -> Unit,
         onReflecting: suspend (Int) -> Unit,
-        enabled: Boolean = config.enableSelfReflection
+        enabled: Boolean = config.enableSelfReflection,
+        /** Called when the ceiling is what stopped the fact-check, so the answer can say so. */
+        onCeilingSkip: () -> Unit = {}
     ): String {
         if (!enabled || draft.isBlank()) return draft
         val remaining = config.tokenBudget?.minus(totalTokensUsed)
         if (remaining != null && remaining < CRITIC_MIN_REMAINING_BUDGET) return draft
+        // The ceiling is already spent, so the review cannot happen: saying "Reviewing result…" and
+        // then skipping it silently is the one thing this must not do.
+        if (requestBudget.spent()) {
+            onCeilingSkip()
+            return draft
+        }
 
         onReflecting(draft.length)
         val criticOutputBudget = minOf(
@@ -1656,12 +1711,18 @@ When improving: keep every other sentence, the structure, the language and the l
         val started = System.currentTimeMillis()
         val critic = try {
             val response = withTimeout(config.maxIterationTimeMs ?: 180_000L) {
-                completionProvider(criticRequest)
+                countedCompletion(criticRequest)
             }
             recordAnalytics(criticRequest, response, started, false)
             response
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (cap: ProviderRequestCeilingReached) {
+            // The answer is finished and the ceiling is spent, so the critic is skipped rather than
+            // fatal: the run keeps its answer and marks it as never fact-checked.
+            recordAnalytics(criticRequest, null, started, true)
+            onCeilingSkip()
+            null
         } catch (_: Exception) {
             recordAnalytics(criticRequest, null, started, true)
             null
@@ -1713,14 +1774,14 @@ When improving: keep every other sentence, the structure, the language and the l
                 )
                 val response = if (config.maxIterationTimeMs != null) {
                     withTimeout(config.maxIterationTimeMs) {
-                        if (streamingCompletionProvider != null) {
-                            streamingCompletionProvider.invoke(streamRequest, chunkHandler)
-                        } else completionProvider(managedRequest)
+                        if (countedStreaming != null) {
+                            countedStreaming.invoke(streamRequest, chunkHandler)
+                        } else countedCompletion(managedRequest)
                     }
                 } else {
-                    if (streamingCompletionProvider != null) {
-                        streamingCompletionProvider.invoke(streamRequest, chunkHandler)
-                    } else completionProvider(managedRequest)
+                    if (countedStreaming != null) {
+                        countedStreaming.invoke(streamRequest, chunkHandler)
+                    } else countedCompletion(managedRequest)
                 }
                 recordAnalytics(request, response, callStarted, false)
                 return response

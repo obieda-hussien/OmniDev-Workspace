@@ -697,11 +697,13 @@ class ExternalAgentGatewayService : Service() {
                         is AgentEvent.StreamChunk -> "Writing response…"
                         is AgentEvent.FinalAnswer -> "Completed"
                         is AgentEvent.Reflecting -> "Reviewing…"
+                        is AgentEvent.CeilingReached -> "Stopped at the call ceiling"
                         is AgentEvent.Error -> "Interrupted"
                         is AgentEvent.ContextCompaction -> "Compacting context…"
                         is AgentEvent.ModelCall -> "Working…"
                     },
-                    force = event is AgentEvent.FinalAnswer || event is AgentEvent.Error
+                    force = event is AgentEvent.FinalAnswer || event is AgentEvent.Error ||
+                        event is AgentEvent.CeilingReached
                 )
 
                 when (event) {
@@ -918,6 +920,10 @@ class ExternalAgentGatewayService : Service() {
             )
             is AgentEvent.Reflecting -> AgentTaskEvent.Status(
                 taskId, seq, now, "Reviewing", "Draft length " + event.draftLength
+            )
+            is AgentEvent.CeilingReached -> AgentTaskEvent.Error(
+                taskId, seq, now, "ceiling_reached",
+                com.omnidev.workspace.domain.engine.RunEnding.ceilingReport(event.used)
             )
             is AgentEvent.Error -> AgentTaskEvent.Error(
                 taskId, seq, now, "agent_error", event.message

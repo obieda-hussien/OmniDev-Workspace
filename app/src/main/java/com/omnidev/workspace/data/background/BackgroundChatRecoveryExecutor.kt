@@ -418,6 +418,7 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         is AgentEvent.StreamChunk -> "Writing response…"
         is AgentEvent.FinalAnswer -> "Finalizing…"
         is AgentEvent.Error -> "Error • ${event.message.take(100)}"
+        is AgentEvent.CeilingReached -> "Stopped at the call ceiling • ${event.used} requests"
         is AgentEvent.Reflecting -> "Reviewing the answer…"
         is AgentEvent.ContextCompaction -> "Compressing context…"
         is AgentEvent.PhaseChanged -> event.detail?.let { "${event.phase.name} • ${it.take(90)}" } ?: event.phase.name

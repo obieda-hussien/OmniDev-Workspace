@@ -1963,6 +1963,31 @@ class ChatViewModel(
                     }
                 }
             ).collect { event -> handleSwarmEvent(event, sessionId, runId) }
+        } catch (cap: com.omnidev.workspace.domain.engine.ProviderRequestCeilingReached) {
+            // A team run answers to one shared budget, so a refusal anywhere inside it - the planner,
+            // a worker, the synthesis - ends the team here. It is an Error, so nothing below this would
+            // have caught it, and an Error out of a flow collector takes the app down.
+            if (runId != activeRunId.get()) return
+            runTotals.requests(cap.used)
+            val message = RunEnding.ceilingMessage(cap.used).copy(runDetails = runTotals.details(
+                elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                ending = "stopped at the call ceiling",
+                resumed = runResumed
+            ))
+            _uiState.update {
+                it.copy(
+                    messages = it.messages + message,
+                    isProcessing = false, canSteer = false,
+                    agentStatus = null, streamingContent = null, errorMessage = null,
+                    consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(cap.used))
+                )
+            }
+            if (isPersistableSessionId(sessionId)) {
+                chatRepository?.saveMessage(
+                    sessionId, message, AgentConsoleVisibility.persisted(_uiState.value.consoleEntries).orEmpty()
+                )
+                recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.ceilingReached())
+            }
         } catch (signal: ModeHandoffSignal) {
             if (runId != activeRunId.get()) return
             _uiState.update { it.copy(isProcessing = false, canSteer = false, agentStatus = null, streamingContent = null) }
@@ -2079,6 +2104,8 @@ class ChatViewModel(
                     it.verified && it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED
                 } ?: true
                 val protocolOnly = event.protocolOnly
+                runTotals.requests(event.requests)
+                runTotals.factCheckSkipped(event.factCheckSkipped)
                 val runDetails = runTotals.details(
                     elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                     ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly),
@@ -2109,6 +2136,35 @@ class ChatViewModel(
                         streamingContent = null,
                         consoleEntries = console + if (protocolOnly) emptyList() else listOf(AgentConsoleEntry.ReplyEntry())
                     )
+                }
+            }
+            is AgentEvent.CeilingReached -> {
+                Log.w("OmniChat", "run ended at the call ceiling: ${event.used} of ${event.ceiling}")
+                // Its own ending, not an interruption and not a failure: nothing went wrong, the run
+                // kept the limit it was given, and the sentence has to say that rather than "stopped by
+                // guard/timeout".
+                runTotals.requests(event.used)
+                val message = RunEnding.ceilingMessage(event.used).copy(runDetails = runTotals.details(
+                    elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                    ending = "stopped at the call ceiling",
+                    resumed = runResumed
+                ))
+                val console = _uiState.value.consoleEntries
+                _uiState.update {
+                    it.copy(
+                        messages = it.messages + message,
+                        messageConsoleEntries = if (console.isEmpty()) it.messageConsoleEntries
+                        else it.messageConsoleEntries + (message.timestamp to console),
+                        isProcessing = false, canSteer = false,
+                        agentStatus = null,
+                        errorMessage = null,
+                        streamingContent = null,
+                        consoleEntries = console + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(event.used))
+                    )
+                }
+                if (isPersistableSessionId(sessionId)) {
+                    chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
+                    recordRunOutcome(sessionId, runId, com.omnidev.workspace.domain.engine.RunOutcome.ceilingReached())
                 }
             }
             is AgentEvent.Error -> {

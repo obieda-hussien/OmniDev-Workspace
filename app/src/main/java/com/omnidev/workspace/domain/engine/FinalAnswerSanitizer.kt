@@ -7,7 +7,9 @@ package com.omnidev.workspace.domain.engine
 data class FinalAnswerDisplay(
     val content: String,
     val protocolOnly: Boolean,
-    val failureReason: String?
+    val failureReason: String?,
+    /** True when the answer was published without its fact-check because the ceiling refused it. */
+    val factCheckSkipped: Boolean = false
 )
 
 object FinalAnswerSanitizer {

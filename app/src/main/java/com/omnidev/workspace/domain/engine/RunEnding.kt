@@ -16,9 +16,30 @@ object RunEnding {
     const val INTERRUPTED = "Stopped by guard/timeout"
     /** The run stopped because the person stopped it. */
     const val STOPPED_BY_USER = "Stopped by user"
+    /**
+     * The run used every provider request it was allowed. It is not [INTERRUPTED]: nothing went wrong
+     * and nothing timed out, the run kept the limit it was given, and the label has to say that.
+     */
+    const val CEILING_REACHED = "Stopped at the call ceiling"
 
     /** The session's run-status label for a run that stopped. */
     fun status(terminal: TerminalOutcome?): String = if (terminal != null) FAILED else INTERRUPTED
+
+    /**
+     * What a run stopped at the ceiling says. One sentence, and it says what survived.
+     *
+     * [used] is the number of requests the run made - the same number the row shows - rather than the
+     * ceiling, so the sentence and the row cannot drift apart by an invariant nothing asserts.
+     */
+    fun ceilingReport(used: Int): String =
+        "Stopped at the call ceiling: this run used all $used provider requests it was allowed. " +
+            "What is above is what it finished; nothing after this point was attempted."
+
+    /** The message the conversation keeps for a run that stopped at the ceiling. */
+    fun ceilingMessage(used: Int): ChatMessage = ChatMessage(
+        role = MessageRole.ASSISTANT,
+        content = ceilingReport(used),
+    )
 
     /** The one message the conversation keeps for a run that stopped. */
     fun message(

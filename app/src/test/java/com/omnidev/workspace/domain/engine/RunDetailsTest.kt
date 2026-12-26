@@ -43,6 +43,28 @@ class RunDetailsTest {
         assertEquals("2m", RunDetails(1, elapsedMs = 120_000).render().substringAfter("1 model call · "))
     }
 
+    @Test fun theRowCountsRequestsWhenTheRunKeptThatCount() {
+        // Requests and returned calls are different numbers for the same run: a retried attempt, a
+        // compaction, the plan and the critic are requests that do not each land as a call. The ceiling
+        // sentence talks about requests, so the row does too.
+        val details = RunDetails(calls = 4, requests = 6, inputTokens = 10, outputTokens = 5)
+        assertEquals("6 model requests · 10 in / 5 out", details.render())
+    }
+
+    @Test fun aRunWithoutARequestCountFallsBackToCalls() {
+        assertEquals("4 model calls", RunDetails(calls = 4).render())
+    }
+
+    @Test fun anAnswerPublishedWithoutItsFactCheckSaysSoInTheRow() {
+        val details = RunDetails(calls = 3, requests = 3, ending = "completed, unverified", factCheckSkipped = true)
+        assertTrue(details.render(), details.render().endsWith("· completed, unverified · fact-check skipped at the ceiling"))
+    }
+
+    @Test fun aCheckedAnswerSaysNothingAboutAFactCheck() {
+        val details = RunDetails(calls = 3, requests = 3, ending = "completed")
+        assertFalse(details.render(), details.render().contains("fact-check"))
+    }
+
     @Test fun aRunWithNoTokensDoesNotInventThem() {
         assertEquals("3 model calls · 5s", RunDetails(3, elapsedMs = 5_000).render())
     }

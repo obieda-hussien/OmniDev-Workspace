@@ -8,6 +8,28 @@ data class AgentConfig(
     val maxRetries: Int = 3,
     val baseRetryDelayMs: Long = 500L,
     val tokenBudget: Int? = null,
+    /**
+     * A ceiling on provider requests for one run: every request the pipeline makes counts, including
+     * retries, context compaction, task planning and the critic. Null means no ceiling, which is the
+     * default so nothing changes until a number is chosen.
+     *
+     * This is the lever the speed ceiling is measured with. It is deliberately not a count of
+     * [AgentEvent.ModelCall], which counts turns that returned and misses retries and planning.
+     *
+     * What spends it: every turn, every retried attempt, context compaction, the critic after the
+     * answer, and task planning where the run is bound by the finish protocol - planning is a request
+     * only for a run with a task store and an enforced policy, so a plain chat question never pays for
+     * one. A one-tool task therefore spends two to three requests depending on that binding, and the
+     * tests measure the count instead of asserting it: they run the task once with no ceiling, read the
+     * number the provider actually saw, and re-run it with the ceiling set one below the request they
+     * want refused. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is set where a two-step task still has room for
+     * a retry and a compaction; the review's arithmetic for that shape is seven, so eight is the first
+     * value with headroom. Headless repair and standing tasks pass null: they are bounded by their own
+     * task limits, and a ceiling that stops unattended work has nobody to explain itself to. The Lite
+     * flavor compiles no engine at all (its AgentPipeline is a compatibility boundary), so the ceiling
+     * has nothing to apply to there.
+     */
+    val maxProviderRequests: Int? = null,
     val contextWindowBuffer: Int = 4_096,
     val enableMemoryTrimming: Boolean = true,
     /**
@@ -40,6 +62,13 @@ data class AgentConfig(
             enableSelfReflection = true
         )
         val INLINE = AgentConfig(maxIterations = 1, enableRetry = false, tokenBudget = 8_192)
+
+        /**
+         * The ceiling the interactive chat runs under. Eight is the first value that leaves a two-step
+         * task room for a retry and a compaction (the review's arithmetic for that shape is seven);
+         * six stops it on the first hiccup.
+         */
+        const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 8
     }
 }
 
@@ -102,7 +131,17 @@ sealed class AgentEvent {
         val protocolOnly: Boolean = false,
         val failureReason: String? = null,
         /** True when this run resumed a saved task, so its counters cover this segment only. */
-        val resumed: Boolean = false
+        val resumed: Boolean = false,
+        /**
+         * Provider requests the run made, planning and retried attempts included. Zero when the
+         * pipeline kept no count, which is the case for a run built without a budget.
+         */
+        val requests: Int = 0,
+        /**
+         * True when the answer was published without its fact-check because the ceiling refused the
+         * critic. The answer still stands; the row says it was never checked.
+         */
+        val factCheckSkipped: Boolean = false
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
 
@@ -111,5 +150,12 @@ sealed class AgentEvent {
      * shows that one sentence and records a failed run instead of an interruption checkpoint.
      */
     data class Error(val message: String, val terminal: TerminalOutcome? = null) : AgentEvent()
+    /**
+     * The run stopped at its own provider-request ceiling. This is its own ending, not an [Error] with
+     * a terminal outcome: a terminal outcome means the runtime failed at something, and this is the
+     * runtime keeping the limit it was given. [used] is the number of requests the run made, which is
+     * the number the row shows.
+     */
+    data class CeilingReached(val ceiling: Int, val used: Int) : AgentEvent()
     data class ContextCompaction(val summary: String) : AgentEvent()
 }

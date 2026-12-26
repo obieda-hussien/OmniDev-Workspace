@@ -21,13 +21,21 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RunDetails(
     val calls: Int,
+    /**
+     * Provider requests the run made, which is not [calls]: a retried attempt, a compaction, the plan
+     * and the critic are requests that do not each land as a returned call. Zero means the run kept no
+     * count, and the row falls back to [calls].
+     */
+    val requests: Int = 0,
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
     val maxCallTokens: Int = 0,
     val elapsedMs: Long = 0,
     val ending: String = "",
     val estimated: Boolean = false,
-    val resumed: Boolean = false
+    val resumed: Boolean = false,
+    /** The answer was published without its fact-check because the ceiling refused the critic. */
+    val factCheckSkipped: Boolean = false
 ) {
     val tokens: Int get() = inputTokens + outputTokens
 
@@ -38,7 +46,13 @@ data class RunDetails(
         }
         // A run that made no model call says nothing about calls. "0 model calls" would read as a
         // measured fact about a run that had none to make, which is not the same thing.
-        if (calls > 0) {
+        if (requests > 0) {
+            // Requests are what the ceiling counts and what the ceiling sentence says, so the row
+            // counts the same thing. A row that showed returned calls beside a sentence about requests
+            // gave two numbers for one run.
+            part(requests.toString() + if (requests == 1) " model request" else " model requests")
+            if (resumed) append(" (resumed segment)")
+        } else if (calls > 0) {
             part(calls.toString() + if (calls == 1) " model call" else " model calls")
             if (resumed) append(" (resumed segment)")
         }
@@ -48,7 +62,9 @@ data class RunDetails(
             if (maxCallTokens > 0) part("max call " + thousands(maxCallTokens))
         }
         if (elapsedMs > 0) part(duration())
-        if (ending.isNotBlank()) part(ending)
+        if (ending.isNotBlank()) {
+            part(if (factCheckSkipped) "$ending · fact-check skipped at the ceiling" else ending)
+        }
     }
 
     private fun duration(): String {
@@ -90,6 +106,8 @@ data class RunDetails(
  */
 class RunTotals {
     private var calls = 0
+    private var requests = 0
+    private var factCheckSkipped = false
     private var input = 0
     private var output = 0
     private var maxCall = 0
@@ -97,6 +115,8 @@ class RunTotals {
 
     fun reset() {
         calls = 0
+        requests = 0
+        factCheckSkipped = false
         input = 0
         output = 0
         maxCall = 0
@@ -111,14 +131,25 @@ class RunTotals {
         this.estimated = this.estimated || estimated
     }
 
+    /** The pipeline's own request count, which the row shows instead of the returned-call count. */
+    fun requests(count: Int) {
+        requests = maxOf(requests, count)
+    }
+
+    fun factCheckSkipped(skipped: Boolean) {
+        factCheckSkipped = factCheckSkipped || skipped
+    }
+
     fun details(elapsedMs: Long, ending: String, resumed: Boolean): RunDetails = RunDetails(
         calls = calls,
+        requests = requests,
         inputTokens = input,
         outputTokens = output,
         maxCallTokens = maxCall,
         elapsedMs = elapsedMs.coerceAtLeast(0L),
         ending = ending,
         estimated = estimated,
-        resumed = resumed
+        resumed = resumed,
+        factCheckSkipped = factCheckSkipped
     )
 }
