@@ -161,7 +161,6 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
                             is AgentEvent.StreamChunk -> partial += event.delta
                             is AgentEvent.FinalAnswer -> partial = event.content
                             is AgentEvent.ToolExecution -> toolsUsed++
-                            is SwarmEvent.WorkerModelCall -> Unit
                             else -> Unit
                         }
                         persist(agentStatus(event))
@@ -409,7 +408,9 @@ class BackgroundChatRecoveryExecutor(private val context: Context) {
         is AgentEvent.ThinkingBlock -> "Deep thinking…"
         is AgentEvent.ToolExecution -> "Using ${event.toolName}…"
         is AgentEvent.ToolResult -> if (event.isError) "${event.toolName} returned an error" else "${event.toolName} completed"
-        is AgentEvent.ModelCall -> "Thinking • ${event.inputTokens + event.outputTokens} tokens in this call"
+        // The token-usage update right after carries the cumulative figure; showing a per-call number
+        // here would flash a value that changes under it on a line he watches.
+        is AgentEvent.ModelCall -> "Thinking…"
         is AgentEvent.TokenUsageUpdate -> "Thinking • ${event.totalTokens} tokens"
         is AgentEvent.StreamChunk -> "Writing response…"
         is AgentEvent.FinalAnswer -> "Finalizing…"
