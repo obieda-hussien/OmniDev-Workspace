@@ -599,6 +599,9 @@ When improving: keep every other sentence, the structure, the language and the l
         val actionProgressBudget = ModelActionProgressBudget().also { evidenceLedger.fin.recoveryBudget = it }
         var pendingRecoveryNote: String? = null
         var pendingRecoveryWaitMs = 0L
+        // The plan is the run's own promise about what it will do. A turn that leaves it untouched is
+        // not progress, and the runtime counts that rather than counting turns.
+        val planProgress = PlanProgress()
         var repetitionGuard = ToolRepetitionGuard(config.maxRepeatedToolCalls)
         var stagnationDetector = AgentStagnationDetector(
             windowSize = 8,
@@ -654,8 +657,13 @@ When improving: keep every other sentence, the structure, the language and the l
 
             config.maxExecutionTimeMs?.let { timeoutMs ->
                 if (System.currentTimeMillis() - startedAt >= timeoutMs) {
+                    val openStep = evidenceLedger.fin.openPlanStep()
                     brain?.onTaskEnd(EpisodeOutcome.ABANDONED, "wall-clock timeout after ${timeoutMs / 1_000}s")
-                    send(AgentEvent.Error("Agent execution timed out after ${timeoutMs / 1_000}s."))
+                    send(AgentEvent.Error(
+                        "Stopped at the time limit after ${timeoutMs / 1_000}s." +
+                            (openStep?.let { " The plan was still at $it when it stopped." } ?: "") +
+                            " Nothing after this point was attempted."
+                    ))
                     return@channelFlow
                 }
             }
@@ -914,6 +922,16 @@ When improving: keep every other sentence, the structure, the language and the l
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
                     messages += finalStep.append
+                    if (planProgress.onTurn(evidenceLedger.fin.openPlanStep())) {
+                        val step = planProgress.step() ?: "the open plan step"
+                        val sentence = "Stopped because the plan was not moving: $step was still open " +
+                            "after two turns in a row that ran no tool and completed nothing. " +
+                            "The answer above is a draft the run refused to publish, not a result. " +
+                            "Nothing was changed on the device."
+                        brain?.onTaskEnd(EpisodeOutcome.ABANDONED, sentence.take(400))
+                        send(AgentEvent.Error(sentence))
+                        return false
+                    }
                     return true
                 }
                 response = finalStep.response
@@ -1071,6 +1089,7 @@ When improving: keep every other sentence, the structure, the language and the l
             lastToolObservation = observedBatch.lastObservation ?: lastToolObservation
 
             actionProgressBudget.onToolResults(response.toolCalls, modelSafeResults)
+            planProgress.onToolCall()
 
             if (steering?.changed(revision) == true) {
                 messages += ChatMessage(MessageRole.TOOL,

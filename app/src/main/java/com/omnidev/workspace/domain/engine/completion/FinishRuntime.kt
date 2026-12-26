@@ -60,6 +60,17 @@ class FinishRuntime private constructor(
 
     private var planner: TaskPlanningCoordinator? = null
     val sequentialPlanning: Boolean get() = planner?.active == true
+
+    /**
+     * The plan's open step, as a stable string, or null when no structured plan is active.
+     *
+     * It reads the plan rather than asking it to advance: [TaskPlanningCoordinator.pending] only
+     * inspects the saved snapshot, so calling this on every turn cannot trigger an approval prompt or
+     * a replan as a side effect. A run that has a plan and does not move this value is not progressing,
+     * whatever its prose says.
+     */
+    fun openPlanStep(): String? = planner?.takeIf { it.active }?.pending()
+        ?.firstOrNull { it.startsWith("Unverified plan step") }
     internal var recoveryBudget: ModelActionProgressBudget? = null
     internal data class StepRecovery(
         val guidance: String,
