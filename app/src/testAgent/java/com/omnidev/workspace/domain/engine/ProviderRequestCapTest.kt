@@ -19,6 +19,7 @@ import org.junit.Test
  */
 class ProviderRequestCapTest {
     private class Tools : ToolManager {
+        val executed = mutableListOf<String>()
         override fun getToolDefinitions() = listOf(
             ToolDefinition("read_file", "Read file", listOf(ToolParameter("path", "string", "File"))),
             ToolDefinition("write_file", "Write file", listOf(ToolParameter("path", "string", "File")))
@@ -28,7 +29,7 @@ class ProviderRequestCapTest {
             arguments: Map<String, String>,
             scopePath: String?,
             origin: ToolOrigin?
-        ) = ToolExecutionResult("Wrote ${arguments["path"]}")
+        ) = ToolExecutionResult("Wrote ${arguments["path"]}").also { executed += name }
 
     }
 
@@ -52,7 +53,7 @@ class ProviderRequestCapTest {
             config = config(ceiling = 1)
         ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
 
-        assertEquals("the second request was refused, not made", 1, provider.invocations)
+        assertEquals("the first turn was refused, not made", 1, provider.invocations)
         val error = events.filterIsInstance<AgentEvent.Error>().single()
         assertTrue(
             "the run ends with the ceiling, in one sentence: ${error.message}",
@@ -73,23 +74,29 @@ class ProviderRequestCapTest {
         val provider = ScriptedProvider(
             listOf(
                 CompletionResponse("", listOf(ToolCall("write", "write_file", mapOf("path" to "/tmp/Out.kt")))),
+                CompletionResponse("I wrote /tmp/Out.kt with the new function."),
+                // If the ceiling leaves room for the critic it runs; if it does not, this is never used.
                 CompletionResponse("I wrote /tmp/Out.kt with the new function.")
             )
         )
         val events = AgentPipeline(
             Tools(),
             completionProvider = { provider.respond(it) },
-            config = config(ceiling = 2).copy(enableSelfReflection = true)
+            config = config(ceiling = 3).copy(enableSelfReflection = true)
         ).execute("Write the function to /tmp/Out.kt", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
 
-        assertEquals("the critic asked for a third request and was refused", 2, provider.invocations)
         val answer = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
         assertTrue(
-            "the answer survives the refused critic",
+            "the answer survives a ceiling spent before or at the critic",
             answer.content.contains("I wrote /tmp/Out.kt")
         )
+        assertEquals(
+            "every slot was used and none was exceeded",
+            3,
+            provider.invocations
+        )
         assertTrue(
-            "and the run did not end as a failure over it",
+            "and a spent ceiling at the critic does not end the run as a failure",
             events.filterIsInstance<AgentEvent.Error>().none { it.message.contains("model-call ceiling") }
         )
     }
@@ -107,8 +114,9 @@ class ProviderRequestCapTest {
             ),
             failingAttempts = 1
         )
+        val tools = Tools()
         val events = AgentPipeline(
-            Tools(),
+            tools,
             completionProvider = { provider.respond(it) },
             config = AgentConfig(
                 maxIterations = 8,
@@ -127,6 +135,11 @@ class ProviderRequestCapTest {
         assertTrue(
             "and the run ends at the ceiling rather than making a third request",
             events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("model-call ceiling") }
+        )
+        assertTrue(
+            "the retry was the request refused, which only holds if the failed attempt was counted: " +
+                "nothing ran, because the tool call needed a retry that never got a slot",
+            tools.executed.isEmpty()
         )
     }
 }
