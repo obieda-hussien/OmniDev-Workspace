@@ -21,13 +21,13 @@ OmniDev is one app with three ways to work:
 - **Agent** for a task that needs tools. Every step is listed in the Agent Console, with the tool, its input, its output and whether it succeeded.
 - **Team** for work that splits into independent pieces. A coordinator plans, workers run, and they share one budget.
 
-It talks to a model you configure: a cloud provider with your own key, or a GGUF model running locally on the phone. Nothing is included and no subscription is sold.
+It talks to a model you configure: a cloud provider with your own key, or a GGUF model running on the phone in the Pro edition, which is the one that builds the native inference engine. Nothing is included and no subscription is sold.
 
 ## What it does that other phone agents do not
 
 - **It cannot claim success the run cannot support.** The model proposes that it is finished; the runtime decides. A finish gate checks the proposal against a ledger of what the tools actually returned, and a rejected finish sends the model back with the reason. A postcondition on a tool call records what the call was supposed to produce, so "done" with no evidence does not pass.
 - **The ledger survives compaction.** It is a deterministic record, never summarized by a model, so a long run that drops context still fact-checks its own final answer against real tool output, including file paths no tool ever returned.
-- **Device control is a first-class tool surface.** Accessibility actions, screen reading, notification reading, an input method, a floating assistant, plus shell through Termux and Shizuku, all under one approval gate that shows the action before it runs.
+- **Device control is a first-class tool surface.** Accessibility actions, screen reading, notification reading, an input method and a floating assistant, plus shell through Termux and Shizuku. Shell commands, privileged actions and deletions stop at an approval dialog that shows what will run; screen taps inside a task do not, so the task you give it is the control.
 - **Autopilot: a standing task woken by an event.** You write the task once; a notification can wake the app while it is closed, run the task, and record the result. This is the feature the project is currently hardening.
 - **Local where it can be local.** Room database, local repository indexing with file and line references, a custom wake phrase with Vosk recognition and offline Android TTS, keys in app-private storage.
 - **Two extension paths.** MCP for external tool servers, and OmniLink, a signer-verified protocol for other apps on the same phone to offer capabilities.
@@ -54,7 +54,7 @@ The APK lands under `app/build/outputs/apk/norm/debug/`. Debug builds are signed
 | Requirement | Why | What happens without it |
 |---|---|---|
 | Android 7.0 (API 24) or newer | Minimum supported version | Will not install |
-| A model provider key, or a local GGUF model | Every reply comes from a model you choose | Chat does nothing |
+| A model provider key, or a local GGUF model in Pro | Every reply comes from a model you choose. Standard does not build the native inference engine, so it needs a provider | Chat does nothing |
 | Accessibility service | Reading the screen and tapping for you | Chat and repository work only |
 | Termux and Shizuku | Shell commands without root | No shell tools |
 | Notification access | Autopilot waking on a notification | No event-driven runs |
@@ -80,6 +80,7 @@ Written to be true rather than flattering:
 - **Alpha, and one person.** Developed and tested mainly on a single physical phone. Features land continuously; there is no stable release and no promise that a build will not break something. What it does have is 563 merged pull requests, about 2,700 test methods and six CI workflows, because the execution engine is where the bugs were worth catching.
 - **CI is not all green, and the red is not the build.** Every pull request runs unit tests, lint, an API 30 emulator UI pass, a release build and a notification wake proof. The wake proof fails intermittently in instrumentation teardown, after the test itself has run, so the run reports no result and the workflow goes red. That is a harness problem being fixed, not a failing build, and it is why there is no CI badge at the top of this page.
 - **Coverage is uneven.** The parts with heavy test coverage are the execution engine, the tool contracts, the evidence gate and the database migrations. The parts that need a real phone (voice, lock screen, OEM behaviour, media generation, messaging bridges) are verified by hand, by me, on one device.
+- **Screen actions are not confirmed one by one.** Shell commands, privileged tools and deletions ask first; a tap or a type inside a running task does not. If you want to approve each step, use Chat for advice and give Agent mode a narrow, specific task.
 - **Your provider is your provider.** Model availability, price, quota and capability belong to the account you connect. A configured key does not prove a listed model works.
 - **Some subsystems are experiments.** Neural rerankers and support models are in the repository and off in the normal APK. The local wake phrase is acoustic matching, not voice authentication, and no accuracy figure is claimed.
 - **Not everything is exactly-once.** A send, a payment or an accepted provider job can happen twice if a run is retried, and external side effects do not roll back.
@@ -101,6 +102,6 @@ Third-party components keep their own licenses: see [THIRD_PARTY_NOTICES.md](THI
 
 ## Contributing, support and security
 
-Issues are open: if something breaks, use the bug report form and include your phone model, Android version, what you did and what happened. Pull requests are not open to outside contributions yet; if you want to fix something, open an issue first so we can agree on the shape of the change. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you do. Security reports go through the private route in [SECURITY.md](SECURITY.md), not a public issue.
+Security reports go through the private route in [SECURITY.md](SECURITY.md), not a public issue. Issue creation is temporarily limited to collaborators by the repository's interaction limit, so for now the way to report a problem is the contact on the [maintainer profile](https://github.com/obieda-hussien). When that limit lifts, the bug report form opens and asks for your phone model, Android version, what you did and what happened. Pull requests are not open to outside contributions yet; read [CONTRIBUTING.md](CONTRIBUTING.md) before you propose one.
 
 Built by [Abdelrahman Hussein](https://github.com/obieda-hussien). Much of the code was written with AI assistance: early work with Claude, Gemini, Jules and GitHub Copilot, later work with ChatGPT and OpenAI Codex, all under my review and merged through CI.
