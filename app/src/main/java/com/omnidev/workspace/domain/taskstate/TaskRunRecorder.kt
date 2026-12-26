@@ -74,6 +74,30 @@ class TaskRunRecorder(
         private set
     @Volatile var lastError: String? = null
         private set
+    /** Tool calls that ran without an invocation row, because no cycle was open to attach them to. */
+    private var unrecordedCalls = 0
+
+    /**
+     * What the ledger could not record, in one sentence, or null when it recorded everything.
+     *
+     * A run that executed tools it could not account for is not a clean run, whatever its prose says.
+     * This is the sentence the run has to carry so that "Successful 0" can never again be shown for a
+     * run that really opened something.
+     */
+    fun recordingNote(): String? = when {
+        // The sentence is for the person reading the run, not for us: what was lost, then why it
+        // matters. The underlying error follows it rather than standing in front of it.
+        unrecordedCalls > 0 ->
+            "This run could not record what it did, so the counts below are incomplete and what it says " +
+                "it did is unverified." + detail("$unrecordedCalls tool call(s) ran with no task cycle open")
+        degraded ->
+            "This run could not record everything it did, so its counts are incomplete." + detail("task ledger error")
+        else -> null
+    }
+
+    /** The machine's version of the same fact, kept behind the sentence. */
+    private fun detail(cause: String): String =
+        " Underlying: $cause" + (lastError?.let { " - $it" } ?: "") + "."
 
     private suspend fun <T> safely(block: suspend () -> T): T? = try { block() } catch (c: CancellationException) { throw c } catch (e: Exception) {
         degraded = true
@@ -122,10 +146,23 @@ class TaskRunRecorder(
         queue {
             endOpenCycle("continued")
             steps = store.snapshot(taskId)?.currentSteps.orEmpty()
-            val c = store.beginCycle(taskId, if (explicit) selectedStepId else nextStepId(), clock(), "cycle:$runToken:$n")
-            activeStepId = c.stepId
-            cycleId = c.cycleId
-            cycleNotes = StringBuilder()
+            // A cycle that cannot be opened is a broken run, not a state to survive quietly: without
+            // one, every tool call in the turn runs with no invocation row and the ledger reports
+            // nothing happened. Caught here, inside the queued op, so the failure is named.
+            val c = try {
+                store.beginCycle(taskId, if (explicit) selectedStepId else nextStepId(), clock(), "cycle:$runToken:$n")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                degraded = true
+                lastError = redact("could not open a task cycle: ${error.message ?: error.javaClass.simpleName}").take(300)
+                null
+            }
+            if (c != null) {
+                activeStepId = c.stepId
+                cycleId = c.cycleId
+                cycleNotes = StringBuilder()
+            }
         }
     }
 
@@ -160,7 +197,16 @@ class TaskRunRecorder(
 
     suspend fun requested(calls: List<ToolCall>) = lock.withLock {
         flush()
-        val cycle = cycleId ?: return@withLock
+        val cycle = cycleId ?: run {
+            // Nothing can be recorded without a cycle. Say so and count it, rather than dropping the
+            // batch in silence while its tools run.
+            unrecordedCalls += calls.size
+            degraded = true
+            if (lastError == null) {
+                lastError = "no task cycle was open, so ${calls.size} tool call(s) could not be recorded"
+            }
+            return@withLock
+        }
         val stepId = activeStepId
         calls.forEach { call ->
             val effect = effectOf(call)

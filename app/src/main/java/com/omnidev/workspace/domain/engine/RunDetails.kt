@@ -35,7 +35,12 @@ data class RunDetails(
     val estimated: Boolean = false,
     val resumed: Boolean = false,
     /** The answer was published without its fact-check because the ceiling refused the critic. */
-    val factCheckSkipped: Boolean = false
+    val factCheckSkipped: Boolean = false,
+    /**
+     * The run could not record everything it did, so these counts are a floor, not a fact. Zero that
+     * means "we do not know" is the same lie as a success tick that means nothing.
+     */
+    val countsIncomplete: Boolean = false
 ) {
     val tokens: Int get() = inputTokens + outputTokens
 
@@ -51,9 +56,11 @@ data class RunDetails(
             // counts the same thing. A row that showed returned calls beside a sentence about requests
             // gave two numbers for one run.
             part(requests.toString() + if (requests == 1) " model request" else " model requests")
+            if (countsIncomplete) append(" (incomplete)")
             if (resumed) append(" (resumed segment)")
         } else if (calls > 0) {
             part(calls.toString() + if (calls == 1) " model call" else " model calls")
+            if (countsIncomplete) append(" (incomplete)")
             if (resumed) append(" (resumed segment)")
         }
         if (tokens > 0) {
@@ -108,6 +115,7 @@ class RunTotals {
     private var calls = 0
     private var requests = 0
     private var factCheckSkipped = false
+    private var countsIncomplete = false
     private var input = 0
     private var output = 0
     private var maxCall = 0
@@ -117,6 +125,7 @@ class RunTotals {
         calls = 0
         requests = 0
         factCheckSkipped = false
+        countsIncomplete = false
         input = 0
         output = 0
         maxCall = 0
@@ -140,6 +149,11 @@ class RunTotals {
         factCheckSkipped = factCheckSkipped || skipped
     }
 
+    /** True when the run could not record everything, so the counts must not read as exact. */
+    fun countsIncomplete(incomplete: Boolean) {
+        countsIncomplete = countsIncomplete || incomplete
+    }
+
     fun details(elapsedMs: Long, ending: String, resumed: Boolean): RunDetails = RunDetails(
         calls = calls,
         requests = requests,
@@ -150,6 +164,7 @@ class RunTotals {
         ending = ending,
         estimated = estimated,
         resumed = resumed,
-        factCheckSkipped = factCheckSkipped
+        factCheckSkipped = factCheckSkipped,
+        countsIncomplete = countsIncomplete
     )
 }

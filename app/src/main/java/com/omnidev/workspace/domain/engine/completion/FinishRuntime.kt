@@ -71,6 +71,8 @@ class FinishRuntime private constructor(
      */
     fun openPlanStep(): String? = planner?.takeIf { it.active }?.pending()
         ?.firstOrNull { it.startsWith("Unverified plan step") }
+    /** What the task ledger could not record this run, or null when it recorded everything. */
+    fun recordingNote(): String? = recorder?.recordingNote()
     internal var recoveryBudget: ModelActionProgressBudget? = null
     internal data class StepRecovery(
         val guidance: String,

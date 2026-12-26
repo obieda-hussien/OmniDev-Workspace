@@ -150,7 +150,12 @@ sealed class AgentEvent {
          * True when the answer was published without its fact-check because the ceiling refused the
          * critic. The answer still stands; the row says it was never checked.
          */
-        val factCheckSkipped: Boolean = false
+        val factCheckSkipped: Boolean = false,
+        /**
+         * Set when the task ledger could not record what this run did. The answer still stands, but the
+         * run is not clean and the conversation has to say so where he reads the counts.
+         */
+        val recordingNote: String? = null
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
 
