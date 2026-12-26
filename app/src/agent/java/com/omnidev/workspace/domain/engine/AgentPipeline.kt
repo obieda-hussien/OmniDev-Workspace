@@ -655,6 +655,13 @@ When improving: keep every other sentence, the structure, the language and the l
             if (prepared.compactionTokens > 0) {
                 totalTokensUsed += prepared.compactionTokens
                 emitUsage(prepared.compactionTokens, totalTokensUsed)
+                // Summarising the history is a model call, and its cost is an estimate by construction.
+                emitModelCall(
+                    com.omnidev.workspace.domain.engine.TokenAccounting.Usage(
+                        inputTokens = prepared.compactionTokens, outputTokens = 0,
+                        totalTokens = prepared.compactionTokens, estimated = true
+                    )
+                )
             }
             if (prepared.error != null) {
                 brain?.onTaskEnd(EpisodeOutcome.FAILURE, "latest context still exceeds input budget")
@@ -706,6 +713,13 @@ When improving: keep every other sentence, the structure, the language and the l
                     val estimate = estimatedRequestInput + (observedOutputChars.get() + 2) / 3
                     totalTokensUsed += estimate
                     emitUsage(estimate, totalTokensUsed)
+                    // The request was in flight when it was redirected: its cost is an estimate.
+                    emitModelCall(
+                        com.omnidev.workspace.domain.engine.TokenAccounting.Usage(
+                            inputTokens = estimatedRequestInput, outputTokens = (observedOutputChars.get() + 2) / 3,
+                            totalTokens = estimate, estimated = true
+                        )
+                    )
                 }
                 applySteering()
                 continue

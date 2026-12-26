@@ -83,7 +83,7 @@ class RunDetailsTest {
         assertTrue(details.estimated)
     }
 
-    @Test fun aResetStartsTheNextRunAtZero() {
+    @Test fun aRunThatMadeNoModelCallSaysNothingAboutCalls() {
         val totals = RunTotals()
         totals.add(500, 500, estimated = true)
         totals.reset()
@@ -91,7 +91,30 @@ class RunDetailsTest {
         assertEquals(0, details.calls)
         assertEquals(0, details.tokens)
         assertFalse(details.estimated)
-        assertEquals("0 model calls · 1s", details.render())
+        // "0 model calls" would read as a measured fact about a run that had none to make.
+        assertEquals("1s", details.render())
+        assertFalse(details.render().contains("model call"))
+    }
+
+    @Test fun bothTokenFiguresCarryTheTildeWhenTheTotalIsEstimated() {
+        val details = RunDetails(calls = 1, inputTokens = 900, outputTokens = 300, estimated = true)
+        assertTrue(details.render(), details.render().contains("~900 in / ~300 out"))
+    }
+
+    @Test fun aPersistedMessageCarriesTheRowBack() {
+        val message = com.omnidev.workspace.data.model.ChatMessage(
+            role = com.omnidev.workspace.data.model.MessageRole.ASSISTANT,
+            content = "answer",
+            runDetails = RunDetails(calls = 7, inputTokens = 38_900, outputTokens = 2_303,
+                maxCallTokens = 5_412, elapsedMs = 252_000, ending = "completed", estimated = true, resumed = true)
+        )
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val decoded = json.decodeFromString<com.omnidev.workspace.data.model.ChatMessage>(
+            json.encodeToString(com.omnidev.workspace.data.model.ChatMessage.serializer(), message)
+        )
+        assertEquals(message.runDetails, decoded.runDetails)
+        assertEquals("7 model calls (resumed segment) · ~38,900 in / ~2,303 out · max call 5,412 · 4m 12s · completed",
+            decoded.runDetails?.render())
     }
 
     @Test fun aNegativeElapsedIsNotReported() {

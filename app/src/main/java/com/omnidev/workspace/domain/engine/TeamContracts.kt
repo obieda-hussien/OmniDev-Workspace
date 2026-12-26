@@ -21,6 +21,13 @@ sealed class SwarmEvent {
     ) : SwarmEvent()
     data class WorkerThinking(val task: SwarmTask, val iteration: Int) : SwarmEvent()
     data class WorkerThinkingBlock(val task: SwarmTask, val content: String) : SwarmEvent()
+    /** One worker model call that returned, so a team run's row counts its workers, not only the lead. */
+    data class WorkerModelCall(
+        val task: SwarmTask,
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val estimated: Boolean
+    ) : SwarmEvent()
     data class WorkerTokenUsage(
         val task: SwarmTask,
         val totalTokens: Int,

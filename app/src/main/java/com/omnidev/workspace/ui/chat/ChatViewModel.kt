@@ -281,10 +281,14 @@ class ChatViewModel(
     /** What the run in flight has cost so far; reset when it starts, reported on its message. */
     private val runTotals = com.omnidev.workspace.domain.engine.RunTotals()
 
+    /** True when the run in flight resumed a saved task, so its counters cover one segment only. */
+    private var runResumed = false
+
     private fun beginAgentStatusClock(runId: Long) {
         statusClockJob?.cancel()
         val now = System.currentTimeMillis()
         runTotals.reset()
+        runResumed = false
         statusRunStartedAtMs = now
         statusStepStartedAtMs = now
         statusBaseLabel = "Starting agent…"
@@ -1433,7 +1437,12 @@ class ChatViewModel(
         // run whose own label says it completed.
         val alreadyEnded = runOutcomes.standing(stoppedRunId) != null
         val checkpoint = buildInterruptionCheckpointMessage(USER_STOPPED_MESSAGE, state)
-        val status = checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)
+        val status = (checkpoint ?: buildRunStatusMessage(USER_STOPPED_MESSAGE, state)).copy(
+            runDetails = runTotals.details(
+                elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                ending = "stopped", resumed = runResumed
+            )
+        )
         val persistableSessionId = state.currentSessionId?.takeIf { it >= 0L }
         val console = state.consoleEntries
 
@@ -1815,6 +1824,7 @@ class ChatViewModel(
         runIdentity: RunIdentity? = null
     ) {
         beginAgentStatusClock(runId)
+        runResumed = runIdentity?.resume != null
         if (enableSteering && currentSteering == null) {
             currentSteering = RunSteering()
             runSessionReady = CompletableDeferred(sessionId)
@@ -2111,7 +2121,7 @@ class ChatViewModel(
                     .copy(runDetails = runTotals.details(
                         elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                         ending = if (terminal != null) "failed" else "interrupted",
-                        resumed = false
+                        resumed = runResumed
                     ))
                 val console = _uiState.value.consoleEntries
                 _uiState.update {
@@ -2205,6 +2215,7 @@ class ChatViewModel(
             is SwarmEvent.WorkerThinkingBlock -> _uiState.update {
                 it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.DeepThinkingEntry(event.content))
             }
+            is SwarmEvent.WorkerModelCall -> runTotals.add(event.inputTokens, event.outputTokens, event.estimated)
             is SwarmEvent.WorkerTokenUsage -> _uiState.update {
                 it.copy(consoleEntries = it.consoleEntries + AgentConsoleEntry.TokenEntry(event.totalTokens, event.budget))
             }
@@ -2219,7 +2230,13 @@ class ChatViewModel(
             }
             is SwarmEvent.Completed -> {
                 steeringSaveJob?.join()
-                val message = ChatMessage(MessageRole.ASSISTANT, event.summary, titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED)
+                val message = ChatMessage(MessageRole.ASSISTANT, event.summary,
+                    titleReplyComplete = event.completion?.sessionStatus == STATUS_COMPLETED,
+                    runDetails = runTotals.details(
+                        elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
+                        ending = event.completion?.status?.wire ?: "incomplete",
+                        resumed = runResumed
+                    ))
                 val console = _uiState.value.consoleEntries + teamCompletionEntries(event.completion)
                 chatRepository?.saveMessage(sessionId, message, AgentConsoleVisibility.persisted(console).orEmpty())
                 recordRunOutcome(sessionId, runId, if (event.completion?.sessionStatus == STATUS_COMPLETED)

@@ -474,6 +474,9 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                         }
                         is AgentEvent.Thinking -> send(SwarmEvent.WorkerThinking(task, event.iteration))
                         is AgentEvent.ThinkingBlock -> send(SwarmEvent.WorkerThinkingBlock(task, event.content))
+                        is AgentEvent.ModelCall -> send(
+                            SwarmEvent.WorkerModelCall(task, event.inputTokens, event.outputTokens, event.estimated)
+                        )
                         is AgentEvent.TokenUsageUpdate -> {
                             workerTokens = (workerTokens.toLong() + event.iterationTokens.coerceAtLeast(0))
                                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()

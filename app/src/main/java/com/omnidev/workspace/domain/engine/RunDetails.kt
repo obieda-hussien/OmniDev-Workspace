@@ -32,15 +32,23 @@ data class RunDetails(
     val tokens: Int get() = inputTokens + outputTokens
 
     fun render(): String = buildString {
-        append(calls).append(if (calls == 1) " model call" else " model calls")
-        if (resumed) append(" (resumed segment)")
-        if (tokens > 0) {
-            append(" · ").append(if (estimated) "~" else "")
-                .append(thousands(inputTokens)).append(" in / ").append(thousands(outputTokens)).append(" out")
-            if (maxCallTokens > 0) append(" · max call ").append(thousands(maxCallTokens))
+        fun part(text: String) {
+            if (isNotEmpty()) append(" · ")
+            append(text)
         }
-        if (elapsedMs > 0) append(" · ").append(duration())
-        if (ending.isNotBlank()) append(" · ").append(ending)
+        // A run that made no model call says nothing about calls. "0 model calls" would read as a
+        // measured fact about a run that had none to make, which is not the same thing.
+        if (calls > 0) {
+            part(calls.toString() + if (calls == 1) " model call" else " model calls")
+            if (resumed) append(" (resumed segment)")
+        }
+        if (tokens > 0) {
+            val mark = if (estimated) "~" else ""
+            part("$mark${thousands(inputTokens)} in / $mark${thousands(outputTokens)} out")
+            if (maxCallTokens > 0) part("max call " + thousands(maxCallTokens))
+        }
+        if (elapsedMs > 0) part(duration())
+        if (ending.isNotBlank()) part(ending)
     }
 
     private fun duration(): String {
