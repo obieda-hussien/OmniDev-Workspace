@@ -41,6 +41,12 @@ class SteeringContextTest {
         assertTrue(rendered, rendered.contains("supersedes conflicting parts of the original request"))
     }
 
+    /**
+     * A guard, not a regression: this passes on the head that carried the bug too, because its original is
+     * itself a directive, so asksOnly was already false and the concatenation raised the bar. It pins that a
+     * directive original still raises; [aQuestionThatIsThenCorrectedWithWorkRaisesTheImplementationBar] is the
+     * regression for the bar being read off the correction.
+     */
     @Test fun aCorrectionThatAddsWorkStillRaisesTheContract() {
         val runtime = FinishRuntime.create(
             null, "explain what Foo.kt does",
