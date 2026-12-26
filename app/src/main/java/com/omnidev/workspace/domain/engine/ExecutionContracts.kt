@@ -68,9 +68,15 @@ sealed class AgentEvent {
         val knownNotDispatched: Boolean? = null
     ) : AgentEvent()
     /**
-     * One model request whose response came back. Emitted where the response is in hand, so the
-     * count is calls that returned rather than usage notifications: the ordinary turn, the critic
-     * and the final render each land here once, and a request that never returned does not.
+     * One model request whose response came back, emitted where the response is in hand: the
+     * ordinary turn, the critic and compaction each land here once, and a request that never
+     * returned does not.
+     *
+     * What it is not, because the difference decides where a ceiling belongs: the final render
+     * makes no call of its own - renderVerifiedFinalContent hosts the critic and nothing else -
+     * task planning does not land here at all, and a turn that was retried lands once however
+     * many requests it took. A count of these is calls that returned, not requests made, so a
+     * ceiling on spend has to count the provider lambdas rather than these events.
      */
     data class ModelCall(
         val index: Int,
