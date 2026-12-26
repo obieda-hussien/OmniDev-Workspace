@@ -34,6 +34,15 @@ class RunState(
             field = value
         }
     private val acceptance = acceptance.map { it.trim() }.filter { it.isNotBlank() }
+
+    /**
+     * The user's live corrections, as they wrote them. Rendered instead of the concatenated goal so the
+     * original request is printed once and each correction once: the model used to receive the same
+     * instruction three times and answered by restating itself.
+     */
+    @Volatile private var followUps: List<String> = emptyList()
+
+    fun steer(items: List<String>) { followUps = items.map { it.trim() }.filter { it.isNotBlank() } }
     @Volatile private var declared: List<CriterionClaim> = emptyList()
     @Volatile private var lastRejection: String? = null
 
@@ -64,7 +73,10 @@ class RunState(
             } else {
                 appendLine("ORIGINAL USER REQUEST (immutable; verbatim; preserve every constraint after steering):")
                 appendLine(originalUserRequest.trim())
-                appendLine("CURRENT GOAL (updated by steering; distinct from the original request): " + normalizedGoal.take(GOAL_CHARS))
+                appendLine("CURRENT GOAL (the user's latest correction; it supersedes conflicting parts of the original request above):")
+                // A goal change that is not a live correction still has to be stated, or the model is
+                // told the goal changed and never shown what to.
+                appendLine((followUps.joinToString("\n").ifBlank { normalizedGoal }).take(GOAL_CHARS))
             }
             if (contract.enforce) appendLine("COMPLETION CONTRACT (what a 'completed' claim must prove): " + contract.summary)
             appendLine("PLAN:")

@@ -558,7 +558,9 @@ When improving: keep every other sentence, the structure, the language and the l
                 routingObjective else userMessage
             val objective = control.objective(original, revision)
             routingContext = objective.takeLast(8_000)
-            evidenceLedger.fin.setGoal(objective)
+            // The checks still run against the whole objective, but RUN STATE shows the original once and
+            // the correction once, instead of the original restated inside the goal as well.
+            evidenceLedger.fin.setGoal(objective, control.followUps(revision))
             taskSignals = IntentClassifier.analyze(objective)
             unresolvedToolFailure = null
             invalidBatches = 0
@@ -569,9 +571,8 @@ When improving: keep every other sentence, the structure, the language and the l
             runtimeBackends.allowRecovery()
             repetitionGuard = ToolRepetitionGuard(config.maxRepeatedToolCalls)
             stagnationDetector = AgentStagnationDetector(windowSize = 8, minIterationsBeforeAbort = 3, abortThreshold = 0.76f)
-            messages += ChatMessage(MessageRole.USER,
-                "Runtime continuation: apply the latest user corrections to the current task. Keep relevant completed work. " +
-                "Verify existing state before repeating actions. Discard superseded plans and partial drafts.")
+            // No second instruction here: the correction is already the user's own message, and RUN STATE
+            // carries the one rule that later corrections supersede earlier instructions.
             phase(AgentExecutionPhase.ANALYZE, "Applying user follow-up #$revision")
             send(AgentEvent.SteeringApplied(revision))
         }
