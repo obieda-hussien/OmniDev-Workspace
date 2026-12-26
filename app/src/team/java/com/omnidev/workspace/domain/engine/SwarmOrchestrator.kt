@@ -44,8 +44,21 @@ class SwarmOrchestrator(
     private val smartLearningBridge: com.omnidev.workspace.data.brain.SmartLearningBridge? = null,
     private val analyticsRepository: com.omnidev.workspace.data.repository.AnalyticsRepository? = null,
     private val teamStateStore: TeamStateEngine? = null,
-    private val allowRemoteTools: Boolean = true
+    private val allowRemoteTools: Boolean = true,
+    /**
+     * A ceiling on provider requests for the whole Team run, or null for none.
+     *
+     * One budget covers the planner, every worker and the synthesis, because they are one run: with a
+     * budget per worker, a team of six could spend six ceilings and no single place would know the
+     * total. It is null by default: a Team run is already bounded by its token hard limit and by each
+     * worker's iteration limit, and the arithmetic for a number here (planner + workers x their own
+     * limits + synthesis) is not the chat arithmetic, so choosing one without measuring it would stop
+     * legitimate team runs.
+     */
+    private val requestCeiling: Int? = null
 ) {
+    /** The one budget this team run answers to, shared by the planner, the workers and the synthesis. */
+    private val teamBudget = ProviderRequestBudget(requestCeiling)
 
     companion object {
         private const val MAX_SUBTASKS = 6
@@ -398,6 +411,14 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 teamFindings = teamFindings(task, completed, failed, completedToolEvidence)
             ) + recoveryNote?.let { "\n\n$it" }.orEmpty()
 
+            // The shared budget is spent: every worker from here would be refused its first request,
+            // so the team stops here rather than walking through the rest of the plan. Thrown, not
+            // returned: this is inside a local function, and the ceiling is an Error the run boundary
+            // catches, so it is never mistaken for a failed task.
+            teamBudget.ceiling()?.let { limit ->
+                if (teamBudget.spent()) throw ProviderRequestCeilingReached(limit, teamBudget.used())
+            }
+
             val workerPipeline = AgentPipeline(
                 toolManager = toolManager,
                 mcpRegistry = if (allowRemoteTools && (task.needsConnectedTools || mentionFocus.tools.isNotEmpty())) {
@@ -414,6 +435,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 memoryManager = memoryManager,
                 smartLearningBridge = smartLearningBridge,
                 analyticsRepository = analyticsRepository,
+                requestBudget = teamBudget,
                 beforeToolExecution = { call -> durable?.beforeTool(assignment, call); Unit },
                 toolCallEligibility = if (task.parallelSafe) ({ call ->
                     if (call.name == RunToolCatalog.DISCOVER.name || ToolBatchPolicy.isReadOnly(call)) null
@@ -1069,6 +1091,10 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
     ): CompletionResponse {
         var attempt = 0
         while (true) {
+            // The planner and the synthesis are provider requests like any other, so they count against
+            // the one team budget. A refusal is an Error, not an Exception: it must not be classified as
+            // a rate limit and retried.
+            teamBudget.recordOrRefuse()
             val started = System.currentTimeMillis()
             try {
                 val response = completionProvider(request)

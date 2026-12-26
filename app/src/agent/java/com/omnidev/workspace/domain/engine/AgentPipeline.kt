@@ -61,10 +61,14 @@ class AgentPipeline(
     private val toolEligibility: ((String) -> String?)? = null,
     private val toolCallEligibility: ((ToolCall) -> String?)? = null,
     private val taskStateStore: com.omnidev.workspace.domain.taskstate.TaskStateStore? = null,
-    private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null
+    private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null,
+    /**
+     * The run's request budget. Passed in when several pipelines answer to one ceiling - a Team run
+     * gives its workers and its synthesis the same budget - and created from [config] otherwise.
+     */
+    private val requestBudget: ProviderRequestBudget = ProviderRequestBudget(config.maxProviderRequests)
 ) {
     /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
-    private val requestBudget = ProviderRequestBudget(config.maxProviderRequests)
     private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
         requestBudget.recordOrRefuse()
         completionProvider(request)
@@ -256,8 +260,8 @@ When improving: keep every other sentence, the structure, the language and the l
         return try {
             if (steering == null) complete() else steering.reasoning(revision) { complete() }
         } catch (cap: ProviderRequestCeilingReached) {
-            // A ceiling, not a failed request: it ends the run with one sentence and does not retry.
-            onEvent(AgentEvent.Error(cap.report()))
+            // A ceiling, not a failed request: it ends the run with its own ending and does not retry.
+            onEvent(AgentEvent.CeilingReached(cap.ceiling, cap.used))
             null
         }
     }
@@ -293,6 +297,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 it.status == com.omnidev.workspace.domain.engine.completion.FinishStatus.COMPLETED && !it.verified
             } == true
         )
+        var factCheckSkipped = false
         suspend fun critique() = maybeCritique(
             draft = response.content,
             originalUserMessage = steering?.objective(userMessage, revision) ?: userMessage,
@@ -301,7 +306,8 @@ When improving: keep every other sentence, the structure, the language and the l
             totalTokensUsed = totalTokensUsed,
             ledger = criticLedger,
             onUsage = onUsage, onModelCall = onModelCall, onReflecting = onReflecting,
-            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection) && criticNeeded
+            enabled = evidenceLedger.fin.reflectionEnabled(config.enableSelfReflection) && criticNeeded,
+            onCeilingSkip = { factCheckSkipped = true }
         )
         val critiquedContent = when {
             runtimeBackends.hasBlocks() -> response.content + "\n\n" + runtimeBackends.reportSummary()
@@ -319,7 +325,9 @@ When improving: keep every other sentence, the structure, the language and the l
         val groundingNote = if (runtimeBackends.hasBlocks()) "" else evidenceLedger.groundingNote(
             display.content, toolResults.takeLast(256)
         )
-        return if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
+        val withNote =
+            if (groundingNote.isBlank()) display else display.copy(content = display.content + "\n\n" + groundingNote)
+        return withNote.copy(factCheckSkipped = factCheckSkipped)
     }
 
     /**
@@ -553,7 +561,7 @@ When improving: keep every other sentence, the structure, the language and the l
             configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
                 scopePath, permittedDefinitions, conversationHistory)
         } catch (cap: ProviderRequestCeilingReached) {
-            send(AgentEvent.Error(cap.report()))
+            send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
             return@channelFlow
         }
 
@@ -699,7 +707,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     onEvent = { send(it) }
                 )
             } catch (cap: ProviderRequestCeilingReached) {
-                send(AgentEvent.Error(cap.report()))
+                send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
                 return@channelFlow
             }
             if (prepared.compactionTokens > 0) {
@@ -964,7 +972,9 @@ When improving: keep every other sentence, the structure, the language and the l
                         completion = evidenceLedger.fin.report(),
                         protocolOnly = finalDisplay.protocolOnly,
                         failureReason = finalDisplay.failureReason,
-                        resumed = runIdentity?.resume != null
+                        resumed = runIdentity?.resume != null,
+                        requests = requestBudget.used(),
+                        factCheckSkipped = finalDisplay.factCheckSkipped
                     )
                 )
                 return false
@@ -1653,11 +1663,19 @@ When improving: keep every other sentence, the structure, the language and the l
         onUsage: suspend (Int) -> Unit,
         onModelCall: suspend (com.omnidev.workspace.domain.engine.TokenAccounting.Usage) -> Unit,
         onReflecting: suspend (Int) -> Unit,
-        enabled: Boolean = config.enableSelfReflection
+        enabled: Boolean = config.enableSelfReflection,
+        /** Called when the ceiling is what stopped the fact-check, so the answer can say so. */
+        onCeilingSkip: () -> Unit = {}
     ): String {
         if (!enabled || draft.isBlank()) return draft
         val remaining = config.tokenBudget?.minus(totalTokensUsed)
         if (remaining != null && remaining < CRITIC_MIN_REMAINING_BUDGET) return draft
+        // The ceiling is already spent, so the review cannot happen: saying "Reviewing result…" and
+        // then skipping it silently is the one thing this must not do.
+        if (requestBudget.spent()) {
+            onCeilingSkip()
+            return draft
+        }
 
         onReflecting(draft.length)
         val criticOutputBudget = minOf(
@@ -1701,8 +1719,9 @@ When improving: keep every other sentence, the structure, the language and the l
             throw cancelled
         } catch (cap: ProviderRequestCeilingReached) {
             // The answer is finished and the ceiling is spent, so the critic is skipped rather than
-            // fatal: the run keeps its answer and the request count in the run details shows why.
+            // fatal: the run keeps its answer and marks it as never fact-checked.
             recordAnalytics(criticRequest, null, started, true)
+            onCeilingSkip()
             null
         } catch (_: Exception) {
             recordAnalytics(criticRequest, null, started, true)

@@ -54,10 +54,12 @@ class ProviderRequestCapTest {
         ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
 
         assertEquals("the first turn was refused, not made", 1, provider.invocations)
-        val error = events.filterIsInstance<AgentEvent.Error>().single()
+        val stop = events.filterIsInstance<AgentEvent.CeilingReached>().single()
+        assertEquals("the ceiling it stopped at", 1, stop.ceiling)
+        assertEquals("and the requests it made, which is what the row shows", 1, stop.used)
         assertTrue(
-            "the run ends with the ceiling, in one sentence: ${error.message}",
-            error.message.contains("model-call ceiling")
+            "a ceiling is its own ending, not a failure with a terminal outcome",
+            events.filterIsInstance<AgentEvent.Error>().isEmpty()
         )
         assertTrue(
             "and no answer is presented as if the run finished",
@@ -74,9 +76,11 @@ class ProviderRequestCapTest {
         val provider = ScriptedProvider(
             listOf(
                 CompletionResponse("", listOf(ToolCall("write", "write_file", mapOf("path" to "/tmp/Out.kt")))),
-                CompletionResponse("I wrote /tmp/Out.kt with the new function."),
+                // The draft names a file the ledger never showed, which is what the critic gate reads
+                // as needing a check: the critic is wanted here, and the ceiling is what refuses it.
+                CompletionResponse("I wrote /tmp/Out.kt with the new function; see /tmp/Other.kt for the change."),
                 // If the ceiling leaves room for the critic it runs; if it does not, this is never used.
-                CompletionResponse("I wrote /tmp/Out.kt with the new function.")
+                CompletionResponse("I wrote /tmp/Out.kt with the new function; see /tmp/Other.kt for the change.")
             )
         )
         val events = AgentPipeline(
@@ -97,8 +101,44 @@ class ProviderRequestCapTest {
         )
         assertTrue(
             "and a spent ceiling at the critic does not end the run as a failure",
-            events.filterIsInstance<AgentEvent.Error>().none { it.message.contains("model-call ceiling") }
+            events.filterIsInstance<AgentEvent.CeilingReached>().isEmpty()
         )
+        assertTrue(
+            "and the answer says it was never fact-checked, because it was not",
+            answer.factCheckSkipped
+        )
+        assertEquals(
+            "the row counts the requests the run made, not the turns that returned",
+            3,
+            answer.requests
+        )
+        assertTrue(
+            "and the review is never announced, because it cannot happen",
+            events.filterIsInstance<AgentEvent.Reflecting>().isEmpty()
+        )
+    }
+
+    /**
+     * The row's number is the pipeline's own count. It has to be, because the ceiling sentence talks
+     * about requests: a run that showed returned calls beside a sentence about requests gave two
+     * numbers for one run.
+     */
+    @Test fun `the answer carries the request count the run actually made`() = runTest {
+        val provider = ScriptedProvider(
+            listOf(
+                CompletionResponse("", listOf(ToolCall("read", "read_file", mapOf("path" to "/tmp/Source.kt")))),
+                CompletionResponse("The file has two functions.")
+            )
+        )
+        val events = AgentPipeline(
+            Tools(),
+            completionProvider = { provider.respond(it) },
+            config = config(ceiling = 8)
+        ).execute("How many functions are in /tmp/Source.kt?", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
+
+        val answer = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
+        assertEquals("planning, the tool turn and the answer turn", 3, answer.requests)
+        assertEquals("and the provider was asked exactly that many times", provider.invocations, answer.requests)
     }
 
     /**
@@ -134,7 +174,7 @@ class ProviderRequestCapTest {
         assertTrue("the retry is not", !calls[1].failed)
         assertTrue(
             "and the run ends at the ceiling rather than making a third request",
-            events.filterIsInstance<AgentEvent.Error>().any { it.message.contains("model-call ceiling") }
+            events.filterIsInstance<AgentEvent.CeilingReached>().isNotEmpty()
         )
         assertTrue(
             "the retry was the request refused, which only holds if the failed attempt was counted: " +

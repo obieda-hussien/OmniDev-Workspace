@@ -15,6 +15,16 @@ data class AgentConfig(
      *
      * This is the lever the speed ceiling is measured with. It is deliberately not a count of
      * [AgentEvent.ModelCall], which counts turns that returned and misses retries and planning.
+     *
+     * The arithmetic behind a number, measured on the harness rather than estimated: planning is one
+     * request before any turn, every turn is one, a retried attempt is another, context compaction is
+     * another, and the critic is one after the answer. So a task with no tool round spends two, a task
+     * with one tool round spends three, and two rounds spend four; one retry or one compaction adds a
+     * fifth or sixth. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is set where a two-step task still has room
+     * for both. Headless repair and standing tasks pass null: they are bounded by their own task
+     * limits, and a ceiling that stops unattended work has nobody to explain itself to. The Lite
+     * flavor compiles no engine at all (its AgentPipeline is a compatibility boundary), so the ceiling
+     * has nothing to apply to there.
      */
     val maxProviderRequests: Int? = null,
     val contextWindowBuffer: Int = 4_096,
@@ -49,6 +59,12 @@ data class AgentConfig(
             enableSelfReflection = true
         )
         val INLINE = AgentConfig(maxIterations = 1, enableRetry = false, tokenBudget = 8_192)
+
+        /**
+         * The ceiling the interactive chat runs under. Eight is the first value that leaves a two-step
+         * task (four requests) room for a retry and a compaction; six stops it on the first hiccup.
+         */
+        const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 8
     }
 }
 
@@ -111,7 +127,17 @@ sealed class AgentEvent {
         val protocolOnly: Boolean = false,
         val failureReason: String? = null,
         /** True when this run resumed a saved task, so its counters cover this segment only. */
-        val resumed: Boolean = false
+        val resumed: Boolean = false,
+        /**
+         * Provider requests the run made, planning and retried attempts included. Zero when the
+         * pipeline kept no count, which is the case for a run built without a budget.
+         */
+        val requests: Int = 0,
+        /**
+         * True when the answer was published without its fact-check because the ceiling refused the
+         * critic. The answer still stands; the row says it was never checked.
+         */
+        val factCheckSkipped: Boolean = false
     ) : AgentEvent()
     data class Reflecting(val draftLength: Int) : AgentEvent()
 
@@ -120,5 +146,12 @@ sealed class AgentEvent {
      * shows that one sentence and records a failed run instead of an interruption checkpoint.
      */
     data class Error(val message: String, val terminal: TerminalOutcome? = null) : AgentEvent()
+    /**
+     * The run stopped at its own provider-request ceiling. This is its own ending, not an [Error] with
+     * a terminal outcome: a terminal outcome means the runtime failed at something, and this is the
+     * runtime keeping the limit it was given. [used] is the number of requests the run made, which is
+     * the number the row shows.
+     */
+    data class CeilingReached(val ceiling: Int, val used: Int) : AgentEvent()
     data class ContextCompaction(val summary: String) : AgentEvent()
 }

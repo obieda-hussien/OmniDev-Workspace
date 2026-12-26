@@ -20,6 +20,10 @@ class ProviderRequestBudget(private val ceiling: Int?) {
     /** The ceiling, or null when there is none. */
     fun ceiling(): Int? = ceiling
 
+    /** True when the next request would be refused. Asking first is what keeps a message honest. */
+    @Synchronized
+    fun spent(): Boolean = ceiling?.let { used >= it } ?: false
+
     /**
      * Records one request, or refuses it when the ceiling is already spent. Refusing before the
      * request is made is what makes this a ceiling rather than a report.
@@ -44,8 +48,6 @@ class ProviderRequestCeilingReached(
     val ceiling: Int,
     val used: Int
 ) : Error("the run stopped at the model-call ceiling ($used of $ceiling provider requests)") {
-    /** The sentence the run ends with. One line, and it says what was finished before it. */
-    fun report(): String =
-        "Stopped at the model-call ceiling: this run used all $ceiling model requests it was allowed. " +
-            "What is above is what it finished; nothing after this point was attempted."
+    /** The sentence the run ends with, in the words the ending and the conversation share. */
+    fun report(): String = RunEnding.ceilingReport(ceiling)
 }

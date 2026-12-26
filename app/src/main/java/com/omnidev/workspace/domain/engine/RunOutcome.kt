@@ -23,10 +23,16 @@ data class RunOutcome(val kind: Kind, val detail: String? = null) {
          */
         UNCONFIRMED_COMPLETED(RunEnding.COMPLETED, 0),
         INTERRUPTED(RunEnding.INTERRUPTED, 1),
-        FAILED(RunEnding.FAILED, 2),
+        /**
+         * The ceiling is a decided ending, so it outranks the generic interruption a cleanup path
+         * writes; a failure the runtime can name is more specific still, and a verified completion
+         * means the ceiling did not stop the run.
+         */
+        CEILING_REACHED(RunEnding.CEILING_REACHED, 2),
+        FAILED(RunEnding.FAILED, 3),
         /** A verified completion is the run's ending; a failure that arrives after it is post-run. */
-        COMPLETED(RunEnding.COMPLETED, 3),
-        STOPPED_BY_USER(RunEnding.STOPPED_BY_USER, 4)
+        COMPLETED(RunEnding.COMPLETED, 4),
+        STOPPED_BY_USER(RunEnding.STOPPED_BY_USER, 5)
     }
 
     val label: String get() = kind.label
@@ -40,6 +46,7 @@ data class RunOutcome(val kind: Kind, val detail: String? = null) {
          */
         fun assumedCompleted() = RunOutcome(Kind.UNCONFIRMED_COMPLETED)
         fun interrupted(detail: String? = null) = RunOutcome(Kind.INTERRUPTED, detail)
+        fun ceilingReached() = RunOutcome(Kind.CEILING_REACHED)
         fun stoppedByUser() = RunOutcome(Kind.STOPPED_BY_USER)
 
         /** A known cause is a failure the runtime can explain; without one the run was interrupted. */
