@@ -35,7 +35,8 @@ object SystemPowerTool {
             name = "system_power",
             description = "Control device power states. Actions: 'reboot', 'shutdown', 'recovery', 'bootloader', 'soft_reboot'. Requires Shizuku/Root.",
             parameters = listOf(
-                ToolParameter("action", "string", "The power action to perform.", required = true)
+                ToolParameter("action", "string", "The power action to perform.", required = true,
+                    allowedValues = listOf("reboot", "shutdown", "recovery", "bootloader", "soft_reboot"))
             )
         )
     )

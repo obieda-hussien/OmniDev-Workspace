@@ -34,7 +34,8 @@ object QualitySecurityTool {
             name = "quality_security_tool",
             description = "Run automated code review, web header vulnerability scans, app export risk analysis, and HTTP testing.",
             parameters = listOf(
-                ToolParameter("action", "string", "One of: code_review, scan_web_vulnerabilities, scan_app_vulnerabilities, run_http_test", required = true),
+                ToolParameter("action", "string", "One of: code_review, scan_web_vulnerabilities, scan_app_vulnerabilities, run_http_test", required = true,
+                    allowedValues = listOf("code_review", "scan_web_vulnerabilities", "scan_app_vulnerabilities", "run_http_test")),
                 ToolParameter("code", "string", "Source code text for action=code_review.", required = false),
                 ToolParameter("filename", "string", "Optional file name for action=code_review.", required = false),
                 ToolParameter("url", "string", "Target URL for web scan/test actions.", required = false),

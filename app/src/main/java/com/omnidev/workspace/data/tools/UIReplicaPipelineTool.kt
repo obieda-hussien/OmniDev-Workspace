@@ -227,7 +227,9 @@ QUALITY SCORING (0-100):
   • performance_score:  Code complexity and optimization indicators
 """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action", "string", "Action: capture_reference | validate_code | orchestrate_replica | analyze_components | get_interactive_map | detect_patterns | compare_iterations | get_metrics | clear_cache", true),
+                ToolParameter("action", "string", "Action: capture_reference | validate_code | orchestrate_replica | analyze_components | get_interactive_map | detect_patterns | compare_iterations | get_metrics | clear_cache", true,
+                    allowedValues = listOf("capture_reference", "validate_code", "orchestrate_replica", "analyze_components",
+                        "get_interactive_map", "detect_patterns", "compare_iterations", "get_metrics", "clear_cache")),
                 ToolParameter("package_name", "string", "Android package to launch before capture", false),
                 ToolParameter("target_language", "string", "Output language: compose|xml|java|react|flutter|swiftui|html", false),
                 ToolParameter("wait_ms", "string", "Delay after app launch (300-8000ms, default 1500)", false),
