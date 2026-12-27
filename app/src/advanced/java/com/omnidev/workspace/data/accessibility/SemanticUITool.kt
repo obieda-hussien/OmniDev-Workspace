@@ -107,8 +107,20 @@ Available actions:
 • swipe / tap_xy
 """.trimIndent(),
             parameters = listOf(
+                // Every action this tool resolves: the branches of the when below, `auto_enable` (handled
+                // before it), and the five routine_ actions RoutineUi dispatches. RoutineRunner derives
+                // those from RoutineStepKind and sends only WAIT and the four node actions - TOOL steps
+                // call their own tool, DECISION and USER pause before reaching this one.
                 ToolParameter("action", "string",
-                    "Requested action (see description above)", required = true),
+                    "Requested action (see description above)", required = true,
+                    allowedValues = listOf(
+                        "dump_tree", "get_summary", "click", "long_click", "type", "scroll", "find_element",
+                        "wait_for", "scroll_to", "smart_fill", "get_text", "describe", "verify", "chain",
+                        "back", "home", "recents", "swipe", "tap_xy", "tap_image", "force_click",
+                        "force_long_click", "force_type", "record_start", "record_stop", "macro_play",
+                        "macro_list", "auto_enable", "routine_wait", "routine_click", "routine_long_click",
+                        "routine_type", "routine_scroll"
+                    )),
                 ToolParameter("node_id", "string",
                     "Node ID from dump_tree (for example N3). Required for click, type, scroll, etc."),
                 ToolParameter("text", "string",
