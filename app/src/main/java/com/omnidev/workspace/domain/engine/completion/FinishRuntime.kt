@@ -222,7 +222,9 @@ class FinishRuntime private constructor(
         planner?.refresh()
         if (response.toolCalls.isEmpty()) return Step(response)
         val stable = response.copy(toolCalls = ids.stabilize(response.toolCalls))
-        val orderError = DeviceWorkflow.orderError(state.goal, ledger.snapshot(), stable.toolCalls)
+        val orderError = DeviceWorkflow.orderError(
+            state.goal, ledger.snapshot(), stable.toolCalls, state.userWords(), ledger.videoLinks()
+        )
         if (orderError != null) {
             return Step(stable, listOf(ChatMessage(MessageRole.ASSISTANT, stable.content, toolCalls = stable.toolCalls),
                 ChatMessage(MessageRole.TOOL, orderError, toolResults = stable.toolCalls.map {

@@ -56,6 +56,7 @@ class RunEvidenceLedger(
     private val readContentByCiteId = LinkedHashMap<String, ReadContentEvidence>()
     private var readContentChars = 0
     private val corpus = StringBuilder()
+    private val videoLinks = linkedSetOf<String>()
     private var seq = 0
 
     @Synchronized
@@ -142,6 +143,11 @@ class RunEvidenceLedger(
         // Only successful, non-empty tool output can confirm a file/path. Error and empty
         // outputs remain in the ledger but cannot validate a claimed read or listing.
         if (outcome == Outcome.OK) {
+            if (call.name == VideoRequest.SOCIAL &&
+                call.arguments["action"]?.trim()?.lowercase() in VIDEO_LINK_ACTIONS) {
+                LINK.findAll(output).forEach { videoLinks += it.value.trimEnd('.', ',', ')', '"', '\'') }
+                while (videoLinks.size > MAX_VIDEO_LINKS) videoLinks.remove(videoLinks.first())
+            }
             video?.observe(call, result)
             corpus.append('\n').append(output.take(MAX_OUTPUT_IN_CORPUS))
         }
@@ -165,6 +171,16 @@ class RunEvidenceLedger(
     fun snapshot(): List<EvidenceRef> = entries.map { e ->
         EvidenceRef(e.callId, e.seq, e.tool, e.target, e.outcome, e.kind, runId, workerId)
     }
+
+    /**
+     * The video links this run actually saw in a video result: a search hit or a get_info answer.
+     *
+     * Narrow on purpose. A link that appeared inside some other tool's output - a fetched page, a
+     * message body - was written by whoever wrote that page, and a run that plays it is acting on
+     * their argument rather than the user's.
+     */
+    @Synchronized
+    fun videoLinks(): Set<String> = videoLinks.toSet()
 
     /**
      * Compact id-bearing view for the per-turn RUN STATE block: the ids a model may cite, newest last,
@@ -480,6 +496,11 @@ class RunEvidenceLedger(
 
         private const val MAX_CORPUS_CHARS = 400_000
         private const val MAX_OUTPUT_IN_CORPUS = 60_000
+        private const val MAX_VIDEO_LINKS = 200
+
+        /** The two video actions whose own output is a video result this run may act on. */
+        private val VIDEO_LINK_ACTIONS = setOf("search_youtube", "get_info")
+        private val LINK = Regex("""https?://[^\s"'<>\]]+""")
         private const val MAX_READ_CONTENT_CHARS = 128 * 1024
         private const val MAX_READ_CONTENT_TOTAL_CHARS = 512 * 1024
         private const val MAX_READ_CONTENT_PROOFS = 200

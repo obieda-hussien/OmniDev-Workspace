@@ -12,11 +12,17 @@ import com.omnidev.workspace.data.model.ToolCall
 internal object VideoRequest {
     const val PACKAGE = "com.google.android.youtube"
     const val SOCIAL = "social_media_video"
+    private const val PLAY = "play"
     private val correction = Regex("""(?i)(?:(?:لا[،, ]+)?(?:ما?تستخدمش|بلاش|لا تستخدم)\s+(?:الاداة|الأداة|الاداه|الأداه|social_media_video)(?: دي)?|(?:do not|don't) use (?:that tool|social_media_video))(?:[،, .]+(?:اتحكم (?:في|فى) (?:تلفوني|تليفوني|الموبايل)|(?:use|control) my phone))?[.!؟ ]*""")
     private val phone = Regex("""(?i)(?:اتحكم (?:في|فى) (?:تلفوني|تليفوني|الموبايل)|(?:use|control) my phone)(?: instead)?[.!؟ ]*""")
     private val missed = Regex("""(?i)(?:مشوفتش|ماشوفتش|لسه مفتحتش|لسه مشوفتش|you didn't open|i still haven't seen)\s+(?:the )?(?:فيديو(?: ال?يوتيوب| يوتيوب)?|youtube video)(?: برد[هو])?[.!؟ ]*""")
     private val open = Regex("""(?i)\b(?:open|play|watch)\b|افتحه|شغله|افتح الفيديو|شغل الفيديو""")
     private val summary = Regex("""(?i)summari[sz]e|summary|ملخصه|لخصه|لخص الفيديو""")
+    /** A YouTube video id, so a link counts as the same video even when its tracking parameters differ. */
+    private val videoId = Regex(
+        """(?:https?://)?(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|shorts/|live/)|youtu\.be/)([\w-]{11})""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun resolve(current: String, history: List<ChatMessage>): String? {
         var device = false
@@ -49,6 +55,43 @@ internal object VideoRequest {
     fun needsSummary(goal: String) = summary.containsMatchIn(goal)
     fun tracked(goal: String) = DeviceWorkflow.youtubeSearch(goal) &&
         (deviceOnly(goal) || needsOpen(goal) || needsSummary(goal))
+
+    /**
+     * A play call is only for a link this conversation already has: the user's own words, or a video
+     * result this run produced (a search hit or a get_info answer). Not any tool output - a link that
+     * came from a fetched page was written by whoever wrote that page, and playing it would act on
+     * their argument rather than the user's.
+     */
+    fun unprovenancedPlay(calls: List<ToolCall>, userWords: String, videoLinks: Set<String>): String? {
+        for (call in calls) {
+            if (call.name != SOCIAL || call.arguments["action"]?.trim()?.lowercase() != PLAY) continue
+            val url = call.arguments["url"]?.trim().orEmpty()
+            if (url.isEmpty()) continue
+            if (seen(url, userWords) || videoLinks.any { same(it, url) }) continue
+            return "Nothing ran. The play action opens a link this conversation has not seen: " +
+                "${url.take(200).replace(Regex("[\\r\\n\\t]"), " ")} appears in neither the user's request " +
+                "nor a search_youtube or get_info result in this run. Search for it first, or ask the user for the link."
+        }
+        return null
+    }
+
+    /** The same video counts even when one side carries tracking parameters the other does not. */
+    private fun same(one: String, other: String): Boolean {
+        if (one.equals(other, ignoreCase = true)) return true
+        val oneId = videoId.find(one)?.groupValues?.get(1)
+        val otherId = videoId.find(other)?.groupValues?.get(1)
+        if (oneId != null && otherId != null) return oneId.equals(otherId, ignoreCase = true)
+        return bare(one).equals(bare(other), ignoreCase = true)
+    }
+
+    private fun bare(url: String) = url.substringBefore('?').substringBefore('#')
+
+    private fun seen(url: String, text: String): Boolean {
+        if (text.isBlank()) return false
+        if (text.contains(url, ignoreCase = true)) return true
+        val id = videoId.find(url)?.groupValues?.get(1) ?: return text.contains(bare(url), ignoreCase = true)
+        return text.contains(id, ignoreCase = true)
+    }
 
     fun blocked(goal: String, calls: List<ToolCall>): String? {
         if (!tracked(goal)) return null

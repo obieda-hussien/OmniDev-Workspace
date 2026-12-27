@@ -42,8 +42,15 @@ internal object DeviceWorkflow {
     fun followup(goal: String) = actionFollowup.matches(goal.trim()) ||
         goal.trim().substringAfterLast('،').trim().let { actionFollowup.matches(it) }
 
-    fun orderError(goal: String, evidence: List<EvidenceRef>, calls: List<com.omnidev.workspace.data.model.ToolCall>): String? {
+    fun orderError(
+        goal: String,
+        evidence: List<EvidenceRef>,
+        calls: List<com.omnidev.workspace.data.model.ToolCall>,
+        userWords: String,
+        videoLinks: Set<String>
+    ): String? {
         VideoRequest.blocked(goal, calls)?.let { return it }
+        VideoRequest.unprovenancedPlay(calls, userWords, videoLinks)?.let { return it }
         if (SpotifyPlayback.requested(goal) != null && calls.any {
                 it.name == "media_control" && it.arguments["action"]?.lowercase() in setOf("play", "toggle", "next", "previous")
             }) return "A generic media command cannot select the requested song. Use the Spotify search UI and verify with media_control info."

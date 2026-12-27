@@ -51,10 +51,10 @@ class VideoRequestTest {
         val wrong = ToolCall("1", "app_manager_tool", mapOf("action" to "launch_app", "packageName" to "example.other"))
         val right = wrong.copy(arguments = wrong.arguments + ("packageName" to VideoRequest.PACKAGE))
         val service = ToolCall("2", VideoRequest.SOCIAL, mapOf("action" to "search_youtube"))
-        assertNotNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(wrong)))
-        assertNotNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(right, service)))
-        assertNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(right)))
-        assertNull(DeviceWorkflow.orderError(goal, emptyList(), listOf(service)))
+        assertNotNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(wrong), phone, emptySet()))
+        assertNotNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(right, service), phone, emptySet()))
+        assertNull(DeviceWorkflow.orderError(phone, emptyList(), listOf(right), phone, emptySet()))
+        assertNull(DeviceWorkflow.orderError(goal, emptyList(), listOf(service), goal, emptySet()))
     }
 
     @Test fun launchAndResultsAreInsufficientUntilMatchingPlayerAndContent() {
