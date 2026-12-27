@@ -726,8 +726,8 @@ jobs:
             echo "::error::Admin APK carries versionCode $version_code but this run is $GITHUB_RUN_NUMBER. An APK whose name and version disagree installs as a downgrade failure on his phone."
             exit 1
           fi
-          if [[ "$version_name" != "1.0.$GITHUB_RUN_NUMBER"* ]]; then
-            echo "::error::Admin APK carries versionName $version_name but this run is 1.0.$GITHUB_RUN_NUMBER."
+          if [[ "$version_name" != "0.1.$GITHUB_RUN_NUMBER"* ]]; then
+            echo "::error::Admin APK carries versionName $version_name but this run is 0.1.$GITHUB_RUN_NUMBER."
             exit 1
           fi
           # The manifest carries the variant suffix; the file name he reads does not.

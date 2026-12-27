@@ -1,6 +1,6 @@
 # OmniDev Workspace modularization roadmap
 
-> **Proposed design, September 29, 2026.** `settings.gradle.kts` currently includes only `:app`. Five flavors (`lite/norm/pro/oem/admin`) and shared sources (`liteNorm/proOem/proOemAdmin`) exist today. The diagram is a possible target, not the current module layout. See [current architecture](PROJECT_ARCHITECTURE.md) and [repository counts](README.md#repository-size-and-source-statistics).
+> **Proposed design, September 29, 2026.** `settings.gradle.kts` currently includes only `:app`. Five flavors (`lite/norm/pro/oem/admin`) and shared sources (`liteNorm/proOem/proOemAdmin`) exist today. The diagram is a possible target, not the current module layout. See [current architecture](PROJECT_ARCHITECTURE.md) and [repository counts](docs/REPOSITORY_STATS.md).
 
 ## Motivation
 
