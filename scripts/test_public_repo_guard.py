@@ -74,7 +74,7 @@ class AdminDeliveryWorkflowGuardTest(unittest.TestCase):
 
     def test_a_weakened_condition_is_refused(self):
         text = self.text().replace(
-            "    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}",
+            "    if: ${{ github.event.workflow_run.head_branch == 'main' }}",
             "    if: ${{ true }}",
             1,
         )
