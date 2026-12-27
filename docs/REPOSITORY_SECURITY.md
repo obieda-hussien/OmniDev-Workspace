@@ -1,12 +1,12 @@
-# Repository access and proprietary source protection
+# Repository access and source protection
 
-OmniDev Workspace is proprietary and intentionally hosted as a **public GitHub repository** at the owner's request. [LICENSE.md](../LICENSE.md) reserves rights in original material while preserving applicable third-party and platform permissions. [SECURITY.md](../SECURITY.md) addresses application vulnerability reports; this document addresses the repository itself.
+OmniDev Workspace is licensed under the Apache License 2.0 and hosted as a **public GitHub repository**. [LICENSE.md](../LICENSE.md) records the licence and the change from the earlier proprietary notice; third-party and platform permissions are preserved. [SECURITY.md](../SECURITY.md) addresses application vulnerability reports; this document addresses the repository itself.
 
 ## What public hosting permits
 
 Anyone who can reach the public repository can read published files and obtain copies by Git clone, archive download or GitHub fork. GitHub's [Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) include viewing and on-platform forking permissions for public content. An ownership notice cannot disable those platform rights. There is no public-repository setting that makes the complete published source unreadable to others.
 
-Public source visibility does not grant an additional general open-source license. Reuse, redistribution, resale and relicensing of original material require an applicable permission. Separately licensed libraries retain their own grants. Copyright/permissions govern allowed uses; they are not technical copy prevention. Copies already obtained cannot be recalled through upstream settings.
+The Apache License 2.0 grants use, modification and redistribution of original material, including commercially, provided the notices are kept. It grants no rights to the project's name or marks. Separately licensed libraries retain their own grants. Licence terms govern allowed uses; they are not technical copy prevention. Copies already obtained cannot be recalled through upstream settings.
 
 Public Actions logs, artifacts, comments, releases and source history must be treated as published information. Never put credentials, signing material, user data or confidential configuration in them. Masking known secrets cannot make an arbitrary diagnostic safe to publish.
 
@@ -49,7 +49,7 @@ The following settings were applied and read back on **8 October 2026**. They ar
 
 The branch ruleset uses **zero required approving reviews** because the owner is currently the only human maintainer and cannot approve a PR authored as that same account. This does not grant anyone write access. It retains the owner's automated PR/merge workflow while requiring a PR record and the quick security gate. It does not claim a second-person review. Full Android CI is not a required branch check; its results must still be assessed for application changes. A repository administrator can manage rulesets; rules are not a defense against an already compromised owner account.
 
-The interaction restriction is temporary: GitHub reports six months remaining from the 8 October 2026 review. It must be renewed at expiry. The separate collaborators-only PR/issue creation policies persist until changed. This task does not install a privileged auto-renewal bot or create new credentials.
+The interaction restriction was temporary and has since been lifted: on **27 December 2026** the owner removed it, so comments, issues and outside pull-request creation are no longer restricted by it. The rows above record the settings as they stood at the 8 October 2026 review. Outside pull requests remain closed by the written policy in [CONTRIBUTING.md](../CONTRIBUTING.md) rather than by a GitHub restriction. No privileged auto-renewal bot was installed and no new credentials were created.
 
 ## Workflow defense in depth
 
