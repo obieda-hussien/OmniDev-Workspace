@@ -1,0 +1,156 @@
+name: Admin delivery
+
+# A delivery may never hold the group that builds. A slow upload, a rejected document or an
+# environment waiting on a person must cost an APK notification, not the next build - and once
+# the delivery shared Android CI's concurrency group, a five-minute upload timeout kept main
+# from building at all. This workflow runs after the build completes, reads the APK the build
+# kept, and sends it. Nothing here builds anything.
+
+on:
+  workflow_run:
+    workflows: ["Android CI"]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: admin-delivery-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  JAVA_VERSION: "17"
+  ANDROID_BUILD_TOOLS: "35.0.0"
+
+jobs:
+  deliver:
+    name: Send the Admin APK to Telegram
+    # Only a build that succeeded has an APK worth sending, and only on main, where the secrets
+    # and the environment exist.
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # A shape constraint, not a protection: `copilot` carries no protection rules, so this name
+    # holds nothing back by itself. It is required so that a second delivery path cannot be added
+    # without the public-repo guard being changed and read.
+    environment: copilot
+    steps:
+      - name: Download the Admin APK the build kept
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: omni-admin-*
+          path: ${{ runner.temp }}/admin
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Read the build's delivery manifest
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit)"
+          if [[ -z "$manifest" ]]; then
+            echo "::error::The build did not keep a delivery manifest, so there is nothing to describe. The APK is still in the build run's artifacts."
+            exit 1
+          fi
+          apk="$(find "$RUNNER_TEMP/admin" -name '*.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "::error::The build kept a manifest but no APK; nothing to send."
+            exit 1
+          fi
+          local_size="$(stat -c '%s' "$apk")"
+          manifest_size="$(jq -r '.size' "$manifest")"
+          if [[ "$local_size" != "$manifest_size" ]]; then
+            echo "::error::The kept APK is $local_size bytes but the build recorded $manifest_size."
+            exit 1
+          fi
+          sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
+          manifest_sha="$(jq -r '.sha256' "$manifest")"
+          if [[ "$sha" != "$manifest_sha" ]]; then
+            echo "::error::The kept APK hashes to $sha but the build recorded $manifest_sha."
+            exit 1
+          fi
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "Kept APK verified: $local_size bytes, SHA-256 $sha"
+
+      - name: Send the Admin APK to the configured Telegram chat
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APK_PATH: ${{ steps.manifest.outputs.apk }}
+          MANIFEST_PATH: ${{ steps.manifest.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          for required in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+            if [[ -z "${!required:-}" ]]; then
+              echo "::error::Missing $required in the copilot environment secrets; the Admin APK was kept but not delivered."
+              exit 1
+            fi
+          done
+
+          response="$RUNNER_TEMP/telegram-send-document.json"
+          filename="$(jq -r '.filename' "$MANIFEST_PATH")"
+          mime="$(jq -r '.mime' "$MANIFEST_PATH")"
+          label="$(jq -r '.label' "$MANIFEST_PATH")"
+          note="$(jq -r '.note' "$MANIFEST_PATH")"
+          format="$(jq -r '.format' "$MANIFEST_PATH")"
+          mode="$(jq -r '.mode' "$MANIFEST_PATH")"
+          tests="$(jq -r '.tests' "$MANIFEST_PATH")"
+          sha="$(jq -r '.sha' "$MANIFEST_PATH")"
+          branch="$(jq -r '.branch' "$MANIFEST_PATH")"
+          run_number="$(jq -r '.runNumber' "$MANIFEST_PATH")"
+          apk_sha="$(jq -r '.apkSha256' "$MANIFEST_PATH")"
+          local_size="$(stat -c '%s' "$APK_PATH")"
+
+          if [[ "$tests" != "success" ]]; then
+            echo "::warning::The Admin APK is a TEST-ONLY build: unit tests finished with ${tests}."
+          fi
+          echo "Uploading Admin document: $filename"
+          echo "Local size: $local_size bytes"
+          echo "APK SHA-256: $apk_sha"
+
+          upload() {
+            curl --silent --show-error --fail --connect-timeout 20 --max-time 900 \
+              --output "$response" \
+              --form-string "chat_id=$TELEGRAM_CHAT_ID" \
+              --form "document=@${APK_PATH};filename=${filename};type=${mime}" \
+              --form-string "caption=OmniDev Admin • ${label} • run #${run_number} • branch ${branch} • tests: ${tests} • ${note} • ${format} • ${sha} • APK SHA-256: ${apk_sha}" \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
+          }
+
+          uploaded=0
+          for attempt in 1 2; do
+            started=$SECONDS
+            if upload; then
+              echo "  upload attempt $attempt of 2 succeeded after $((SECONDS - started))s"
+              uploaded=1
+              break
+            else
+              rc=$?
+              echo "::warning::Telegram upload attempt $attempt of 2 failed after $((SECONDS - started))s (curl exit $rc)"
+              if [[ "$attempt" == 1 ]]; then sleep 15; fi
+            fi
+          done
+          if [[ "$uploaded" != 1 ]]; then
+            echo "::error::Telegram document upload failed on both attempts; the Admin APK is kept as the artifact of build run ${run_number}."
+            exit 1
+          fi
+
+          if ! jq -e '.ok == true' "$response" >/dev/null; then
+            echo "::error::Telegram API rejected the Admin document; verify bot permissions, private chat ID and file-size limits."
+            jq -c '{ok, error_code, description}' "$response" >&2 || true
+            exit 1
+          fi
+
+          remote_size="$(jq -r '.result.document.file_size // 0' "$response")"
+          if [[ "$remote_size" != "$local_size" ]]; then
+            echo "::error::Telegram uploaded file size mismatch: local=$local_size remote=$remote_size"
+            exit 1
+          fi
+
+          echo "Admin APK delivered privately via Telegram in ${mode} mode; verified ${remote_size} bytes; the build run keeps a copy as its artifact."

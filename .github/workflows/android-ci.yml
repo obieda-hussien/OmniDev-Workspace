@@ -584,7 +584,10 @@ jobs:
           retention-days: 14
 
   admin-release-telegram:
-    name: Private Admin Release (Telegram)
+    # The delivery itself lives in .github/workflows/admin-delivery.yml, which runs after this
+    # workflow completes: a delivery may never hold the group that builds. This job builds the
+    # Admin APK, verifies it and keeps it, and the delivery workflow sends the file it kept.
+    name: Private Admin Release (build and keep)
     # Secrets are never exposed to PRs or unlisted branch pushes.
     # A maintainer may explicitly dispatch a trusted repository branch for private testing.
     # A test failure must not silently skip a PRIVATE Admin test APK.
@@ -777,6 +780,33 @@ jobs:
       - name: Prepare single-file Admin Telegram delivery
         run: python3 .github/scripts/package-admin-delivery.py
 
+      - name: Write the delivery manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Everything the delivery workflow needs to describe this build, written by the run that
+          # built it: the sending run has its own number, so nothing here may be recomputed there.
+          manifest="$RUNNER_TEMP/admin-delivery.json"
+          jq -n \
+            --arg file "$ADMIN_DELIVERY_FILE" \
+            --arg filename "$ADMIN_DELIVERY_FILENAME" \
+            --arg mime "$ADMIN_DELIVERY_MIME" \
+            --arg sha256 "$ADMIN_DELIVERY_SHA256" \
+            --arg apkSha256 "$ADMIN_APK_SHA256" \
+            --arg label "$ADMIN_VERSION_LABEL" \
+            --arg note "$ADMIN_DELIVERY_NOTE" \
+            --arg format "$ADMIN_DELIVERY_FORMAT" \
+            --arg mode "$ADMIN_SIGNING_MODE" \
+            --arg tests "$OMNI_TESTS_RESULT" \
+            --arg sha "${GITHUB_SHA:0:12}" \
+            --arg branch "$GITHUB_REF_NAME" \
+            --arg runNumber "$GITHUB_RUN_NUMBER" \
+            --arg size "$(stat -c '%s' "$ADMIN_DELIVERY_FILE")" \
+            '{filename:$filename, mime:$mime, sha256:$sha256, apkSha256:$apkSha256,
+              label:$label, note:$note, format:$format, mode:$mode, tests:$tests,
+              sha:$sha, branch:$branch, runNumber:$runNumber, size:($size|tonumber)}' > "$manifest"
+          echo "ADMIN_DELIVERY_MANIFEST=$manifest" >> "$GITHUB_ENV"
+
       - name: Keep the Admin APK as an artifact before delivery
         # A delivery that fails must cost a notification, not the build. The file is kept here
         # first, so a slow or rejected upload can never leave the APK existing nowhere - the
@@ -784,75 +814,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: omni-admin-${{ env.ADMIN_VERSION_LABEL }}-${{ github.run_number }}
-          path: ${{ env.ADMIN_DELIVERY_FILE }}
+          path: |
+            ${{ env.ADMIN_DELIVERY_FILE }}
+            ${{ env.ADMIN_DELIVERY_MANIFEST }}
           retention-days: 14
           if-no-files-found: error
-
-      - name: Send Admin APK or ZIP to configured Telegram chat
-        shell: bash
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          set -euo pipefail
-          response="$RUNNER_TEMP/telegram-send-document.json"
-          sha_short="${GITHUB_SHA:0:12}"
-          local_size="$(stat -c '%s' "$ADMIN_DELIVERY_FILE")"
-
-          if [[ "${OMNI_TESTS_RESULT}" != "success" ]]; then
-            echo "::warning::The Admin APK is a TEST-ONLY build: unit tests finished with ${OMNI_TESTS_RESULT}."
-          fi
-          echo "Uploading Admin document: $ADMIN_DELIVERY_FILENAME"
-          echo "Local size: $local_size bytes"
-          echo "APK SHA-256: $ADMIN_APK_SHA256"
-          echo "Document SHA-256: $ADMIN_DELIVERY_SHA256"
-
-          # A 40 MB upload to Telegram has taken over five minutes on this network, and the old
-          # bound of 300 seconds turned that into a lost build. Fifteen minutes per attempt, two
-          # attempts, and the elapsed time printed for each - so a slow send finishes and a real
-          # failure says how long it waited before giving up.
-          upload() {
-            curl --silent --show-error --fail --connect-timeout 20 --max-time 900 \
-              --output "$response" \
-              --form-string "chat_id=$TELEGRAM_CHAT_ID" \
-              --form "document=@${ADMIN_DELIVERY_FILE};filename=${ADMIN_DELIVERY_FILENAME};type=${ADMIN_DELIVERY_MIME}" \
-              --form-string "caption=OmniDev Admin • ${ADMIN_VERSION_LABEL} • run #${GITHUB_RUN_NUMBER} • branch ${GITHUB_REF_NAME} • tests: ${OMNI_TESTS_RESULT} • $ADMIN_DELIVERY_NOTE • $ADMIN_DELIVERY_FORMAT • ${sha_short} • APK SHA-256: ${ADMIN_APK_SHA256} • Document SHA-256: ${ADMIN_DELIVERY_SHA256}" \
-              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
-          }
-
-          uploaded=0
-          for attempt in 1 2; do
-            started=$SECONDS
-            if upload; then
-              echo "  upload attempt $attempt of 2 succeeded after $((SECONDS - started))s"
-              uploaded=1
-              break
-            else
-              rc=$?
-              echo "::warning::Telegram upload attempt $attempt of 2 failed after $((SECONDS - started))s (curl exit $rc)"
-              if [[ "$attempt" == 1 ]]; then sleep 15; fi
-            fi
-          done
-
-          if [[ "$uploaded" != 1 ]]; then
-            echo "::error::Telegram document upload failed on both attempts; the Admin APK is kept as the workflow artifact of this run."
-            exit 1
-          fi
-
-          if ! jq -e '.ok == true' "$response" >/dev/null; then
-            echo "::error::Telegram API rejected the Admin document; verify bot permissions, private chat ID and file-size limits."
-            jq -c '{ok, error_code, description}' "$response" >&2 || true
-            exit 1
-          fi
-
-          remote_size="$(jq -r '.result.document.file_size // 0' "$response")"
-          if [[ "$remote_size" != "$local_size" ]]; then
-            echo "::error::Telegram uploaded file size mismatch: local=$local_size remote=$remote_size"
-            exit 1
-          fi
-
-          echo "Admin APK delivered privately via Telegram in $ADMIN_SIGNING_MODE mode; verified $remote_size bytes; a copy is kept as the workflow artifact of this run."
-
 
   pipeline-summary:
     name: Pipeline Summary
