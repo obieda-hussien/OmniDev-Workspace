@@ -44,11 +44,20 @@ class NotificationWakeAfterKillTest {
                 NotificationAutopilot.setDiscovery(true)
 
                 // The production arm path accepts only a current candidate observed by the listener.
+                //
+                // No `-W`: it makes `am start` wait for the activity to reach RESUMED, and on a slow
+                // emulator that wait never returned - run 52099307256 sat in it for the script's whole
+                // 300-second bound and the proof came back inconclusive instead of saying where it
+                // stopped. The wait it was doing is already below, bounded, and it is the stronger
+                // evidence: the candidate is read from the listener, not from a launch result.
                 val launch = instrumentation.uiAutomation.executeShellCommand(
-                    "am start -W -n com.whatsapp/.PostConversation --es conversation $conversation --es text seed"
+                    "am start -n com.whatsapp/.PostConversation --es conversation $conversation --es text seed"
                 )
                 val result = ParcelFileDescriptor.AutoCloseInputStream(launch).bufferedReader().use { it.readText() }
-                assertTrue(result, result.contains("Status: ok"))
+                assertTrue(
+                    "The stand-in conversation did not start: $result",
+                    !result.contains("Error") && !result.contains("Exception"),
+                )
                 val candidate = withTimeout(20_000) {
                     NotificationAutopilot.state.first { status ->
                         status.candidates.any { it.conversationKey == digest && it.label == "Instinct" }
