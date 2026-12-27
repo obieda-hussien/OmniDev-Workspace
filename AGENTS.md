@@ -44,9 +44,9 @@ Review current open PRs again when claiming work because this snapshot can chang
 
 ## Queue and integration baseline
 
-Read 00_INTEGRATION_ORDER.md first, then prompts 01 through 08 for the appropriate repository. Completed SDK phases do not create new SDK work. Consumer gaps must cite source evidence. PaymentVault is a Workspace-native addendum and is excluded from extension IPC.
+Read docs/prompts/00_INTEGRATION_ORDER.md first, then prompts 01 through 08 for the appropriate repository. Completed SDK phases do not create new SDK work. Consumer gaps must cite source evidence. PaymentVault is a Workspace-native addendum and is excluded from extension IPC.
 
-The Oct 1 Codex task about Omni-launcher made no code change and ended with an unanswered scope question. It reserves no files. Current launcher code must still be reconciled independently. 07_OmniPriceWatch_PROMPT.md is queued design input. No PriceWatch repository is established in this review.
+The Oct 1 Codex task about Omni-launcher made no code change and ended with an unanswered scope question. It reserves no files. Current launcher code must still be reconciled independently. docs/prompts/07_OmniPriceWatch_PROMPT.md is queued design input. No PriceWatch repository is established in this review.
 
 Before handing off, record changed files, checks, remaining acceptance work and the next owner in the PR. Contributors implement scoped changes. The coordinating reviewer reviews integration and resolves overlap before merge.
 
