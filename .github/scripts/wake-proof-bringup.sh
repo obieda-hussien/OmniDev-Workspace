@@ -66,6 +66,21 @@ probe_uiautomation() {
   return 1
 }
 
+# The seed instrumentation is bounded on its own. The generic 90-second adb bound used to cover it
+# too, and the test's own waits add up to about 50 seconds before emulator slowness - so a working
+# seed was killed mid-run, the app process died with it, and the teardown crash that followed was
+# read as the cause. Every failing run arrived at exactly 90 seconds, which is the tell.
+seed_timed_out() {
+  local elapsed="${1:-0}" limit="${2:-0}" seed="${3-}"
+  (( elapsed >= limit )) && ! grep -q '^OK (' <<< "$seed"
+}
+
+seed_timed_out_line() {
+  local elapsed="${1:-0}" limit="${2:-0}" phase="${3:-unknown}" reached="${4:-none}"
+  printf '::error title=Notification wake seed::the seed did not finish within its %s-second bound (elapsed %ss, phase %s, last instrumentation status %s); the proof is inconclusive, not a failed wake\n' \
+    "$limit" "$elapsed" "$phase" "$reached"
+}
+
 uiautomation_unavailable_line() {
   printf '::error title=Notification wake device::the device never offered UiAutomation, so the notification wake was NOT tested; the emulator is the failure, not the app\n'
 }
@@ -155,6 +170,25 @@ self_test() {
     $'ERROR: could not get idle state.'
   probe_check not-ready 'an empty probe' ''
   probe_check not-ready 'a missing device' 'error: device offline'
+
+  # The seed's own bound: a run that used its whole budget without a result is inconclusive, and a
+  # result that arrived inside the budget is never overridden by the clock.
+  bound_check() {
+    expected="$1"
+    label="$2"
+    total=$((total + 1))
+    if seed_timed_out "$3" "$4" "$5"; then got=timed-out; else got=in-budget; fi
+    if [[ "$got" != "$expected" ]]; then
+      echo "self-test: $label was classified as $got, expected $expected" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  bound_check timed-out 'a seed that used its whole bound without a result' \
+    300 300 $'INSTRUMENTATION_STATUS_CODE: 1'
+  bound_check in-budget 'a seed that finished inside its bound' \
+    299 300 $'INSTRUMENTATION_STATUS_CODE: 1'
+  bound_check in-budget 'a seed that reported a result at the bound' \
+    300 300 $'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)'
 
   # The trap the structural rule has to survive: every seed carries the app's package name in
   # its status lines, so a crashed run that never reached the app still mentions it.

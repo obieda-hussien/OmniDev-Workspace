@@ -17,6 +17,11 @@ set -Eeuo pipefail
 # forever. A timeout turns that into a failure with a line number in the log.
 adbq() { timeout 90 adb "$@"; }
 
+# The seed instrumentation is the one adb call that legitimately runs for minutes: it starts the
+# app, waits for the notification listener to bind, launches the stand-in and waits for its
+# candidate. 90 seconds killed it mid-run on slower boots, so it gets its own bound.
+SEED_TIMEOUT_SECONDS="${OMNI_SEED_TIMEOUT_SECONDS:-300}"
+
 # Classifies each seed attempt so an emulator that never came up is never reported as an
 # app that did not wake. Its own --self-test runs in Run Quality and at the top of this job.
 source "$(dirname "${BASH_SOURCE[0]}")/wake-proof-bringup.sh"
@@ -139,10 +144,25 @@ for attempt in 1 2; do
     seed='INSTRUMENTATION_RESULT: shortMsg=Process crashed.'
     runtime='java.lang.IllegalStateException: UiAutomation not connected, UiAutomation@0[id=-1, flags=0]'
   else
-    seed=$(adbq shell am instrument -w -r -e class "$test_class" -e phase seed \
-      -e conversation "$conversation" "$runner" 2>&1 || true)
+    # The instrumentation gets its own bound, well above the test's own worst case (~50s of
+    # internal waits before emulator slowness). The generic 90-second adb bound used to cover this
+    # call too, and killing it mid-run produced a teardown crash that read as the cause.
+    seed_started=$SECONDS
+    seed=$(timeout "$SEED_TIMEOUT_SECONDS" adb shell am instrument -w -r -e class "$test_class" \
+      -e phase seed -e conversation "$conversation" "$runner" 2>&1 || true)
+    seed_elapsed=$((SECONDS - seed_started))
     printf '%s\n' "$seed"
+    printf '  seed attempt %s: phase seed, elapsed %ss of a %ss bound\n' \
+      "$attempt" "$seed_elapsed" "$SEED_TIMEOUT_SECONDS"
     runtime=$(timeout 30 adb logcat -d -s AndroidRuntime || true)
+    if seed_timed_out "$seed_elapsed" "$SEED_TIMEOUT_SECONDS" "$seed"; then
+      # Not the app and not the device: our own bound fired before the test could report. Say so
+      # with the numbers, because the number is the diagnosis.
+      seed_timed_out_line "$seed_elapsed" "$SEED_TIMEOUT_SECONDS" seed \
+        "$(grep -m1 '^INSTRUMENTATION_STATUS_CODE' <<< "$seed" || echo 'none')"
+      printf 'the seed used its whole %ss bound without a result\n' "$SEED_TIMEOUT_SECONDS" > "$bringup_file"
+      exit 1
+    fi
   fi
   case "$(classify_seed "$seed" "$runtime")" in
     seed-ok)
