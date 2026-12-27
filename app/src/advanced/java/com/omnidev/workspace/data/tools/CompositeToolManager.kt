@@ -276,7 +276,6 @@ class CompositeToolManager(
             addAll(AdvancedFileTools.getToolDefinitions())
             addAll(OmniCoreAgentTool.getToolDefinitions())
             addAll(AgentRuntimeTool.getToolDefinitions())
-            addAll(TermuxEnvironmentBridge.getToolDefinitions())
             addAll(PythonRuntimeManager.getToolDefinitions())
             addAll(LauncherControlTool.getToolDefinitions())
             addAll(WidgetGeneratorTool.getToolDefinitions())
@@ -1117,7 +1116,6 @@ class CompositeToolManager(
             }
 
             // ── Termux bridge & Python tools ──
-            "termux_bridge" -> TermuxEnvironmentBridge.executeTool(arguments)
             "python_runtime" -> {
                 val action = arguments["action"] ?: return missingArg("action")
                 PythonRuntimeManager.execute(action = action, args = arguments)

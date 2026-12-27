@@ -14,6 +14,8 @@ class RoutineRunner(
     private val onRun: (RoutineRun) -> Unit = {}
 ) {
     companion object {
+        /** Retired as a model-facing tool; kept here only so a saved step can say what replaced it. */
+        internal const val RETIRED_TERMUX_BRIDGE = "termux_bridge"
         private val lock = Mutex()
         private val active = java.util.concurrent.ConcurrentHashMap<String, RoutineRun>()
         @Volatile private var requestedPause = false
@@ -63,6 +65,15 @@ class RoutineRunner(
                 if (requestedPause || step.kind in setOf(RoutineStepKind.DECISION, RoutineStepKind.USER)) {
                     return publish(cursor.copy(status = RoutineRunStatus.PAUSED,
                         reason = if (requestedPause) "User requested takeover" else step.label))
+                }
+                // termux_bridge is no longer a tool. A saved step that still names it is not silently
+                // dropped and not guessed at: its actions (rish_*, session_*, apktool, jadx) do not map
+                // one-to-one onto agent_runtime, so the run stops here and names the replacement.
+                if (step.kind == RoutineStepKind.TOOL && step.tool == RETIRED_TERMUX_BRIDGE) {
+                    return publish(cursor.copy(status = RoutineRunStatus.PAUSED,
+                        reason = "${step.label}: this step uses termux_bridge, which is no longer a tool. " +
+                            "Replace it with agent_runtime - shell_script, python_run, node_run, pkg_install, " +
+                            "pip_install, npm_install or the git_ actions - then start a new run."))
                 }
                 cursor = publish(cursor.copy(inFlight = true))
                 val result = withTimeout(step.timeoutMs + 2_000) {

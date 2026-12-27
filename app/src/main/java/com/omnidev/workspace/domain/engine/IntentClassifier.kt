@@ -676,7 +676,7 @@ object IntentClassifier {
     private val CODE_TOOLS = setOf(
         "read_file", "read_file_lines", "write_file", "create_file", "patch_file", "patch_file_content",
         "list_files", "delete_file", "mkdir", "search_codebase", "grep_code",
-        "execute_terminal_command", "agent_runtime", "direct_terminal", "termux_bridge",
+        "execute_terminal_command", "agent_runtime", "direct_terminal",
         "advanced_terminal", "setup_build_environment", "python_runtime", "git_manager",
         "package_installer", "quality_security", "execution_diagnostics", "skill_manager"
     )
