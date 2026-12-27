@@ -238,7 +238,7 @@ def trusted_admin_delivery_workflow(rel: str, text: str) -> bool:
         "    types: [completed]",
         "    branches: [main]",
         "    environment: copilot",
-        "    if: ${{ github.event.workflow_run.head_branch == 'main' }}",
+        "    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}",
     )
     lines = text.splitlines()
     if not all(line in lines for line in required_lines):
