@@ -499,9 +499,20 @@ object PackageInstallerTool {
         ToolDefinition(
             name = "package_installer_tool",
             description = "Install, uninstall, or list APKs via Shizuku. Use '-r -g' flags for install to upgrade and grant permissions.",
+            // Each action asks only for what it uses: listing packages takes no target at all, and a
+            // schema that demands one invites a model to invent a package name and report the filtered
+            // list it gets back as the answer.
             parameters = listOf(
-                ToolParameter("action", "string", "install, uninstall, list_packages.", required = true),
-                ToolParameter("target", "string", "APK path or package name.", required = true),
+                ToolParameter(
+                    "action", "string", "The action to perform.", required = true,
+                    allowedValues = listOf("install", "uninstall", "list_packages")
+                ),
+                ToolParameter(
+                    "target", "string",
+                    "APK path (install) or package name (install, uninstall). Omit it to list every package.",
+                    required = false,
+                    requiredForActions = listOf("install", "uninstall")
+                ),
                 ToolParameter("extraFlags", "string", "e.g. '-r -g'.", required = false)
             )
         )
