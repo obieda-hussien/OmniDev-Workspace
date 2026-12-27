@@ -807,13 +807,35 @@ jobs:
           echo "APK SHA-256: $ADMIN_APK_SHA256"
           echo "Document SHA-256: $ADMIN_DELIVERY_SHA256"
 
-          if ! curl --silent --show-error --fail --connect-timeout 20 --max-time 300 \
-            --output "$response" \
-            --form-string "chat_id=$TELEGRAM_CHAT_ID" \
-            --form "document=@${ADMIN_DELIVERY_FILE};filename=${ADMIN_DELIVERY_FILENAME};type=${ADMIN_DELIVERY_MIME}" \
-            --form-string "caption=OmniDev Admin • ${ADMIN_VERSION_LABEL} • run #${GITHUB_RUN_NUMBER} • branch ${GITHUB_REF_NAME} • tests: ${OMNI_TESTS_RESULT} • $ADMIN_DELIVERY_NOTE • $ADMIN_DELIVERY_FORMAT • ${sha_short} • APK SHA-256: ${ADMIN_APK_SHA256} • Document SHA-256: ${ADMIN_DELIVERY_SHA256}" \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"; then
-            echo "::error::Telegram document upload failed; Admin APK was not published as a GitHub artifact."
+          # A 40 MB upload to Telegram has taken over five minutes on this network, and the old
+          # bound of 300 seconds turned that into a lost build. Fifteen minutes per attempt, two
+          # attempts, and the elapsed time printed for each - so a slow send finishes and a real
+          # failure says how long it waited before giving up.
+          upload() {
+            curl --silent --show-error --fail --connect-timeout 20 --max-time 900 \
+              --output "$response" \
+              --form-string "chat_id=$TELEGRAM_CHAT_ID" \
+              --form "document=@${ADMIN_DELIVERY_FILE};filename=${ADMIN_DELIVERY_FILENAME};type=${ADMIN_DELIVERY_MIME}" \
+              --form-string "caption=OmniDev Admin • ${ADMIN_VERSION_LABEL} • run #${GITHUB_RUN_NUMBER} • branch ${GITHUB_REF_NAME} • tests: ${OMNI_TESTS_RESULT} • $ADMIN_DELIVERY_NOTE • $ADMIN_DELIVERY_FORMAT • ${sha_short} • APK SHA-256: ${ADMIN_APK_SHA256} • Document SHA-256: ${ADMIN_DELIVERY_SHA256}" \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
+          }
+
+          uploaded=0
+          for attempt in 1 2; do
+            started=$SECONDS
+            if upload; then
+              echo "  upload attempt $attempt of 2 succeeded after $((SECONDS - started))s"
+              uploaded=1
+              break
+            else
+              rc=$?
+              echo "::warning::Telegram upload attempt $attempt of 2 failed after $((SECONDS - started))s (curl exit $rc)"
+              if [[ "$attempt" == 1 ]]; then sleep 15; fi
+            fi
+          done
+
+          if [[ "$uploaded" != 1 ]]; then
+            echo "::error::Telegram document upload failed on both attempts; the Admin APK is kept as the workflow artifact of this run."
             exit 1
           fi
 
@@ -829,7 +851,7 @@ jobs:
             exit 1
           fi
 
-          echo "Admin APK delivered privately via Telegram in $ADMIN_SIGNING_MODE mode; verified $remote_size bytes; no Admin APK artifact was uploaded."
+          echo "Admin APK delivered privately via Telegram in $ADMIN_SIGNING_MODE mode; verified $remote_size bytes; a copy is kept as the workflow artifact of this run."
 
 
   pipeline-summary:
