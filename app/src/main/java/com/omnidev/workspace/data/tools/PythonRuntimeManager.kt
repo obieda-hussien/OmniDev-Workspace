@@ -40,7 +40,11 @@ All Termux Python/package operations execute inside Termux. This tool never runs
 Termux private binary through Shizuku/root and never injects LD_PRELOAD.
 """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action", "string", "Python runtime action.", required = true),
+                ToolParameter("action", "string", "Python runtime action.", required = true,
+                    allowedValues = listOf("health_check", "find_interpreter", "install_python", "version",
+                        "run_code", "run_file", "run_module", "pip_install", "pip_uninstall", "pip_list",
+                        "pip_show", "pip_search", "which_pip", "venv_create", "venv_list", "venv_delete",
+                        "venv_run", "self_heal")),
                 ToolParameter("code", "string", "Python source for run_code/venv_run.", required = false),
                 ToolParameter("file_path", "string", "Python file path for run_file.", required = false),
                 ToolParameter("module", "string", "Python module for run_module.", required = false),

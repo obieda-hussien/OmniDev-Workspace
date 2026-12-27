@@ -161,12 +161,12 @@ class ToolCatalogContractTest {
          * conversion work, and none may be joined by a new tool.
          */
         val PINNED = listOf(
-            "app_manager_tool", "archive_tool", "call_log_tool", "copy_move", "desktop_link",
-            "discord_bot", "execution_diagnostics", "file_permissions", "gmail", "google_forms_write",
-            "install_tool", "network_monitor", "planner_tool", "privileged_tool", "python_runtime",
-            "quality_security_tool", "semantic_ui", "sendgrid_email", "slack", "sms_reader_tool",
-            "symlink_manager", "system_power", "system_settings_tool", "task_scheduler",
-            "telegram_bot", "termux_bridge", "ui_replica_pipeline", "vpn_control", "whatsapp"
+            "app_manager_tool", "archive_tool", "call_log_tool", "copy_move",
+            "discord_bot", "file_permissions", "gmail", "google_forms_write",
+            "install_tool", "planner_tool", "privileged_tool",
+            "semantic_ui", "sendgrid_email", "slack", "sms_reader_tool",
+            "symlink_manager", "system_settings_tool", "task_scheduler",
+            "telegram_bot", "termux_bridge", "vpn_control", "whatsapp"
         )
     }
 }

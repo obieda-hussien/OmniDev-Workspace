@@ -58,7 +58,9 @@ Actions:
 • block_ads          — Instantly block ${AD_TRACKER_DOMAINS.size} known tracker domains.
 """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action", "string", "Action to perform.", required = true),
+                ToolParameter("action", "string", "Action to perform.", required = true,
+                    allowedValues = listOf("start", "stop", "status", "get_traffic_log", "get_app_stats",
+                        "block_domain", "unblock_domain", "get_blocked_domains", "clear_log", "block_ads")),
                 ToolParameter("domain", "string", "DNS domain for best-effort blocking (not IP).", required = false),
                 ToolParameter("limit", "string", "Max log entries (default 50).", required = false),
                 ToolParameter("filter_type", "string", "DNS|TCP|UDP|BLOCKED|ALL.", required = false),

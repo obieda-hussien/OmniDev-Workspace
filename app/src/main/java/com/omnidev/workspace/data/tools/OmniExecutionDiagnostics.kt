@@ -40,7 +40,9 @@ Never repair rish by copying `librish.so`, changing LD_LIBRARY_PATH, or adding
                     "action",
                     "string",
                     "full_check, fix_shizuku, fix_rish, fix_termux, fix_python, fix_git, install_termux, test_command, repair_all",
-                    required = true
+                    required = true,
+                    allowedValues = listOf("full_check", "fix_shizuku", "fix_rish", "fix_termux", "fix_python",
+                        "fix_git", "install_termux", "test_command", "repair_all")
                 ),
                 ToolParameter("command", "string", "Command for test_command", required = false)
             )
