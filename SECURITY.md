@@ -1,6 +1,6 @@
 # Security policy
 
-OmniDev Workspace is a proprietary project hosted publicly. Repository access and workflow protections are documented in [Repository security](docs/REPOSITORY_SECURITY.md). Public hosting permits reading and copying published source; those controls do not promise clone/fork prevention. Rights in original material are reserved under [LICENSE.md](LICENSE.md), subject to applicable platform and third-party permissions.
+OmniDev Workspace is published under the Apache License 2.0. Repository access and workflow protections are documented in [Repository security](docs/REPOSITORY_SECURITY.md). Public hosting permits reading and copying published source; those controls do not promise clone/fork prevention. The licence governs reuse of original material, subject to applicable platform and third-party permissions.
 
 OmniDev Workspace combines model requests, local files, Android capabilities and connected services. Security reports should identify the actual trust boundary and reproducible effect, rather than relying only on a tool/model description.
 
@@ -16,7 +16,7 @@ GitHub private vulnerability reporting was enabled and verified on **8 October 2
 
 [Open the private vulnerability-reporting form](https://github.com/obieda-hussien/OmniDev-Workspace/security/advisories/new).
 
-If the form becomes unavailable, use a private contact explicitly listed by the [maintainer](https://github.com/obieda-hussien). New repository issues are restricted to collaborators, so an external reporter should not rely on the issue tracker as a fallback. If no private contact is available, retain the report privately until a suitable route is available; do not publish exploit details to request contact.
+If the form becomes unavailable, use a private contact explicitly listed by the [maintainer](https://github.com/obieda-hussien). Issues are open, but a vulnerability report belongs in the private route above rather than in the tracker. If no private contact is available, retain the report privately until a suitable route is available; do not publish exploit details to request contact.
 
 Do not disclose an unresolved exploit in a public PR/issue or upload private files as public attachments. Coordinate publication of technical details with the maintainer after impact and a fix have been assessed. This project does not currently advertise a bounty program or a guaranteed response deadline.
 

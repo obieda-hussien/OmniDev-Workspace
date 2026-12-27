@@ -1,6 +1,6 @@
 # Support and useful diagnostics
 
-This proprietary project is maintained through owner-authorized development. GitHub issue creation is restricted to collaborators; public readers should use an available contact on the [maintainer profile](https://github.com/obieda-hussien) to request support or permission. Do not use forks or unsolicited PRs as an authorization route.
+OmniDev Workspace is published under the Apache License 2.0 and maintained through owner-authorized development. Issues are open: use the bug report form for a reproducible problem or a feature request. Pull requests from outside contributors are not open yet, so open an issue first rather than using a fork as an authorization route.
 
 Start with the [README](README.md) and the guide for the feature you are configuring. Use repository issues for reproducible application problems and feature requests. Maintainer responses depend on availability; the project does not promise a support SLA.
 

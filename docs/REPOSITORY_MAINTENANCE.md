@@ -2,7 +2,7 @@
 
 The intended product identity is **OmniDev Workspace**. The GitHub repository path remains `obieda-hussien/OmniDev-Workspace` so established links and integrations keep their current destination.
 
-This is a proprietary project hosted publicly at the owner's request. Public discovery metadata grants no additional software license or contribution permission. See [ownership notice](../LICENSE.md), [repository security](REPOSITORY_SECURITY.md) and [size snapshot](REPOSITORY_STATS.md).
+This is an Apache-2.0 project hosted publicly. Discovery metadata is not a licence; [LICENSE](../LICENSE) is. See [the record of the licence change](../LICENSE.md), [repository security](REPOSITORY_SECURITY.md) and [size snapshot](REPOSITORY_STATS.md).
 
 ## Versioned metadata
 
