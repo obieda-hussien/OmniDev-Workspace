@@ -31,7 +31,7 @@ matched by the launcher's local consent and receiving-side flavor ceiling.
 
 Public `ASK_OMNI` / `OPEN_OMNI` intents are a separate user-visible draft/chat entry point. They do
 not require BIND_EXTENSION or authorize launcher mutations. Payloads and limits are documented in
-[docs/LAUNCHER_INTEGRATION.md](docs/LAUNCHER_INTEGRATION.md) and the
+[docs/LAUNCHER_INTEGRATION.md](LAUNCHER_INTEGRATION.md) and the
 [SDK launcher contract](https://github.com/obieda-hussien/OmniLinkSDK/blob/main/docs/LAUNCHER_CONTRACT.md)
 (after that documentation proposal merges).
 

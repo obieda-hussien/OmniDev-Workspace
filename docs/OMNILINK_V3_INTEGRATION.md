@@ -95,7 +95,7 @@ resume is a feature of the SDK's encrypted network data plane, not of this URI p
 ## Omni Launcher integration
 
 Workspace provides a public question-draft activity entry point and a separate
-same-signer launcher extension path. See [docs/LAUNCHER_INTEGRATION.md](docs/LAUNCHER_INTEGRATION.md)
+same-signer launcher extension path. See [docs/LAUNCHER_INTEGRATION.md](LAUNCHER_INTEGRATION.md)
 for all six capabilities, exact payloads, local consent, flavor ceilings, dry-run/approval behavior,
 limits, and the distinction from legacy LauncherConnectionManager. Both callers and receivers
 apply the policy. Search is a user-visible draft handoff, not a privileged agent submission.
@@ -103,4 +103,4 @@ The integration uses the existing SDK protocol without changing its ABI. Both ap
 
 Integration development/updates are maintained by Abdelrahman Hussein (Obieda).
 Lawnchair, AOSP, AndroidIDE and other upstream components retain their own authors and rights;
-[ATTRIBUTION.md](ATTRIBUTION.md) records this scope without replacing upstream notices.
+[ATTRIBUTION.md](../ATTRIBUTION.md) records this scope without replacing upstream notices.

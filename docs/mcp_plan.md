@@ -1,4 +1,4 @@
-> Planning document. Check the current `data/mcp/` implementation and [README.md](README.md) before treating proposed capabilities as shipped.
+> Planning document. Check the current `data/mcp/` implementation and [README.md](../README.md) before treating proposed capabilities as shipped.
 
 1. **Create MCP Configuration Schema and Manager:**
    - Check if `app/src/main/java/com/omnidev/workspace/domain/mcp` and `app/src/main/java/com/omnidev/workspace/data/mcp` directories exist, create them if not.
