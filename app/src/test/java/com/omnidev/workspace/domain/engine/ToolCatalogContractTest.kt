@@ -161,11 +161,11 @@ class ToolCatalogContractTest {
          * conversion work, and none may be joined by a new tool.
          */
         val PINNED = listOf(
-            "app_manager_tool", "archive_tool", "call_log_tool", "copy_move",
+            "archive_tool", "call_log_tool", "copy_move",
             "discord_bot", "file_permissions", "gmail", "google_forms_write",
-            "install_tool", "planner_tool", "privileged_tool",
+            "privileged_tool",
             "semantic_ui", "sendgrid_email", "slack", "sms_reader_tool",
-            "symlink_manager", "system_settings_tool", "task_scheduler",
+            "symlink_manager", "task_scheduler",
             "telegram_bot", "termux_bridge", "vpn_control", "whatsapp"
         )
     }
