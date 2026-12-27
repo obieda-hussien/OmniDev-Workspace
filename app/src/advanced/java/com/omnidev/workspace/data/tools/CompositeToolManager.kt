@@ -922,7 +922,9 @@ class CompositeToolManager(
             "package_installer_tool" -> {
                 PackageInstallerTool.execute(
                     action = arguments["action"] ?: return missingArg("action"),
-                    target = arguments["target"] ?: return missingArg("target"),
+                    // list_packages takes no target; install and uninstall are refused by the contract
+                    // without one, so an empty value here can only be the listing case.
+                    target = arguments["target"] ?: "",
                     extraFlags = arguments["extraFlags"]
                 )
             }
