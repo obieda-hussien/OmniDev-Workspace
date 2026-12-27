@@ -165,10 +165,14 @@ def scan_current_files() -> list[str]:
 
 
 def trusted_admin_telegram_secrets_only(rel: str, text: str) -> bool:
-    """Narrow exception for environment-gated Admin delivery on trusted pushes or manual branch dispatch.
+    """Narrow exception for the Admin delivery job on trusted pushes or manual branch dispatch.
 
     This does not allow arbitrary secrets in public CI. Any new secret-bearing job,
-    unapproved PR/push trigger, changed environment or undeclared secret returns False.
+    unapproved PR/push trigger, changed environment name or undeclared secret returns False.
+
+    The `copilot` environment is a shape constraint here, not a protection: it carries no
+    protection rules today, so it holds nothing back by itself. Requiring the name means a
+    second delivery path cannot be added without this function being changed and read.
     """
     if rel != ".github/workflows/android-ci.yml":
         return False
@@ -214,6 +218,57 @@ def trusted_admin_telegram_secrets_only(rel: str, text: str) -> bool:
     )
 
 
+def trusted_admin_delivery_workflow(rel: str, text: str) -> bool:
+    """The Admin delivery workflow, split out of android-ci.yml so a slow send cannot hold a build.
+
+    It replaced the job that used to send from inside the build workflow, and it is held to the
+    same rule that job was: the trigger must be Android CI completing on main, the job must run in
+    the copilot environment, it may declare only the two Telegram secrets, and anything else in
+    the file that reaches for a secret makes the whole workflow untrusted.
+
+    The environment name is required as a shape constraint, not as a protection: `copilot` has no
+    protection rules, so it stops nothing on its own. It is here so that a second delivery path
+    cannot appear without this function changing and being read.
+    """
+    if rel != ".github/workflows/admin-delivery.yml":
+        return False
+    required_lines = (
+        "  workflow_run:",
+        '    workflows: ["Android CI"]',
+        "    types: [completed]",
+        "    branches: [main]",
+        "    environment: copilot",
+        "    if: ${{ github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.head_branch == 'main' }}",
+    )
+    lines = text.splitlines()
+    if not all(line in lines for line in required_lines):
+        return False
+    # One trigger only: a delivery that a push, a pull request or a schedule could start would be a
+    # second door into the same secrets.
+    if re.search(r"(?m)^  (push|pull_request|pull_request_target|schedule|issues|release|workflow_dispatch):", text):
+        return False
+    # Exactly one job, and every secret inside it. A secret in a workflow-level env, or in a
+    # second job, would sit where this rule never looked - the shape has to be the whole file's.
+    jobs_block = re.search(r"(?m)^jobs:\s*$", text)
+    if jobs_block is None:
+        return False
+    job_keys = re.findall(r"(?m)^  ([A-Za-z][A-Za-z0-9_-]*):\s*$", text[jobs_block.end():])
+    if job_keys != ["deliver"]:
+        return False
+    job_text = text[jobs_block.end():]
+    if "${{ secrets." in text[:jobs_block.end()]:
+        return False
+
+    allowed_names = {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}
+    refs = re.findall(r"\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}", job_text)
+    if not refs or any(name not in allowed_names for name in refs):
+        return False
+    return "${{ secrets." not in re.sub(
+        r"\$\{\{\s*secrets\.[A-Z0-9_]+\s*\}\}", "", job_text
+    )
+
+
 def scan_workflows() -> list[str]:
     findings: list[str] = []
     workflow_dir = ROOT / ".github" / "workflows"
@@ -239,7 +294,10 @@ def scan_workflows() -> list[str]:
             findings.append(f"workflow uses pull_request_target: {rel}")
         if re.search(r"(?im)^\s*persist-credentials\s*:\s*true\s*$", text):
             findings.append(f"workflow persists checkout credentials: {rel}")
-        if "${{ secrets." in text and not trusted_admin_telegram_secrets_only(rel, text):
+        if "${{ secrets." in text and not (
+            trusted_admin_telegram_secrets_only(rel, text)
+            or trusted_admin_delivery_workflow(rel, text)
+        ):
             findings.append(f"workflow consumes repository secrets outside trusted private Admin delivery: {rel}")
 
         for match in WORKFLOW_USES.finditer(text):
