@@ -74,8 +74,18 @@ class AdminDeliveryWorkflowGuardTest(unittest.TestCase):
 
     def test_a_weakened_condition_is_refused(self):
         text = self.text().replace(
-            "    if: ${{ github.event.workflow_run.head_branch == 'main' }}",
+            "    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}",
             "    if: ${{ true }}",
+            1,
+        )
+        self.assertFalse(self.trusted(text))
+
+    def test_a_condition_that_fires_for_cancelled_builds_is_refused(self):
+        # A cancelled build kept no APK, and firing for it made every push to main leave a red
+        # delivery run behind - noise that says nothing the build's own status does not.
+        text = self.text().replace(
+            " && github.event.workflow_run.conclusion != 'cancelled'",
+            "",
             1,
         )
         self.assertFalse(self.trusted(text))

@@ -34,7 +34,11 @@ jobs:
     # while the Admin APK had been built, verified and kept: artifact omni-admin-0.1.2617-2617 sat
     # there undelivered. Whether the APK exists is what decides a delivery, and the download below
     # is where that is answered, in its own words.
-    if: ${{ github.event.workflow_run.head_branch == 'main' }}
+    #
+    # Cancelled builds are the exception: a push to main cancels the build in flight, and that build
+    # never had an APK to keep. Firing for it produced a red delivery run per push, which says
+    # nothing the build's own status does not and buries a real delivery failure.
+    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # A shape constraint, not a protection: `copilot` carries no protection rules, so this name
@@ -54,12 +58,18 @@ jobs:
       - name: Read the build's delivery manifest
         id: manifest
         shell: bash
+        env:
+          BUILD_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
           manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit)"
           if [[ -z "$manifest" ]]; then
-            echo "::error::The build kept no delivery manifest, so this run has nothing to send. Either the build did not reach the Admin APK, or its artifact upload failed; the build run's artifacts say which."
-            exit 1
+            if [[ "$BUILD_CONCLUSION" == "success" ]]; then
+              echo "::error::The build succeeded and kept no delivery manifest. Its artifacts say whether the Admin APK job ran at all."
+              exit 1
+            fi
+            echo "::warning::The build finished as $BUILD_CONCLUSION and kept no Admin APK, so there is nothing to deliver. The build run carries the reason."
+            exit 0
           fi
           apk="$(find "$RUNNER_TEMP/admin" -name '*.apk' -print -quit)"
           if [[ -z "$apk" ]]; then
