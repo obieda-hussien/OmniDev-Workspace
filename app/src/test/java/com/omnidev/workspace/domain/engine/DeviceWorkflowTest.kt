@@ -99,7 +99,7 @@ class DeviceWorkflowTest {
         val cancelled = history + ChatMessage(MessageRole.USER, "Don't play it")
         assertEquals("Play it", ExecutionEnvironmentContext.effectiveObjective("Play it", cancelled))
         assertNotNull(DeviceWorkflow.orderError(request, emptyList(),
-            listOf(ToolCall("play", "media_control", mapOf("action" to "play")))))
+            listOf(ToolCall("play", "media_control", mapOf("action" to "play"))), request, emptySet()))
     }
 
     @Test fun groundedContinuationUsesOrderedReceiptsAndDoesNotRepeatTheAlarm() {

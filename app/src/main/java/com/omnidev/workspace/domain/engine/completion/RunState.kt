@@ -43,6 +43,14 @@ class RunState(
     @Volatile private var followUps: List<String> = emptyList()
 
     fun steer(items: List<String>) { followUps = items.map { it.trim() }.filter { it.isNotBlank() } }
+
+    /**
+     * The user's own words for this run: the request that started it, the current goal, and any
+     * correction written during it. A rule that checks whether the user supplied a value reads this
+     * and never the model's own text.
+     */
+    fun userWords(): String = listOf(originalUserRequest, goal).plus(followUps)
+        .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
     @Volatile private var declared: List<CriterionClaim> = emptyList()
     @Volatile private var lastRejection: String? = null
 
