@@ -53,7 +53,13 @@ RISH GUARDRAILS:
 - A broken rish does not mean Shizuku UserService is broken; use `shell` for programmatic privileged work.
 """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action", "string", "Privileged action to perform.", required = true),
+                ToolParameter("action", "string", "Privileged action to perform.", required = true,
+                    allowedValues = listOf("status", "shell", "dumpsys", "getprop", "setprop", "meminfo",
+                        "cpuinfo", "ps", "netstat", "settings_get", "settings_put", "settings_list",
+                        "pkg_list", "pkg_install", "pkg_uninstall", "pkg_grant", "pkg_revoke", "pkg_info",
+                        "app_stop", "app_launch", "app_broadcast", "input_tap", "input_swipe", "input_text",
+                        "input_keyevent", "screencap", "wm", "svc", "termux_hints", "termux_install",
+                        "rish_setup", "rish_exec", "rish_script", "rish_session")),
                 ToolParameter("command", "string", "Shell command for shell/rish_exec.", required = false),
                 ToolParameter("script", "string", "Multi-line content for rish_script.", required = false),
                 ToolParameter("commands", "string", "Newline-separated commands for rish_session.", required = false),
