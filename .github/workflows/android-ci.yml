@@ -777,6 +777,17 @@ jobs:
       - name: Prepare single-file Admin Telegram delivery
         run: python3 .github/scripts/package-admin-delivery.py
 
+      - name: Keep the Admin APK as an artifact before delivery
+        # A delivery that fails must cost a notification, not the build. The file is kept here
+        # first, so a slow or rejected upload can never leave the APK existing nowhere - the
+        # 14b34d3 build was lost exactly that way when its upload hit curl's five-minute cap.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omni-admin-${{ env.ADMIN_VERSION_LABEL }}-${{ github.run_number }}
+          path: ${{ env.ADMIN_DELIVERY_FILE }}
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Send Admin APK or ZIP to configured Telegram chat
         shell: bash
         env:
