@@ -295,7 +295,10 @@ Actions: schedule | list | cancel | status | pause | resume | run_now | retry |
          set_priority | add_tags | remove_tags | chain | get_summary
 """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action", "string", "Action to perform (see description)", true),
+                ToolParameter("action", "string", "Action to perform (see description)", true,
+                    allowedValues = listOf("schedule", "list", "cancel", "status", "pause", "resume", "run_now",
+                        "retry", "update", "clear_completed", "list_by_tag", "list_by_priority", "set_priority",
+                        "add_tags", "remove_tags", "chain", "get_summary")),
                 ToolParameter("name",   "string", "Task name (required for schedule)", false),
                 ToolParameter("prompt", "string", "AI prompt to execute (required for schedule)", false),
                 ToolParameter("delayMinutes", "string", "Minutes from now (default 0 = immediate)", false),
