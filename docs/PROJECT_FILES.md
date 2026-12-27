@@ -13,7 +13,7 @@ OmniDev Workspace combines chat, tool agents, teams, a floating assistant, chat 
 | Maintenance | `scripts/` | Source metrics, tool/skill inventory and repository security checks |
 | WhatsApp bridge | `whatsapp-bridge/` | Termux bridge, setup and execution |
 | Operating and integration guides | `docs/` and specialized root documents | Assistant, access, memory, performance and OmniLink |
-| Planning materials | `prompts/00_INTEGRATION_ORDER.md`, `prompts/01_...` through `prompts/08_..._PROMPT.md` | Historical Omni specifications; compare with source before implementation |
+| Planning materials | `docs/prompts/00_INTEGRATION_ORDER.md`, `docs/prompts/01_...` through `docs/prompts/08_..._PROMPT.md` | Historical Omni specifications; compare with source before implementation |
 
 ## Entry points
 
