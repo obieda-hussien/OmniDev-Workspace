@@ -591,7 +591,8 @@ Actions:
 For custom tools: provide download_url (HTTPS). If it's a JAR, also provide main_class.
             """.trimIndent(),
             parameters = listOf(
-                ToolParameter("action",       "string", "install | reinstall_launcher | status | list | verify", required = true),
+                ToolParameter("action",       "string", "install | reinstall_launcher | status | list | verify", required = true,
+                    allowedValues = listOf("install", "reinstall_launcher", "status", "list", "verify")),
                 ToolParameter("tool_name",    "string", "Known tool name (apktool, jadx) or custom name", required = false),
                 ToolParameter("download_url", "string", "Direct HTTPS URL to JAR or binary (for custom tools)", required = false),
                 ToolParameter("main_class",   "string", "Java main class (for custom JAR tools)", required = false),

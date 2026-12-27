@@ -217,7 +217,8 @@ object PlannerTool {
             name = "planner_tool",
             description = "Request an alarm in the system clock, read Android's next alarm, open the alarms page, or open a calendar editor. Clock alarm creation accepts only an hour and minute; never claim creation until the user verifies it. A full list is unavailable through the public API.",
             parameters = listOf(
-                ToolParameter("action", "string", "alarm | next_alarm | show_alarms | calendar", required = true),
+                ToolParameter("action", "string", "alarm | next_alarm | show_alarms | calendar", required = true,
+                    allowedValues = listOf("alarm", "next_alarm", "show_alarms", "calendar")),
                 ToolParameter("title", "string", "Alarm label or calendar event title; unused when reading/opening alarms.", required = false),
                 ToolParameter("localTime", "string", "alarm only: preferred next local clock occurrence in 24-hour HH:mm, e.g. 19:00. Omit timeMillis.", required = false),
                 ToolParameter("timeMillis", "string", "Future epoch milliseconds; alarm must be within 24 hours; unused when reading/opening alarms.", required = false)
@@ -549,7 +550,8 @@ object AppManagerTool {
             name = "app_manager_tool",
             description = "Manage installed applications. CRITICAL: Use 'launch_app' to open any app by package name.",
             parameters = listOf(
-                ToolParameter("action", "string", "Action: 'list_installed', 'app_info', 'launch_app', 'force_stop', or 'clear_data'.", required = true),
+                ToolParameter("action", "string", "Action: 'list_installed', 'app_info', 'launch_app', 'force_stop', or 'clear_data'.", required = true,
+                    allowedValues = listOf("list_installed", "app_info", "launch_app", "force_stop", "clear_data")),
                 ToolParameter("packageName", "string", "Target package name.", required = false),
                 ToolParameter("includeSystem", "boolean", "If 'list_installed' should include system apps (default false).", required = false)
             )

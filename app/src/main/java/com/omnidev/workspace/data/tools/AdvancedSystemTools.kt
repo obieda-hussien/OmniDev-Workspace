@@ -450,7 +450,8 @@ object SystemSettingsTool {
             name = "system_settings_tool",
             description = "Read or modify Android system settings with privileged-shell routing and mutation read-back verification. Prefer this over raw settings shell commands.",
             parameters = listOf(
-                ToolParameter("action", "string", "Action: 'get' or 'put'.", required = true),
+                ToolParameter("action", "string", "Action: 'get' or 'put'.", required = true,
+                    allowedValues = listOf("get", "put")),
                 ToolParameter("namespace", "string", "Namespace: 'system', 'secure', or 'global'.", required = true),
                 ToolParameter("key", "string", "Setting key (e.g. screen_brightness).", required = true),
                 ToolParameter("value", "string", "Value to set (for 'put').", required = false)
