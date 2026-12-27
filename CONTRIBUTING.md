@@ -2,7 +2,7 @@
 
 OmniDev Workspace is published under the Apache License 2.0, so the source may be used, modified and redistributed under that licence. Development is still controlled by the owner, **Obieda**, and expressly authorized integrations/collaborators: the licence grants rights in the code, not a right to merge. Unsolicited code contributions are not accepted yet; open an issue first.
 
-GitHub is configured to allow new pull requests and issues from collaborators only. The owner remains able to use those features. Installed applications are governed by their real installation permissions and GitHub's application rules; merely using the name Codex, Claude, Gemini, Jules or Copilot does not authorize an account. Use a branch in this repository for authorized work. See [Repository security](docs/REPOSITORY_SECURITY.md) for the hosting limitations and controls.
+Issues are open to anyone. Outside pull requests are not accepted yet, so an issue comes first, and the owner and authorized integrations use their actual GitHub permissions rather than a policy that grants them access. Installed applications are governed by their real installation permissions and GitHub's application rules; merely using the name Codex, Claude, Gemini, Jules or Copilot does not authorize an account. Use a branch in this repository for authorized work. See [Repository security](docs/REPOSITORY_SECURITY.md) for the hosting limitations and controls.
 
 Start with the [README](README.md), [development guide](docs/DEVELOPMENT.md), [project architecture](PROJECT_ARCHITECTURE.md) and [licensing status](LICENSE.md). The current Gradle project contains a single `:app` module and five product flavors.
 
