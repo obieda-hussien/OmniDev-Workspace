@@ -163,7 +163,7 @@ class ToolCatalogContractTest {
         val PINNED = listOf(
             "archive_tool", "call_log_tool", "copy_move",
             "discord_bot", "file_permissions", "gmail", "google_forms_write",
-            "semantic_ui", "sendgrid_email", "slack", "sms_reader_tool",
+            "sendgrid_email", "slack", "sms_reader_tool",
             "symlink_manager", "telegram_bot", "termux_bridge", "vpn_control", "whatsapp"
         )
     }
