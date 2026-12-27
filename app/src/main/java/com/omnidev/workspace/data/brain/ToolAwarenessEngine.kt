@@ -167,7 +167,7 @@ class ToolAwarenessEngine(
             termuxReady -> saveOrUpdateKnowledge(
                 TYPE_ENVIRONMENT,
                 "termux",
-                "Termux RunCommandService is ready. Use agent_runtime for shell, pkg/apt, Python, Node.js, npm, pip and CLI work. Do not use legacy termux_bridge/direct_terminal aliases.",
+                "Termux RunCommandService is ready. Use agent_runtime for shell, pkg/apt, Python, Node.js, npm, pip and CLI work; the legacy termux_bridge and direct_terminal aliases are retired.",
                 confidence = 1.0f,
                 priority = 2,
                 tags = "termux,agent_runtime,python,nodejs,bash,linux"

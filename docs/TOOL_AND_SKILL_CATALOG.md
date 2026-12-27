@@ -2,7 +2,7 @@
 
 | Metric | Count |
 | --- | ---: |
-| Unique declared local tool names | 166 |
+| Unique declared local tool names | 165 |
 | Catalog names excluding hidden legacy aliases | 164 |
 | Bundled skills | 7 |
 
@@ -10,7 +10,7 @@
 
 This source inventory follows the providers referenced by `CompositeToolManager.buildAllToolDefinitions()`. It counts unique `ToolDefinition` names, not tool actions, source files or parameter definitions. The catalog includes optional Android/integration providers and God Mode definitions. A running session can expose fewer tools because of build flavor, initialized components, chat capability settings and God Mode. Android permissions and service credentials can further limit execution.
 
-Hidden registered legacy aliases: `direct_terminal`, `termux_bridge`.
+Hidden registered legacy aliases: `direct_terminal`.
 
 MCP tools are discovered from connected servers at runtime and are excluded from these counts. Runtime helpers such as `discover_tools`, `request_execution_mode` and `finish_task` are also excluded. The five default MCP services are server configurations, not five tool definitions. See [default MCP services](MCP_DEFAULT_SERVICES.md).
 
@@ -191,7 +191,6 @@ The inventory is the union of shipped flavor asset packages; each APK includes o
 | `task_manager` | `app/src/main/java/com/omnidev/workspace/data/tools/TaskManagerTool.kt` |
 | `task_scheduler` | `app/src/main/java/com/omnidev/workspace/data/tools/TaskSchedulerTool.kt` |
 | `telegram_bot` | `app/src/main/java/com/omnidev/workspace/data/tools/TelegramBotTool.kt` |
-| `termux_bridge` | `app/src/main/java/com/omnidev/workspace/data/tools/TermuxEnvironmentBridge.kt` |
 | `tool_monitoring` | `app/src/advanced/java/com/omnidev/workspace/data/tools/CompositeToolManager.kt` |
 | `tools_status` | `app/src/advanced/java/com/omnidev/workspace/data/tools/ToolDownloaderEngine.kt` |
 | `ui_automation` | `app/src/main/java/com/omnidev/workspace/data/tools/UIAutomationTool.kt` |

@@ -34,7 +34,6 @@ object ToolExecutionSemantics {
         "privileged_tool",
         "shizuku_command",
         "direct_terminal",
-        "termux_bridge",
         "advanced_terminal",
         "python_runtime",
         "setup_build_environment",
@@ -229,7 +228,7 @@ object ToolExecutionSemantics {
             toolName == "privileged_tool" && lower.contains("rish") -> "rish"
             toolName == "privileged_tool" -> "privileged-router"
             toolName == "run_terminal" -> "app-shell"
-            toolName in setOf("agent_runtime", "direct_terminal", "termux_bridge", "python_runtime", "setup_build_environment") -> "termux"
+            toolName in setOf("agent_runtime", "direct_terminal", "python_runtime", "setup_build_environment") -> "termux"
             toolName in setOf("root_shell_tool", "advanced_root_shell") -> "root"
             else -> null
         }
