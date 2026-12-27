@@ -63,6 +63,15 @@ object SocialMediaTool {
     // Tool definitions
     // ─────────────────────────────────────────────────────────────────────
 
+    private const val SEARCH = "search_youtube"
+    private const val PLAY = "play"
+
+    /** Every action this tool dispatches, so the schema names them instead of leaving them in prose. */
+    private val ACTIONS = listOf("get_info", "get_captions", "download", PLAY, SEARCH, "summarize", "setup")
+
+    /** The actions that read or act on one video, so each of them needs a URL and the others do not. */
+    private val URL_ACTIONS = listOf("get_info", "get_captions", "download", PLAY, "summarize")
+
     fun getToolDefinitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
             name = "social_media_video",
@@ -87,10 +96,22 @@ Actions and required parameters:
 Supported platforms include: YouTube, YouTube Shorts, TikTok, Instagram Reels/Stories,
 Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-dlp.
 """.trimIndent(),
+            // Each action asks only for its own parameters. A parameter that belongs to one action must
+            // not be required for the others: a call shape that fits play is not a search, and a search
+            // that the schema says needs play's platform is a search the runtime refuses before dispatch.
             parameters = listOf(
-                ToolParameter("action", "string", "Action: get_info, get_captions, download, play, search_youtube, summarize, setup", required = true),
-                ToolParameter("url", "string", "Video URL (required for get_info, get_captions, download, play, summarize)", required = false),
-                ToolParameter("query", "string", "Search query for search_youtube", required = false),
+                ToolParameter(
+                    "action", "string", "The action to perform.", required = true,
+                    allowedValues = ACTIONS
+                ),
+                ToolParameter(
+                    "url", "string", "Video URL.", required = false,
+                    requiredForActions = URL_ACTIONS
+                ),
+                ToolParameter(
+                    "query", "string", "Search terms for a YouTube search.", required = false,
+                    requiredForActions = listOf(SEARCH)
+                ),
                 ToolParameter("quality", "string", "Download quality: best, worst, audio_only (default: best)", required = false),
                 ToolParameter("format", "string", "Output format: mp4, mp3, mkv, webm (default: mp4)", required = false),
                 ToolParameter("save_path", "string", "Download directory (default: /sdcard/Download)", required = false),
@@ -98,10 +119,11 @@ Twitter/X, Facebook, Reddit, Twitch, Vimeo, Dailymotion, and 1000+ more via yt-d
                 ToolParameter("max_results", "string", "Max search results 1-20 (default: 5)", required = false),
                 ToolParameter(
                     "platform", "string",
-                    "Required for play: the platform the video is on (youtube, tiktok, instagram, twitter/x, " +
+                    "The platform the video is on (youtube, tiktok, instagram, twitter/x, " +
                         "vimeo, twitch, facebook, reddit, dailymotion), or \"any\" when you do not care which " +
                         "app opens it. The call is refused when the URL is from another platform.",
-                    required = true
+                    required = false,
+                    requiredForActions = listOf(PLAY)
                 )
             )
         )
