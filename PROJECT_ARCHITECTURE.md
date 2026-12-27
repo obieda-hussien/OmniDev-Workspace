@@ -36,11 +36,11 @@ Paths below start at `app/src/main/java/com/omnidev/workspace/`.
 
 ## Storage and evidence retrieval
 
-Room v19 stores chats, system knowledge, execution logs, memories, repository symbols, scheduled tasks and shared memory. Chat recall uses original messages and source IDs; see [recall limits](CHAT_HISTORY_RECALL.md). Code retrieval indexes a selected scope and returns local snippets with file/line references. A retrieved snippet does not prove that the rest of a file is irrelevant.
+Room v19 stores chats, system knowledge, execution logs, memories, repository symbols, scheduled tasks and shared memory. Chat recall uses original messages and source IDs; see [recall limits](docs/CHAT_HISTORY_RECALL.md). Code retrieval indexes a selected scope and returns local snippets with file/line references. A retrieved snippet does not prove that the rest of a file is irrelevant.
 
 ## Flavors and privileged integrations
 
-`app/build.gradle.kts` defines `lite`, `norm`, `pro`, `oem`, `admin`. Real autonomous engines use `agent`/`team`; the Shizuku SDK uses `shizuku` for Pro/Admin only. Lite has separate safe tools and denial-only backend contracts. OEM uses a dedicated Binder broker with an independent UID; see [ROM integration](oem/README.md). `TierPolicy`, `ConfirmationGate` and `core/privileged/` define application boundaries; actual Android grants, a companion application and Shizuku/root availability remain separate. Admin is intended for internal testing. See [the link protocol](LINK_PROTOCOL.md) and [OmniLink v3](OMNILINK_V3_INTEGRATION.md).
+`app/build.gradle.kts` defines `lite`, `norm`, `pro`, `oem`, `admin`. Real autonomous engines use `agent`/`team`; the Shizuku SDK uses `shizuku` for Pro/Admin only. Lite has separate safe tools and denial-only backend contracts. OEM uses a dedicated Binder broker with an independent UID; see [ROM integration](oem/README.md). `TierPolicy`, `ConfirmationGate` and `core/privileged/` define application boundaries; actual Android grants, a companion application and Shizuku/root availability remain separate. Admin is intended for internal testing. See [the link protocol](docs/LINK_PROTOCOL.md) and [OmniLink v3](docs/OMNILINK_V3_INTEGRATION.md).
 
 Five `.aidl` files are tracked. Similar names alone do not imply duplication: package, signatures and callers determine each interface. Removing or merging contracts requires caller analysis and builds of the affected flavors.
 
@@ -58,6 +58,6 @@ Five `.aidl` files are tracked. Similar names alone do not imply duplication: pa
 | Mode policy | `domain/engine/`, `ui/chat/ChatViewModel.kt` | Classifier, engine and user-choice precedence tests |
 | Room table | `data/db/OmniDevDatabase.kt`, entities/DAOs | Migrations and opening older databases |
 | Permission or service | Main and flavor manifests | Android prompts and affected-flavor behavior |
-| OmniLink integration | `data/ipc/`, `LINK_PROTOCOL.md` | Peer identity, permissions and Binder size |
+| OmniLink integration | `data/ipc/`, `docs/LINK_PROTOCOL.md` | Peer identity, permissions and Binder size |
 
 [MODULARIZATION_ROADMAP.md](MODULARIZATION_ROADMAP.md) proposes `:core:*` and `:tools:*` modules. `settings.gradle.kts` currently declares only `:app`; the proposal is not a map of existing modules. Every affected flavor must build during a future migration.
