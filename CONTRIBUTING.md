@@ -1,6 +1,6 @@
 # Authorized development of OmniDev Workspace
 
-OmniDev Workspace is a proprietary project with publicly visible source. Development is controlled by the owner, **Obieda**, and expressly authorized integrations/collaborators. Unsolicited code contributions are not accepted. The following instructions apply to authorized project work; public visibility is not an open contribution or reuse license.
+OmniDev Workspace is published under the Apache License 2.0, so the source may be used, modified and redistributed under that licence. Development is still controlled by the owner, **Obieda**, and expressly authorized integrations/collaborators: the licence grants rights in the code, not a right to merge. Unsolicited code contributions are not accepted yet; open an issue first.
 
 GitHub is configured to allow new pull requests and issues from collaborators only. The owner remains able to use those features. Installed applications are governed by their real installation permissions and GitHub's application rules; merely using the name Codex, Claude, Gemini, Jules or Copilot does not authorize an account. Use a branch in this repository for authorized work. See [Repository security](docs/REPOSITORY_SECURITY.md) for the hosting limitations and controls.
 
@@ -77,7 +77,7 @@ Check generated API names, permission assumptions, source attributions and depen
 
 ## Licensing and contribution terms
 
-Original Workspace material is proprietary and rights are reserved under [LICENSE.md](LICENSE.md). Do not assume an MIT, Apache or GPL grant. Existing third-party licenses, previously valid permissions and notices remain applicable; no contributor ownership assignment is implied by this guide.
+Original Workspace material is licensed under the Apache License 2.0; see [LICENSE](LICENSE) for the text and [LICENSE.md](LICENSE.md) for the record of the change. Third-party components keep their own licences and notices. No contributor ownership assignment is implied by this guide.
 
 Make sure you have authority to submit your contribution and identify any imported third-party material and its terms. Discuss substantial externally authored code or a licensing change with the maintainer before submission. A PR does not justify silently relicensing existing code or removing notices.
 
