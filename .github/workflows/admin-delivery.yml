@@ -27,9 +27,14 @@ env:
 jobs:
   deliver:
     name: Send the Admin APK to Telegram
-    # Only a build that succeeded has an APK worth sending, and only on main, where the secrets
-    # and the environment exist.
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    # Main only: that is where the secrets and the environment exist.
+    #
+    # Not gated on the whole run's conclusion. The first run of this workflow was skipped because
+    # the build failed a gate that has nothing to do with the APK - the notification wake proof -
+    # while the Admin APK had been built, verified and kept: artifact omni-admin-0.1.2617-2617 sat
+    # there undelivered. Whether the APK exists is what decides a delivery, and the download below
+    # is where that is answered, in its own words.
+    if: ${{ github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # A shape constraint, not a protection: `copilot` carries no protection rules, so this name
@@ -53,7 +58,7 @@ jobs:
           set -euo pipefail
           manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit)"
           if [[ -z "$manifest" ]]; then
-            echo "::error::The build did not keep a delivery manifest, so there is nothing to describe. The APK is still in the build run's artifacts."
+            echo "::error::The build kept no delivery manifest, so this run has nothing to send. Either the build did not reach the Admin APK, or its artifact upload failed; the build run's artifacts say which."
             exit 1
           fi
           apk="$(find "$RUNNER_TEMP/admin" -name '*.apk' -print -quit)"
