@@ -129,7 +129,12 @@ class TaskRunRecorder(
                 if (!resumed) {
                     store.createTask(NewTask(taskId, sessionId, originalRequest, "", parentTaskId, workerId, constraintsJson, at))
                     if (objective.isNotBlank() && objective != originalRequest) store.setObjective(taskId, objective.take(2000), at)
-                    store.transitionTask(taskId, TaskStatus.RUNNING, "run started", at, "start:$runToken")
+                    // A refused RUNNING write means this run does not own the task - it was cancelled, or it
+                    // never existed. Carrying on would keep the lease held on a task that is not running and
+                    // let the run work on it, so the start fails and the lease goes back with it.
+                    val transition = store.transitionTask(taskId, TaskStatus.RUNNING, "run started", at, "start:$runToken")
+                    if (transition is TransitionResult.Rejected)
+                        throw TaskStateException("the run cannot start: ${transition.reason}")
                     if (!deferInitialPlan) store.appendPlanRevision(taskId, initialSteps(objective), "initial plan", at, "plan:initial")
                 } else if (resumeClaimed) {
                     // The user-facing coordinator already acquired the exclusive persistent claim.
