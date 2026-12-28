@@ -198,6 +198,11 @@ class TaskContinuationCoordinator(
     /** Ends a task the user no longer wants, including one stuck on a claim that nothing holds. */
     suspend fun cancel(taskId: String): TransitionResult {
         TaskRecoveryBootstrap.awaitReady()
+        // The screen does not offer this for a live run; this is the same rule at the layer that writes,
+        // so a caller cannot cancel a run that is still working.
+        if (TaskRunLease.isLive(taskId)) {
+            return TransitionResult.Rejected("This task is running. Stop the run, then cancel it.")
+        }
         val result = store.cancelTask(taskId, now(), "cancel:${UUID.randomUUID()}")
         if (result !is TransitionResult.Rejected) TaskRunLease.release(taskId)
         return result
@@ -385,7 +390,10 @@ class TaskContinuationCoordinator(
             reasons = decisionAndReasons.second,
             canResume = resumable,
             plan = TaskPlanSummary.from(snapshot),
-            canCancel = !task.status.terminal
+            // Offered only for a task nothing is running. A live run has a lease, and cancelling it here
+            // would record CANCELLED while the work carried on and its result could never be recorded
+            // (CANCELLED has no outgoing transitions). To stop a live run, stop the run.
+            canCancel = !task.status.terminal && !TaskRunLease.isLive(task.taskId)
         )
     }
 

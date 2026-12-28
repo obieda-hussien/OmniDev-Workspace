@@ -130,4 +130,26 @@ class TaskLeaseRecoveryTest {
         assertTrue(coordinator.resume("t1") is TaskResumeResult.Rejected)
         assertNotNull(store.events("t1", 100, 0).firstOrNull { it.eventKey.startsWith("cancel:") })
     }
+
+    @Test fun `a live run is not offered the cancel button and cannot be cancelled`() = runBlocking {
+        val run = recorder("t3")
+        run.start("open YouTube and search for the new Avengers film")
+        run.beginTurn()
+        run.synchronize()
+        assertTrue(TaskRunLease.isLive("t3"))
+
+        // Cancelling a live run would record CANCELLED while the work carried on, and CANCELLED has no
+        // outgoing transitions, so the result could never be recorded. The screen must not offer it and
+        // the store must refuse it.
+        assertFalse("A live run must not offer Cancel", coordinator.summary("t3")!!.canCancel)
+        val refused = coordinator.cancel("t3")
+        assertTrue("A live run must refuse Cancel: $refused", refused is TransitionResult.Rejected)
+        assertEquals(TaskStatus.RUNNING, store.task("t3")!!.status)
+
+        // Once the run has ended the same task can be cancelled.
+        run.onFlowEnd()
+        assertTrue(coordinator.summary("t3")!!.canCancel)
+        assertEquals(TransitionResult.Applied, coordinator.cancel("t3"))
+        assertEquals(TaskStatus.CANCELLED, store.task("t3")!!.status)
+    }
 }
