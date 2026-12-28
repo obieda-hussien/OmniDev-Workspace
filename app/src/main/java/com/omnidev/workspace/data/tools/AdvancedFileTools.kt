@@ -151,9 +151,15 @@ object AdvancedFileTools {
             name = "symlink_manager",
             description = "Create, inspect, or remove symbolic links using root access.",
             parameters = listOf(
-                ToolParameter("action", "string", "'create', 'inspect', or 'remove'", required = true),
+                // Three actions. The dispatch lowercases the value before matching, so "CREATE" runs as
+                // create; the declaration lists the lowercase forms it compares against.
+                ToolParameter("action", "string", "'create', 'inspect', or 'remove'", required = true,
+                    allowedValues = listOf("create", "inspect", "remove")),
                 ToolParameter("link_path", "string", "Path of the symlink to create/inspect/remove", required = true),
-                ToolParameter("target_path", "string", "Target the symlink should point to (required for 'create')", required = false)
+                // The dispatch returns missingArg("target_path") inside the create branch only, so this is
+                // the schema saying what the code enforces rather than a description that claims it.
+                ToolParameter("target_path", "string", "Target the symlink should point to (required for 'create')", required = false,
+                    requiredForActions = listOf("create"))
             )
         ),
         ToolDefinition(

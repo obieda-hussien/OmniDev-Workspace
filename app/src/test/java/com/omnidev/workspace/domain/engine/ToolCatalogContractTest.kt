@@ -164,7 +164,7 @@ class ToolCatalogContractTest {
             "call_log_tool",
             "discord_bot", "gmail", "google_forms_write",
             "sendgrid_email", "slack", "sms_reader_tool",
-            "symlink_manager", "telegram_bot", "termux_bridge", "vpn_control", "whatsapp"
+            "telegram_bot", "termux_bridge", "vpn_control", "whatsapp"
         )
     }
 }
