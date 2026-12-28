@@ -131,7 +131,11 @@ class StreamableMcpConnection(
                                 (prop["enum"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }.orEmpty()
                             else emptyList())
                     }.orEmpty()
-                    tools.add(ToolDefinition("mcp_${serverName}_$name", tool["description"]?.jsonPrimitive?.content.orEmpty(), parameters))
+                    // MCP tool annotations: readOnlyHint is the server saying this tool does not change
+                    // anything. Absent means unknown, which stays false.
+                    val readOnlyHint = readOnlyHint(tool)
+                    tools.add(ToolDefinition("mcp_${serverName}_$name", tool["description"]?.jsonPrimitive?.content.orEmpty(), parameters,
+                        readOnly = readOnlyHint))
                 }
             }
             cursor = page["nextCursor"]?.jsonPrimitive?.contentOrNull
@@ -140,6 +144,18 @@ class StreamableMcpConnection(
         } while (cursor != null)
         schemas = discoveredSchemas
         return tools
+    }
+
+    companion object {
+        /**
+         * MCP's `annotations.readOnlyHint`, or false when the server did not say.
+         *
+         * Absent is not the same as false in the protocol, but it is the safe reading here: an
+         * unannotated tool is treated as a mutation, so a timeout reports its outcome as unknown and
+         * it is not retried.
+         */
+        internal fun readOnlyHint(tool: JsonObject): Boolean =
+            (tool["annotations"] as? JsonObject)?.get("readOnlyHint")?.jsonPrimitive?.booleanOrNull == true
     }
 
     override suspend fun executeTool(serverName: String, originalToolName: String, arguments: Map<String, String>): String {

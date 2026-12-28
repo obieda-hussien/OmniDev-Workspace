@@ -184,6 +184,7 @@ class ChatToolLoop(
             kotlinx.coroutines.withTimeoutOrNull(8_000) { connected.fetchAllAvailableTools() }.orEmpty()
         } else emptyList()
         val remoteNames = remote.map { it.name }.toSet()
+        val remoteReadOnlyNames = remote.filter { it.readOnly }.map { it.name }.toSet()
         val definitions = (tools?.getToolDefinitions().orEmpty() + remote)
             .filter { toolAccessMode != "DISABLED" && (it.name in CHAT_TOOLS || it.name in remoteNames) && it.name !in disabled }
             .distinct()
@@ -333,25 +334,33 @@ class ChatToolLoop(
                 event(AgentEvent.ToolExecution(call.name, call.arguments, round))
                 val validationError = batchErrors[callIndex]
                 val fingerprint = fingerprint(call.name, call.arguments)
-                val readOnly = call.name !in remoteNames && ToolBatchPolicy.isReadOnly(call)
+                // A connected-service tool is read-only only when its own schema says so. Treating every
+                // one of them as a mutation meant a read-only MCP tool that timed out reported
+                // MUTATION_OUTCOME_UNKNOWN and could never be retried.
+                val readOnly = if (call.name in remoteNames) call.name in remoteReadOnlyNames
+                    else ToolBatchPolicy.isReadOnly(call)
 
                 /** One execution of [call]. Duplicate and preflight decisions belong to the caller. */
                 suspend fun dispatch(): ToolExecutionResult {
                     calls++
                     return try {
-                        withTimeoutOrNull(60_000) {
-                            if (call.name in remoteNames) {
-                                val approved = confirmConnected?.invoke("Connected service action: ${call.name}",
-                                    com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
-                                if (!approved) ToolExecutionResult("Connected action denied. Do not retry.", true)
-                                else {
+                        // The approval comes first and is not inside the cap: how long the user takes to
+                        // answer is not part of the call's sixty seconds.
+                        val approved = call.name !in remoteNames || confirmConnected?.invoke(
+                            "Connected service action: ${call.name}",
+                            com.omnidev.workspace.ui.chat.ConsoleRedactor.text(call.arguments.toString())) == true
+                        if (!approved) {
+                            ToolExecutionResult("Connected action denied. Do not retry.", true)
+                        } else {
+                            withTimeoutOrNull(60_000) {
+                                if (call.name in remoteNames) {
                                     val output = connected!!.executeMcpTool(call.name, call.arguments)
                                     ToolExecutionResult(output, output.startsWith("Error", true))
-                                }
-                            } else tools!!.executeTool(call.name, call.arguments, null,
-                                ToolOrigin("chat_message", originMessageId))
-                        } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
-                            classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
+                                } else tools!!.executeTool(call.name, call.arguments, null,
+                                    ToolOrigin("chat_message", originMessageId))
+                            } ?: ToolExecutionResult("Tool timed out after 60 seconds. " + if (readOnly) "A bounded read retry is allowed." else "Mutation outcome may be unknown. Verify before retrying.", true,
+                                classification = if (readOnly) "TOOL_TRANSPORT_FAILURE" else "MUTATION_OUTCOME_UNKNOWN", retryable = readOnly)
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
