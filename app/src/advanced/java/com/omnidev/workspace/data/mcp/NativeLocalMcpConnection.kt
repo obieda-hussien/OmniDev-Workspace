@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.mcp
 
 import com.omnidev.workspace.data.tools.GodModeFileRouter
+import com.omnidev.workspace.data.tools.GodModeSetting
 import com.omnidev.workspace.data.tools.GodModeResult
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolParameter
@@ -13,7 +14,17 @@ import kotlinx.coroutines.withContext
  * directly through our GodModeFileRouter, completely bypassing stdio/network.
  */
 class NativeLocalMcpConnection(
-    private val fileRouter: GodModeFileRouter = GodModeFileRouter
+    private val fileRouter: GodModeFileRouter = GodModeFileRouter,
+    /**
+     * The user's God Mode setting, read on every call.
+     *
+     * [GodModeFileRouter] takes this as a parameter and never reads the setting itself, so whichever
+     * caller supplies it decides whether a protected path is escalated. This class used to pass a
+     * literal `true`, which meant a native MCP client read, wrote and listed protected paths with the
+     * user's God Mode switched off. The default is `false`: a caller that forgets to pass the setting
+     * gets the same answer the rest of the app uses, and a failure to read the setting reads as off.
+     */
+    private val godMode: suspend () -> Boolean = { GodModeSetting.isEnabled() }
 ) : McpConnection {
 
     override suspend fun getSupportedTools(serverName: String): List<ToolDefinition> {
@@ -53,10 +64,12 @@ class NativeLocalMcpConnection(
 
     override suspend fun executeTool(serverName: String, originalToolName: String, arguments: Map<String, String>): String = withContext(Dispatchers.IO) {
         return@withContext try {
+            // Read once per call, so every branch below uses the same answer.
+            val godModeEnabled = godMode()
             when (originalToolName) {
                 "read_file" -> {
                     val path = arguments["path"] ?: return@withContext "Error: missing 'path' argument"
-                    val result = fileRouter.readFile(path, godMode = true)
+                    val result = fileRouter.readFile(path, godMode = godModeEnabled)
                     when(result) {
                         is GodModeResult.Success -> result.content
                         is GodModeResult.Failure -> "Error reading file: ${result.reason}"
@@ -66,7 +79,7 @@ class NativeLocalMcpConnection(
                 "write_file" -> {
                     val path = arguments["path"] ?: return@withContext "Error: missing 'path' argument"
                     val content = arguments["content"] ?: return@withContext "Error: missing 'content' argument"
-                    val result = fileRouter.writeFile(path, content, godMode = true)
+                    val result = fileRouter.writeFile(path, content, godMode = godModeEnabled)
                     when(result) {
                         is GodModeResult.Success -> result.content
                         is GodModeResult.Failure -> "Error writing file: ${result.reason}"
@@ -75,7 +88,7 @@ class NativeLocalMcpConnection(
                 }
                 "list_directory" -> {
                     val path = arguments["path"] ?: return@withContext "Error: missing 'path' argument"
-                    val result = fileRouter.listDirectory(path, godMode = true)
+                    val result = fileRouter.listDirectory(path, godMode = godModeEnabled)
                     when(result) {
                         is GodModeResult.Success -> result.content
                         is GodModeResult.Failure -> "Error listing directory: ${result.reason}"
