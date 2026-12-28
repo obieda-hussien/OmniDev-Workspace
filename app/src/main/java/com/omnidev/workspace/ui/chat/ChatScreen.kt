@@ -123,6 +123,8 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
     var reviewInitialTab by rememberSaveable { mutableStateOf(ReviewTab.HISTORY) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(hostResumed) { if (!hostResumed) showReview = false }
+    // Coming back to the screen reconciles any run that died while the app was in the background.
+    LaunchedEffect(hostResumed) { if (hostResumed) viewModel.refreshTaskRecovery() }
     if (hostResumed && showReview) ChangeReviewDialog(viewModel.changeLedger, sessionKey, onDismiss = { showReview = false }, initialTab = reviewInitialTab)
     LaunchedEffect(state.isDrawerOpen) { if (state.isDrawerOpen) drawer.open() else drawer.close() }
     LaunchedEffect(drawer.currentValue) { viewModel.setDrawerOpen(drawer.isOpen) }
@@ -213,6 +215,7 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 onResumeTask = { taskId, instruction -> viewModel.resumePersistentTask(taskId, instruction) },
                 onReconcileTask = viewModel::reconcileTaskInvocation,
                 onDismissRecoveryTask = viewModel::dismissTaskRecovery,
+                onCancelTask = viewModel::cancelPersistentTask,
                 onResumeTeam = viewModel::resumePersistentTeam, onCancelTeam = viewModel::cancelPersistentTeam,
                 onReconcileTeam = viewModel::reconcileTeamOperation, onRefreshTeams = viewModel::refreshTaskRecovery,
                 onReviewTeamIntervention = viewModel::reviewTeamIntervention)
@@ -242,6 +245,7 @@ internal fun ChatConversation(
     onResumeTask: (String, String?) -> Unit = { _, _ -> },
     onReconcileTask: (String, String, com.omnidev.workspace.domain.taskstate.InvocationStatus, String) -> Unit = { _, _, _, _ -> },
     onDismissRecoveryTask: (String) -> Unit = {},
+    onCancelTask: (String) -> Unit = {},
     onResumeTeam: (String) -> Unit = {}, onCancelTeam: (String) -> Unit = {},
     onReconcileTeam: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRefreshTeams: () -> Unit = {},
@@ -304,8 +308,10 @@ internal fun ChatConversation(
                                 leadingContent = {
                                     TeamRecoverySection(state.recoveryTeams, !state.isProcessing, onResumeTeam, onCancelTeam, onReconcileTeam, onRefreshTeams, onReviewTeamIntervention,
                                         allowResume = com.omnidev.workspace.BuildConfig.ALLOW_TEAM)
-                                    TaskRecoverySection(recoveryTasks, recoveryLoading, recoveryError, !state.isProcessing,
-                                        onResumeTask, state.inputText, onReconcileTask, onDismissRecoveryTask)
+                                    TaskRecoverySection(tasks = recoveryTasks, loading = recoveryLoading, error = recoveryError,
+                                        actionsEnabled = !state.isProcessing, onResume = onResumeTask,
+                                        additionalInstruction = state.inputText, onReconcile = onReconcileTask,
+                                        onDismiss = onDismissRecoveryTask, onCancel = onCancelTask)
                                 })
                         }
                         OmniAnimatedVisibility(!follow.following, Modifier.align(Alignment.BottomEnd).padding(12.dp)) {

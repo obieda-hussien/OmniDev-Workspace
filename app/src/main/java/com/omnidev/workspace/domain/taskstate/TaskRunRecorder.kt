@@ -7,6 +7,8 @@ import com.omnidev.workspace.domain.engine.completion.AcceptanceCriterion
 import com.omnidev.workspace.domain.engine.completion.FinishStatus
 import com.omnidev.workspace.domain.engine.completion.GateResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +56,8 @@ class TaskRunRecorder(
     private val inFlight = ArrayList<kotlinx.coroutines.Job>()
     private val pending = ArrayList<suspend () -> Unit>()
     private val runToken = UUID.randomUUID().toString().take(8)
+    /** Refreshes the task's lease while this run is alive; a run that dies stops refreshing it. */
+    private var heartbeatJob: Job? = null
     private var turn = 0
     private var cycleId: String? = null
     private var activeStepId: String? = null
@@ -115,30 +119,68 @@ class TaskRunRecorder(
 
     fun start(objective: String) {
         queue {
-            // A new run must not become visible to the startup sweep until that sweep is complete.
-            awaitStartupRecovery()
-            val at = clock()
-            if (!resumed) {
-                store.createTask(NewTask(taskId, sessionId, originalRequest, "", parentTaskId, workerId, constraintsJson, at))
-                if (objective.isNotBlank() && objective != originalRequest) store.setObjective(taskId, objective.take(2000), at)
-                store.transitionTask(taskId, TaskStatus.RUNNING, "run started", at, "start:$runToken")
-                if (!deferInitialPlan) store.appendPlanRevision(taskId, initialSteps(objective), "initial plan", at, "plan:initial")
-            } else if (resumeClaimed) {
-                // The user-facing coordinator already acquired the exclusive persistent claim.
-                // Do not perform a second state transition or create a second task.
-                val existing = store.task(taskId) ?: throw TaskStateException("claimed task disappeared before resume")
-                if (existing.status != TaskStatus.RUNNING) throw TaskStateException("resume claim is no longer active")
-                store.recordEvent(taskId, "resume", taskId, "CLAIMED", "RESUME_STARTED",
-                    "resumed run entered the normal agent pipeline", at, "resume-start:$runToken")
-            } else {
-                // Backward-compatible P1 resume seam for existing internal callers. New UI resumes
-                // must use TaskContinuationCoordinator so competing claims are rejected atomically.
-                val result = store.transitionTask(taskId, TaskStatus.RUNNING, "run resumed", at, "start:$runToken")
-                if (result is TransitionResult.Rejected) throw TaskStateException(result.reason)
+            // The lease is taken before the first write, so recovery can never mistake this run's own
+            // RUNNING mark for an abandoned one while the run is still working.
+            TaskRunLease.acquire(taskId)
+            try {
+                // A new run must not become visible to the startup sweep until that sweep is complete.
+                awaitStartupRecovery()
+                val at = clock()
+                if (!resumed) {
+                    store.createTask(NewTask(taskId, sessionId, originalRequest, "", parentTaskId, workerId, constraintsJson, at))
+                    if (objective.isNotBlank() && objective != originalRequest) store.setObjective(taskId, objective.take(2000), at)
+                    // A refused RUNNING write means this run does not own the task - it was cancelled, or it
+                    // never existed. Carrying on would keep the lease held on a task that is not running and
+                    // let the run work on it, so the start fails and the lease goes back with it.
+                    val transition = store.transitionTask(taskId, TaskStatus.RUNNING, "run started", at, "start:$runToken")
+                    if (transition is TransitionResult.Rejected)
+                        throw TaskStateException("the run cannot start: ${transition.reason}")
+                    if (!deferInitialPlan) store.appendPlanRevision(taskId, initialSteps(objective), "initial plan", at, "plan:initial")
+                } else if (resumeClaimed) {
+                    // The user-facing coordinator already acquired the exclusive persistent claim.
+                    // Do not perform a second state transition or create a second task.
+                    val existing = store.task(taskId) ?: throw TaskStateException("claimed task disappeared before resume")
+                    if (existing.status != TaskStatus.RUNNING) throw TaskStateException("resume claim is no longer active")
+                    store.recordEvent(taskId, "resume", taskId, "CLAIMED", "RESUME_STARTED",
+                        "resumed run entered the normal agent pipeline", at, "resume-start:$runToken")
+                } else {
+                    // Backward-compatible P1 resume seam for existing internal callers. New UI resumes
+                    // must use TaskContinuationCoordinator so competing claims are rejected atomically.
+                    val result = store.transitionTask(taskId, TaskStatus.RUNNING, "run resumed", at, "start:$runToken")
+                    if (result is TransitionResult.Rejected) throw TaskStateException(result.reason)
+                }
+                if (resumed) store.preserveAcceptance(taskId, acceptance, at)
+                steps = store.snapshot(taskId)?.currentSteps.orEmpty()
+                startHeartbeat()
+            } catch (error: Throwable) {
+                // A run that could not start holds nothing: drop the lease so its record can be recovered.
+                stopHeartbeat()
+                TaskRunLease.release(taskId)
+                throw error
             }
-            if (resumed) store.preserveAcceptance(taskId, acceptance, at)
-            steps = store.snapshot(taskId)?.currentSteps.orEmpty()
         }
+    }
+
+    /**
+     * Keeps the task's lease fresh for as long as this run is alive. Without it a long model call looks
+     * exactly like a dead run, and with it a run that dies leaves an expired lease behind within a minute.
+     */
+    private fun startHeartbeat() {
+        stopHeartbeat()
+        heartbeatJob = scope.launch {
+            while (!finalized) {
+                delay(TaskRunLease.HEARTBEAT_INTERVAL_MS)
+                if (finalized) break
+                TaskRunLease.acquire(taskId)
+                // A failed refresh is not a run failure: the lease stays live in this process regardless.
+                try { store.heartbeat(taskId, clock()) } catch (c: CancellationException) { throw c } catch (_: Exception) { }
+            }
+        }
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
     }
 
     fun beginTurn(selectedStepId: String? = null, explicit: Boolean = false) {
@@ -331,6 +373,7 @@ class TaskRunRecorder(
         }
         if (result != null && result !is TransitionResult.Rejected) {
             finalized = true
+            stopHeartbeat()
             if (resumed) safely {
                 val event = when (status) {
                     TaskStatus.COMPLETED -> "RESUME_COMPLETED"
@@ -364,6 +407,9 @@ class TaskRunRecorder(
 
     /** Called when the run's flow ends for any reason. If no verdict was stored, the run did not finish: record it as interrupted. */
     suspend fun onFlowEnd() = lock.withLock {
+        // The run is over whatever happened: stop refreshing the lease and hand the task back to recovery.
+        stopHeartbeat()
+        TaskRunLease.release(taskId)
         if (finalized) return@withLock
         flush()
         safely { endOpenCycle("interrupted") }
