@@ -157,7 +157,10 @@ object AdvancedFileTools {
             name = "copy_move",
             description = "Copy or move files and directories using root access. Shows progress for large transfers.",
             parameters = listOf(
-                ToolParameter("action", "string", "'copy' or 'move'", required = true),
+                // Two actions. The dispatch lowercases the value before matching, so "COPY" runs as
+                // copy; the declaration lists the lowercase forms it compares against.
+                ToolParameter("action", "string", "'copy' or 'move'", required = true,
+                    allowedValues = listOf("copy", "move")),
                 ToolParameter("source", "string", "Source file or directory path", required = true),
                 ToolParameter("destination", "string", "Destination file or directory path", required = true),
                 ToolParameter("overwrite", "string", "Set to 'true' to overwrite existing destination (default: false)", required = false)
