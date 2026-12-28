@@ -6,6 +6,7 @@ import com.omnidev.workspace.data.tools.ToolExecutionResult
 import com.omnidev.workspace.data.tools.ToolManager
 import com.omnidev.workspace.data.tools.ToolOrigin
 import com.omnidev.workspace.data.tools.ToolParameter
+import com.omnidev.workspace.domain.engine.completion.RunIdentity
 import com.omnidev.workspace.domain.taskstate.InMemoryTaskStateStore
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
