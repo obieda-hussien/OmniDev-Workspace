@@ -115,8 +115,24 @@ class TaskPlanningCoordinator(
      */
     fun failure(): String? {
         val s = snapshot ?: return null
-        if (s.latestPlan != null) return null
+        if (usable(s)) return null
+        // Only a reason planning itself gave. A blank diagnostic means no attempt was made this turn,
+        // and a made-up reason would be worse than the ending the run would otherwise have.
         return diagnostic.takeIf { it.isNotBlank() && it != "UNRESOLVED_SIDE_EFFECT" }
+    }
+
+    /**
+     * A saved plan is usable only when it decodes, validates and has an acyclic dependency graph - the
+     * same three things [prepare] refuses to plan over and [nextStep] refuses to schedule. A run that
+     * holds a broken plan therefore has no executable plan at all, which is what [failure] reports.
+     */
+    private fun usable(s: TaskSnapshot): Boolean {
+        val plan = s.latestPlan ?: return false
+        val metadata = PlanCodec.metadata(plan.metadataJson) ?: return false
+        if (!PlanValidator.validate(PlanCodec.restore(metadata, s.currentSteps)).valid) return false
+        return PlanValidator.graph(s.currentSteps.map {
+            NewStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition)
+        }).isEmpty()
     }
 
     suspend fun nextStep(): String? {
