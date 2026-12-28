@@ -56,6 +56,9 @@ object RunEnding {
             "Stopped before doing anything: there was not enough token budget left to plan. Nothing was changed on the device."
         "PLAN_COMMIT_REJECTED" ->
             "Stopped before doing anything: the plan could not be saved. Nothing was changed on the device."
+        "UNRESOLVED_SIDE_EFFECT" ->
+            "Stopped before starting work: an earlier action's outcome is still unknown, so the plan cannot be " +
+                "rebuilt. Nothing was attempted after that point."
         else ->
             "Stopped before doing anything: planning ended with $reason. Nothing was changed on the device."
     }

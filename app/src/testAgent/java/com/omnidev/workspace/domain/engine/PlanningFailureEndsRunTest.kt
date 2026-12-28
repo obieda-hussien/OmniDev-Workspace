@@ -75,10 +75,20 @@ class PlanningFailureEndsRunTest {
             "Open YouTube",
             modelId = "gpt-4o-mini",
             scopePath = "/tmp",
-            // The finish protocol is forced here because this test is about what happens when planning
-            // cannot produce a plan, not about how the classifier scores a two-word request: without it
-            // the same sentence runs as plain chat and never plans at all.
-            runIdentity = RunIdentity(runId = "planning-failure", sessionId = 7, forceFinishProtocol = true)
+            // Two things make this reach the planner at all, and both are how a real task gets there:
+            // the finish protocol is forced (a two-word request is otherwise scored as plain chat), and
+            // three acceptance criteria defer the recorder's own one-step plan, so planning is the
+            // structured request that has to come back with a plan.
+            runIdentity = RunIdentity(
+                runId = "planning-failure",
+                sessionId = 7,
+                acceptance = listOf(
+                    "The YouTube app is in the foreground",
+                    "The requested search is on screen",
+                    "The first result is reported"
+                ),
+                forceFinishProtocol = true
+            )
         ).toList()
 
         val ceiling = events.filterIsInstance<AgentEvent.CeilingReached>()

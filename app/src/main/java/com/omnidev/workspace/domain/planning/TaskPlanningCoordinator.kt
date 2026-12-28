@@ -115,24 +115,24 @@ class TaskPlanningCoordinator(
      */
     fun failure(): String? {
         val s = snapshot ?: return null
-        if (usable(s)) return null
+        if (executable(s)) return null
         // Only a reason planning itself gave. A blank diagnostic means no attempt was made this turn,
         // and a made-up reason would be worse than the ending the run would otherwise have.
-        return diagnostic.takeIf { it.isNotBlank() && it != "UNRESOLVED_SIDE_EFFECT" }
+        return diagnostic.takeIf { it.isNotBlank() }
     }
 
     /**
-     * A saved plan is usable only when it decodes, validates and has an acyclic dependency graph - the
-     * same three things [prepare] refuses to plan over and [nextStep] refuses to schedule. A run that
-     * holds a broken plan therefore has no executable plan at all, which is what [failure] reports.
+     * Whether this run holds a plan [nextStep] can schedule, using exactly the rules it applies and no
+     * others: blank metadata is the legacy shape and stays usable, non-blank metadata must decode, a
+     * decoded plan must validate, and there has to be a step to run. Being stricter here would end runs
+     * that can still work; being looser would let a broken plan spend the budget.
      */
-    private fun usable(s: TaskSnapshot): Boolean {
+    private fun executable(s: TaskSnapshot): Boolean {
         val plan = s.latestPlan ?: return false
-        val metadata = PlanCodec.metadata(plan.metadataJson) ?: return false
-        if (!PlanValidator.validate(PlanCodec.restore(metadata, s.currentSteps)).valid) return false
-        return PlanValidator.graph(s.currentSteps.map {
-            NewStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition)
-        }).isEmpty()
+        if (plan.metadataJson.isNotBlank() && PlanCodec.metadata(plan.metadataJson) == null) return false
+        val metadata = PlanCodec.metadata(plan.metadataJson)
+        if (metadata != null && !PlanValidator.validate(PlanCodec.restore(metadata, s.currentSteps)).valid) return false
+        return s.currentSteps.isNotEmpty()
     }
 
     suspend fun nextStep(): String? {
