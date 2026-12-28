@@ -129,8 +129,15 @@ jobs:
           echo "Local size: $local_size bytes"
           echo "APK SHA-256: $apk_sha"
 
+          # A hung upload shows itself as zero bytes received, not as a slow one: 2652 sat at
+          # "Operation timed out ... with 0 bytes received" for 900 seconds twice, while 2636 moved
+          # 40 MB in 388 seconds and 2654 finished in 6. --speed-limit/--speed-time names that
+          # difference directly, so a stalled connection is dropped in 90 seconds instead of held for
+          # the full 900, and a slow upload that is actually moving still runs to its cap. The cap
+          # itself does not change, so nothing that would have delivered stops delivering.
           upload() {
             curl --silent --show-error --fail --connect-timeout 20 --max-time 900 \
+              --speed-limit 1024 --speed-time 90 \
               --output "$response" \
               --form-string "chat_id=$TELEGRAM_CHAT_ID" \
               --form "document=@${APK_PATH};filename=${filename};type=${mime}" \
