@@ -22,6 +22,9 @@ data class TerminalOutcome(
 
         /** Every recovery strategy for the unfinished step was spent. */
         RECOVERY_EXHAUSTED,
+
+        /** Planning produced no plan this run could execute, so no work was started. */
+        PLANNING_FAILED,
     }
 
     /**

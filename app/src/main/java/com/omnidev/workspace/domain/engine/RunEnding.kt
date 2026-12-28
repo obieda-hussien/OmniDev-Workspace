@@ -35,6 +35,31 @@ object RunEnding {
         "Stopped at the call ceiling: this run used all $used provider requests it was allowed. " +
             "What is above is what it finished; nothing after this point was attempted."
 
+    /**
+     * What a run says when planning produced no plan it could use.
+     *
+     * The run never reached its first action, so the sentence says that first: what was lost is the
+     * work, why it was lost is that the model would not produce a plan, and the exception text (if
+     * any) comes last. [reason] is the planner's own code, kept because it is the only account of
+     * which part of planning failed.
+     */
+    fun planningReport(reason: String): String = when (reason) {
+        "PLAN_GENERATION_INVALID" ->
+            "Stopped before doing anything: the model answered the planning request twice with something " +
+                "that is not a usable plan. Nothing was changed on the device."
+        "PLANNING_PROVIDER_UNAVAILABLE" ->
+            "Stopped before doing anything: the request that builds the plan failed. Nothing was changed on the device."
+        "PLANNING_CONTEXT_LIMIT" ->
+            "Stopped before doing anything: the planning request does not fit this model's context window. " +
+                "Nothing was changed on the device."
+        "PLANNING_TOKEN_BUDGET" ->
+            "Stopped before doing anything: there was not enough token budget left to plan. Nothing was changed on the device."
+        "PLAN_COMMIT_REJECTED" ->
+            "Stopped before doing anything: the plan could not be saved. Nothing was changed on the device."
+        else ->
+            "Stopped before doing anything: planning ended with $reason. Nothing was changed on the device."
+    }
+
     /** The message the conversation keeps for a run that stopped at the ceiling. */
     fun ceilingMessage(used: Int): ChatMessage = ChatMessage(
         role = MessageRole.ASSISTANT,

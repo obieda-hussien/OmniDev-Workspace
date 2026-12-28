@@ -117,6 +117,9 @@ class FinishRuntime private constructor(
     }
 
     fun toolSurfaceFocus() = planner?.toolSurfaceFocus()
+
+    /** The reason planning produced no plan this run can use, or null when it has one. */
+    fun planningFailure(): String? = planner?.failure()
     /** Additional resource-specific failures must be considered before any success verdict. */
     fun additionalCompletionProblems(problems: () -> List<String>) {
         gate.additionalProblems = problems

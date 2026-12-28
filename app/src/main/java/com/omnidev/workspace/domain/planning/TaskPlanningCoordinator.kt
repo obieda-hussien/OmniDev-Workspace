@@ -106,6 +106,19 @@ class TaskPlanningCoordinator(
         return result.tokens
     }
 
+    /**
+     * The reason the last planning attempt left this run with no plan, or null when it has one.
+     *
+     * A run with no plan has nothing to execute and nothing the finish gate can accept. It used to
+     * spend the rest of its request budget asking the same question again and then report the budget
+     * as the ending, so the reason has to be readable where the run can stop with it.
+     */
+    fun failure(): String? {
+        val s = snapshot ?: return null
+        if (s.latestPlan != null) return null
+        return diagnostic.takeIf { it.isNotBlank() && it != "UNRESOLVED_SIDE_EFFECT" }
+    }
+
     suspend fun nextStep(): String? {
         refresh()
         val s = snapshot ?: return null
