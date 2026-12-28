@@ -397,6 +397,11 @@ class TaskStateEngine(private val backend: TaskStateBackend) : TaskStateStore {
         val t = task(taskId) ?: return@atomic TransitionResult.Rejected("unknown task")
         if (hasEvent(taskId, eventKey)) return@atomic TransitionResult.Duplicate
         if (t.status.terminal) return@atomic TransitionResult.Rejected("task already ended as ${t.status}")
+        // A run that is alive owns this task. Cancelling it here would record CANCELLED while the work went
+        // on: the side effects would still execute, and a terminal task cannot store the run's verdict. The
+        // lease is read inside this block so a run cannot take it between the check and the write - a run
+        // that starts afterwards finds the task terminal and its RUNNING transition is refused.
+        if (TaskRunLease.isLive(taskId)) return@atomic TransitionResult.Rejected(TaskRunLease.LIVE_RUN_CANCEL_REFUSAL)
         closeInterruptedCycles(taskId, at, "task cancelled by the user")
         val latestPlanId = plans(taskId).maxByOrNull { it.revision }?.planId
         for (s in steps(taskId)) {

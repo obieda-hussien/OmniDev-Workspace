@@ -152,4 +152,38 @@ class TaskLeaseRecoveryTest {
         assertEquals(TransitionResult.Applied, coordinator.cancel("t3"))
         assertEquals(TaskStatus.CANCELLED, store.task("t3")!!.status)
     }
+
+    @Test fun `the store refuses a cancellation while the run still holds the task`() = runBlocking {
+        val run = recorder("t2")
+        run.start("open YouTube and search for the new Avengers film")
+        run.beginTurn()
+        run.synchronize()
+        assertTrue(TaskRunLease.isLive("t2"))
+
+        // The screen's check and the write are two steps, so a run can take the lease between them. The
+        // refusal therefore has to live in the block that writes, not only in front of it.
+        val refused = store.cancelTask("t2", tick(), "cancel:direct")
+        assertTrue("the store must refuse a live task: $refused", refused is TransitionResult.Rejected)
+        assertEquals(TaskStatus.RUNNING, store.task("t2")!!.status)
+        assertTrue(TaskRunLease.isLive("t2"))
+
+        // The run still owns the task and ends it itself.
+        run.onFlowEnd()
+        assertEquals(TaskStatus.INTERRUPTED, store.task("t2")!!.status)
+    }
+
+    @Test fun `a run that starts after the cancel does not bring the task back`() = runBlocking {
+        strandedRun()
+        assertEquals(TransitionResult.Applied, coordinator.cancel("t1"))
+        assertEquals(TaskStatus.CANCELLED, store.task("t1")!!.status)
+
+        // A run starting after the task ended cannot move it back: its RUNNING transition is refused, it
+        // holds no lease afterwards, and it opens no invocation it could execute a side effect under.
+        val run = recorder("t1")
+        run.start("open YouTube and search for the new Avengers film")
+        run.beginTurn()
+        run.synchronize()
+        assertEquals(TaskStatus.CANCELLED, store.task("t1")!!.status)
+        assertFalse(TaskRunLease.isLive("t1"))
+    }
 }

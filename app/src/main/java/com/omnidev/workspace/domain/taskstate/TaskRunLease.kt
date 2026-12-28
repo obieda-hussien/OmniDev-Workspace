@@ -32,6 +32,12 @@ object TaskRunLease {
 
     fun cutoff(now: Long, staleAfterMs: Long = STALE_AFTER_MS): Long = now - staleAfterMs
 
+    /**
+     * Why a cancellation is refused while a run holds the task: only the run can stop itself, and it hands
+     * the task back as INTERRUPTED when it does.
+     */
+    const val LIVE_RUN_CANCEL_REFUSAL = "This task is running. Stop the run, then cancel it."
+
     /** True when a RUNNING task has no owner in this process and its lease has expired. */
     fun isAbandoned(task: TaskRecord, now: Long, staleAfterMs: Long = STALE_AFTER_MS): Boolean =
         task.status == TaskStatus.RUNNING && !isLive(task.taskId) && task.heartbeatAt < cutoff(now, staleAfterMs)
