@@ -93,7 +93,11 @@ object AdvancedFileTools {
             name = "archive_tool",
             description = "Create or extract archives (tar.gz, tgz, tar, zip) using root access. Auto-detects format from extension.",
             parameters = listOf(
-                ToolParameter("action", "string", "'create' or 'extract'", required = true),
+                // Two actions, matched exactly by the dispatch below - it does not lowercase the value,
+                // so "Create" is not a variant of "create", it is an unsupported action. The format is a
+                // second axis (tar.gz, tgz, tar, zip) and does not multiply these.
+                ToolParameter("action", "string", "'create' or 'extract'", required = true,
+                    allowedValues = listOf("create", "extract")),
                 ToolParameter("archive_path", "string", "Path to the archive file", required = true),
                 ToolParameter("target_path", "string", "For create: directory to archive. For extract: destination.", required = true),
                 ToolParameter("format", "string", "tar.gz / tgz / tar / zip (auto-detected from extension if omitted)", required = false)
