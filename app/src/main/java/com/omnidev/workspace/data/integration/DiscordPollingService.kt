@@ -105,6 +105,8 @@ class DiscordPollingService : Service() {
         private const val AGENT_TIMEOUT_MS    = 8 * 60 * 1_000L
         private const val TYPING_REFRESH_MS   = 4_500L
         private const val DISCORD_API         = "https://discord.com/api/v10"
+        private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
+        private const val HTTP_READ_TIMEOUT_MS = 30_000
 
         /** Bot command prefix — can be changed in future. */
         private const val PREFIX = "!omni "
@@ -517,49 +519,84 @@ class DiscordPollingService : Service() {
 
     // ── Discord API helpers ────────────────────────────────────────────────
 
-    private fun fetchBotUser(token: String): JSONObject? = try {
-        val conn = (URL("https://discord.com/api/v10/users/@me").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("Authorization", "Bot $token")
-        }
-        if (conn.responseCode in 200..299)
-            JSONObject(conn.inputStream.bufferedReader().readText())
-        else null
-    } catch (_: Exception) { null }
+    // Every call carries a connect and a read timeout. The polling loop is `while (isActive)` with a
+    // delay after each pass, and each helper swallows its own exception - so a connection that never
+    // answers does not throw and does not end the loop, it parks the loop inside the call and the bot
+    // goes silent while still looking alive. The timeout is what turns that into a failure the loop
+    // survives.
+    private fun HttpURLConnection.withTimeouts(method: String): HttpURLConnection = apply {
+        requestMethod = method
+        connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+        readTimeout = HTTP_READ_TIMEOUT_MS
+    }
 
-    private fun fetchMessages(token: String, channelId: String, limit: Int, after: String?): JSONArray? = try {
-        var url = "$DISCORD_API/channels/$channelId/messages?limit=$limit"
-        if (after != null) url += "&after=$after"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("Authorization", "Bot $token")
+    private fun fetchBotUser(token: String): JSONObject? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("https://discord.com/api/v10/users/@me").openConnection() as HttpURLConnection)
+                .withTimeouts("GET").apply { setRequestProperty("Authorization", "Bot $token") }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
-        if (conn.responseCode in 200..299)
-            JSONArray(conn.inputStream.bufferedReader().readText())
-        else null
-    } catch (_: Exception) { null }
+    }
 
-    private fun sendDiscordMessage(token: String, channelId: String, text: String): Boolean = try {
-        val body = JSONObject().put("content", text).toString().toByteArray()
-        val conn = (URL("$DISCORD_API/channels/$channelId/messages").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Type", "application/json")
-            doOutput = true
-            outputStream.write(body)
+    private fun fetchMessages(token: String, channelId: String, limit: Int, after: String?): JSONArray? {
+        var conn: HttpURLConnection? = null
+        return try {
+            var url = "$DISCORD_API/channels/$channelId/messages?limit=$limit"
+            if (after != null) url += "&after=$after"
+            conn = (URL(url).openConnection() as HttpURLConnection)
+                .withTimeouts("GET").apply { setRequestProperty("Authorization", "Bot $token") }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
-        conn.responseCode in 200..299
-    } catch (_: Exception) { false }
+    }
 
-    private fun sendTypingIndicator(token: String, channelId: String) = try {
-        val conn = (URL("$DISCORD_API/channels/$channelId/typing").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Length", "0")
-            doOutput = true
+    private fun sendDiscordMessage(token: String, channelId: String, text: String): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            val body = JSONObject().put("content", text).toString().toByteArray()
+            conn = (URL("$DISCORD_API/channels/$channelId/messages").openConnection() as HttpURLConnection)
+                .withTimeouts("POST").apply {
+                    setRequestProperty("Authorization", "Bot $token")
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                    outputStream.use { it.write(body) }
+                }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
         }
-        conn.responseCode
-    } catch (_: Exception) { 0 }
+    }
+
+    private fun sendTypingIndicator(token: String, channelId: String): Int {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$DISCORD_API/channels/$channelId/typing").openConnection() as HttpURLConnection)
+                .withTimeouts("POST").apply {
+                    setRequestProperty("Authorization", "Bot $token")
+                    setRequestProperty("Content-Length", "0")
+                    doOutput = true
+                }
+            conn.responseCode
+        } catch (_: Exception) {
+            0
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     private suspend fun <T> withTypingIndicator(token: String, channelId: String, block: suspend () -> T): T {
         val indicatorJob = serviceScope.launch {
