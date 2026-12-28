@@ -26,4 +26,4 @@ Repository commit history and merged pull requests record additional contributor
 
 The application uses separately authored libraries, models and protocols. Connected applications also retain their own provenance: Omni Launcher derives from Lawnchair/AOSP, and AndroidIDE retains its upstream authors and terms. Workspace integration does not transfer ownership of those foundations.
 
-Read [ATTRIBUTION.md](ATTRIBUTION.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE.md](LICENSE.md). Preserve original notices and distinguish original Workspace contributions from upstream material.
+Read [ATTRIBUTION.md](ATTRIBUTION.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the licensing history](docs/LICENSING-HISTORY.md). Preserve original notices and distinguish original Workspace contributions from upstream material.

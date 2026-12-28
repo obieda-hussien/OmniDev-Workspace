@@ -1,6 +1,6 @@
 # Repository access and source protection
 
-OmniDev Workspace is licensed under the Apache License 2.0 and hosted as a **public GitHub repository**. [LICENSE.md](../LICENSE.md) records the licence and the change from the earlier proprietary notice; third-party and platform permissions are preserved. [SECURITY.md](../SECURITY.md) addresses application vulnerability reports; this document addresses the repository itself.
+OmniDev Workspace is licensed under the Apache License 2.0 and hosted as a **public GitHub repository**. [LICENSE](../LICENSE) is the licence text and [the licensing history](LICENSING-HISTORY.md) records the change from the earlier proprietary notice; third-party and platform permissions are preserved. [SECURITY.md](../SECURITY.md) addresses application vulnerability reports; this document addresses the repository itself.
 
 ## What public hosting permits
 
