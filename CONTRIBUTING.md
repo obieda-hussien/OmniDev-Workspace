@@ -4,7 +4,7 @@ OmniDev Workspace is published under the Apache License 2.0, so the source may b
 
 Issues are open to anyone. Outside pull requests are not accepted yet, so an issue comes first, and the owner and authorized integrations use their actual GitHub permissions rather than a policy that grants them access. Installed applications are governed by their real installation permissions and GitHub's application rules; merely using the name Codex, Claude, Gemini, Jules or Copilot does not authorize an account. Use a branch in this repository for authorized work. See [Repository security](docs/REPOSITORY_SECURITY.md) for the hosting limitations and controls.
 
-Start with the [README](README.md), [development guide](docs/DEVELOPMENT.md), [project architecture](PROJECT_ARCHITECTURE.md) and [licensing status](LICENSE.md). The current Gradle project contains a single `:app` module and five product flavors.
+Start with the [README](README.md), [development guide](docs/DEVELOPMENT.md), [project architecture](PROJECT_ARCHITECTURE.md) and [licensing history](docs/LICENSING-HISTORY.md). The current Gradle project contains a single `:app` module and five product flavors.
 
 ## Before proposing a change
 
@@ -77,7 +77,7 @@ Check generated API names, permission assumptions, source attributions and depen
 
 ## Licensing and contribution terms
 
-Original Workspace material is licensed under the Apache License 2.0; see [LICENSE](LICENSE) for the text and [LICENSE.md](LICENSE.md) for the record of the change. Third-party components keep their own licences and notices. No contributor ownership assignment is implied by this guide.
+Original Workspace material is licensed under the Apache License 2.0; see [LICENSE](LICENSE) for the text and [the licensing history](docs/LICENSING-HISTORY.md) for the record of the change. Third-party components keep their own licences and notices. No contributor ownership assignment is implied by this guide.
 
 Make sure you have authority to submit your contribution and identify any imported third-party material and its terms. Discuss substantial externally authored code or a licensing change with the maintainer before submission. A PR does not justify silently relicensing existing code or removing notices.
 

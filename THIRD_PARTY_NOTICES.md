@@ -39,4 +39,4 @@ Connecting an app does not itself vendor all of that app's source into this repo
 
 Before redistributing an APK/bridge package, inspect selected versions, transitive dependencies, native binaries, assets and any included model weights. Preserve required license/notice files and source headers. This inventory deliberately does not label all dependencies with one inherited Workspace license.
 
-The original Workspace code has no repository-wide open-source license grant today; [LICENSE.md](LICENSE.md) records that separate status.
+The Workspace code itself is licensed under the Apache License 2.0; [LICENSE](LICENSE) is the text, and [the licensing history](docs/LICENSING-HISTORY.md) records the change from the earlier proprietary notice.
