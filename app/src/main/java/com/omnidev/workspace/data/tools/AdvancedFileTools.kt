@@ -76,7 +76,10 @@ object AdvancedFileTools {
             description = "Change file permissions (chmod) or ownership (chown) using root access. Supports recursive mode.",
             parameters = listOf(
                 ToolParameter("path", "string", "Path to file or directory", required = true),
-                ToolParameter("action", "string", "Action: 'chmod' or 'chown'", required = true),
+                // Two actions. The dispatch lowercases the value before matching, so "CHMOD" runs as
+                // chmod. The declaration lists the lowercase forms it compares against.
+                ToolParameter("action", "string", "Action: 'chmod' or 'chown'", required = true,
+                    allowedValues = listOf("chmod", "chown")),
                 ToolParameter("value", "string", "e.g., '755', 'u+x', or 'system:system'", required = true),
                 ToolParameter("recursive", "string", "Set to 'true' for recursive", required = false)
             )
