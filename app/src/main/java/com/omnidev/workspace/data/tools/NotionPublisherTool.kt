@@ -20,6 +20,8 @@ class NotionPublisherTool(private val settingsRepository: SettingsRepository) {
     companion object {
         private const val NOTION_API_VERSION = "2022-06-28"
         private const val BASE_URL = "https://api.notion.com/v1"
+        private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
+        private const val HTTP_READ_TIMEOUT_MS = 30_000
 
         fun getToolDefinitions(): List<ToolDefinition> = listOf(
             ToolDefinition(
@@ -58,11 +60,14 @@ class NotionPublisherTool(private val settingsRepository: SettingsRepository) {
             val url = URL("$BASE_URL/pages")
             val connection = url.openConnection() as HttpsURLConnection
             connection.requestMethod = "POST"
+            // A publish that never answers must fail, not park the caller on an open socket.
+            connection.connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+            connection.readTimeout = HTTP_READ_TIMEOUT_MS
             connection.setRequestProperty("Authorization", "Bearer $apiKey")
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Notion-Version", NOTION_API_VERSION)
             connection.doOutput = true
-            connection.outputStream.write(payload.toString().toByteArray())
+            connection.outputStream.use { it.write(payload.toString().toByteArray()) }
             connection.connect()
 
             val responseCode = connection.responseCode

@@ -22,6 +22,8 @@ import java.net.URL
 object DiscordBotTool {
 
     private const val BASE = "https://discord.com/api/v10"
+    private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
+    private const val HTTP_READ_TIMEOUT_MS = 30_000
 
     fun getToolDefinitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
@@ -319,57 +321,96 @@ object DiscordBotTool {
 
     // ── HTTP helpers ────────────────────────────────────────────────────────
 
-    private fun discordGet(url: String, token: String): JSONObject? = try {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Type", "application/json")
-        }
-        if (conn.responseCode in 200..299)
-            JSONObject(conn.inputStream.bufferedReader().readText())
-        else null
-    } catch (_: Exception) { null }
+    // Every call carries a connect and a read timeout. Without them a socket that never answers holds
+    // the caller for as long as the OS keeps the connection - in the polling loop that means it stops
+    // polling while still looking alive, which reads as "the bot went silent" with nothing in the log.
+    private fun HttpURLConnection.withTimeouts(method: String): HttpURLConnection = apply {
+        requestMethod = method
+        connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+        readTimeout = HTTP_READ_TIMEOUT_MS
+    }
 
-    private fun discordGetArray(url: String, token: String): JSONArray? = try {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Type", "application/json")
+    private fun discordGet(url: String, token: String): JSONObject? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).withTimeouts("GET").apply {
+                setRequestProperty("Authorization", "Bot $token")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
-        if (conn.responseCode in 200..299)
-            JSONArray(conn.inputStream.bufferedReader().readText())
-        else null
-    } catch (_: Exception) { null }
+    }
 
-    private fun discordPost(url: String, token: String, payload: JSONObject): JSONObject? = try {
-        val body = payload.toString().toByteArray()
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Type", "application/json")
-            doOutput = true
-            outputStream.write(body)
+    private fun discordGetArray(url: String, token: String): JSONArray? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).withTimeouts("GET").apply {
+                setRequestProperty("Authorization", "Bot $token")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
-        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-        JSONObject(stream?.bufferedReader()?.readText() ?: "{}")
-    } catch (_: Exception) { null }
+    }
 
-    private fun discordPut(url: String, token: String): Int = try {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            setRequestProperty("Authorization", "Bot $token")
-            setRequestProperty("Content-Length", "0")
+    private fun discordPost(url: String, token: String, payload: JSONObject): JSONObject? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val body = payload.toString().toByteArray()
+            conn = (URL(url).openConnection() as HttpURLConnection).withTimeouts("POST").apply {
+                setRequestProperty("Authorization", "Bot $token")
+                setRequestProperty("Content-Type", "application/json")
+                doOutput = true
+                outputStream.use { it.write(body) }
+            }
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            stream?.bufferedReader()?.use { JSONObject(it.readText() ?: "{}") } ?: JSONObject("{}")
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
         }
-        conn.responseCode
-    } catch (_: Exception) { 0 }
+    }
 
-    private fun discordDelete(url: String, token: String): Int = try {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "DELETE"
-            setRequestProperty("Authorization", "Bot $token")
+    private fun discordPut(url: String, token: String): Int {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).withTimeouts("PUT").apply {
+                setRequestProperty("Authorization", "Bot $token")
+                setRequestProperty("Content-Length", "0")
+            }
+            conn.responseCode
+        } catch (_: Exception) {
+            0
+        } finally {
+            conn?.disconnect()
         }
-        conn.responseCode
-    } catch (_: Exception) { 0 }
+    }
+
+    private fun discordDelete(url: String, token: String): Int {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).withTimeouts("DELETE").apply {
+                setRequestProperty("Authorization", "Bot $token")
+            }
+            conn.responseCode
+        } catch (_: Exception) {
+            0
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     private fun networkError() =
         ToolExecutionResult("Network error: could not reach Discord API.", isError = true)

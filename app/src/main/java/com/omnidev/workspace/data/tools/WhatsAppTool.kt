@@ -35,6 +35,8 @@ object WhatsAppTool {
 
     private const val API_VERSION = "v26.0"
     private const val BASE = "https://graph.facebook.com/$API_VERSION"
+    private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
+    private const val HTTP_READ_TIMEOUT_MS = 30_000
     private val mediaClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build()
 
@@ -368,6 +370,8 @@ object WhatsAppTool {
         return try {
             val conn = (URL("$BASE/$phoneNumberId?fields=display_phone_number,verified_name,quality_rating").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+                readTimeout = HTTP_READ_TIMEOUT_MS
                 setRequestProperty("Authorization", "Bearer $token")
             }
             if (conn.responseCode in 200..299) {
