@@ -27,6 +27,12 @@ class NativeLocalMcpConnection(
     private val godMode: suspend () -> Boolean = { GodModeSetting.isEnabled() }
 ) : McpConnection {
 
+    /**
+     * The tools this server offers. `search_files` is deliberately absent: the MCP filesystem server
+     * defines it, but nothing here can search - the router has no search, and answering with a stub
+     * error costs the model a turn every time it picks the tool. A tool that is not advertised cannot
+     * be picked; implementing a bounded search is a change of its own.
+     */
     override suspend fun getSupportedTools(serverName: String): List<ToolDefinition> {
         return listOf(
             ToolDefinition(
@@ -51,14 +57,6 @@ class NativeLocalMcpConnection(
                     ToolParameter("path", "string", "Absolute path to the directory", true)
                 )
             ),
-            ToolDefinition(
-                name = "mcp_${serverName}_search_files",
-                description = "Recursively search for files matching a pattern.",
-                parameters = listOf(
-                    ToolParameter("path", "string", "Starting directory path", true),
-                    ToolParameter("pattern", "string", "Search pattern", true)
-                )
-            )
         )
     }
 
@@ -94,12 +92,6 @@ class NativeLocalMcpConnection(
                         is GodModeResult.Failure -> "Error listing directory: ${result.reason}"
                         GodModeResult.GodModeDisabled -> "Error: God Mode is disabled. Cannot list restricted directory."
                     }
-                }
-                "search_files" -> {
-                    // GodModeFileRouter does not have a direct search_files, fallback to simple implementation or map it
-                    // The prompt asked for search_files. I'll implement a basic GodMode wrapper if it doesn't exist,
-                    // but for safety let's use listDirectory and say it's not fully supported or execute a shell command via PrivilegedExecutionManager
-                    "Error: search_files is currently a stub in NativeLocalMcpConnection"
                 }
                 else -> "Error: Native tool '$originalToolName' not found or unsupported."
             }
