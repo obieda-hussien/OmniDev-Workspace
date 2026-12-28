@@ -41,7 +41,15 @@ interface ToolManager {
 data class ToolDefinition(
     val name: String,
     val description: String,
-    val parameters: List<ToolParameter> = emptyList()
+    val parameters: List<ToolParameter> = emptyList(),
+    /**
+     * The MCP `annotations.readOnlyHint` for this tool, when the server sent one.
+     *
+     * False when the server said nothing, which is the safe reading: an unannotated tool is treated
+     * as a mutation, so a timeout reports the outcome as unknown and is not retried. Only a server
+     * that says a tool reads may have it retried.
+     */
+    val readOnly: Boolean = false
 )
 
 /**
