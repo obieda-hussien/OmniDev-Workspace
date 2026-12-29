@@ -1,6 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.model.ToolCall
+import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.ToolExecutionResult
 
 /**
@@ -17,45 +18,85 @@ import com.omnidev.workspace.data.tools.ToolExecutionResult
  * so the honest message there is about the failure and what remains, not about the call shape.
  */
 internal class RefusedOperation {
-    private data class Outstanding(val tool: String, val target: String, val code: String, val authorization: Boolean)
+    /**
+     * One refused operation: what it was for, and the arguments that make it *this* operation rather than
+     * another one on the same tool. A refused send to Sam and a later send to Pat are two operations, so
+     * the tool name alone cannot settle the first one.
+     */
+    private data class Outstanding(
+        val tool: String,
+        val target: String,
+        val identity: Map<String, String>,
+        val code: String,
+        val authorization: Boolean,
+    )
 
-    private val outstanding = LinkedHashMap<String, Outstanding>()
+    private val outstanding = mutableListOf<Outstanding>()
     private val reported = mutableSetOf<String>()
 
-    /** Keeps every call the runtime refused before it ran, so the operation can be named again later. */
-    fun record(calls: List<ToolCall>, results: List<ToolExecutionResult>) {
+    /**
+     * Keeps every call the runtime refused before it ran, so the operation can be named again later.
+     *
+     * [definitions] identify the operation: the tool's required parameters that the refused call set are
+     * its target. Without a contract for the tool, the whole call is the identity, which is the narrower
+     * reading - an operation is not settled by a call that disagrees with it.
+     */
+    fun record(
+        calls: List<ToolCall>,
+        results: List<ToolExecutionResult>,
+        definitions: List<ToolDefinition> = emptyList(),
+    ) {
+        val required = definitions.groupBy { it.name }
+            .mapValues { (_, contracts) -> contracts.first().parameters.filter { it.required }.map { it.name }.toSet() }
         calls.zip(results).forEach { (call, result) ->
             if (!result.isError) return@forEach
             val code = result.classification ?: return@forEach
             if (code !in REFUSED_BEFORE_DISPATCH) return@forEach
-            outstanding[call.name] = Outstanding(call.name, target(call), code, code in AUTHORIZATION_REFUSALS)
-            reported.remove(call.name)
+            val names = required[call.name]?.takeIf { it.isNotEmpty() }
+                ?.let { names -> names.filter { name -> name in call.arguments } }
+                ?: call.arguments.keys
+            val identity = call.arguments.filterKeys { it in names }
+            val entry = Outstanding(call.name, target(call), identity, code, code in AUTHORIZATION_REFUSALS)
+            val existing = outstanding.indexOfFirst { it.tool == entry.tool && it.identity == entry.identity }
+            if (existing >= 0) outstanding[existing] = entry else outstanding += entry
+            reported.remove(key(entry))
         }
     }
 
     /**
-     * What the run must hear when its next calls do not touch a refused operation, or null when it does.
+     * What the run must hear when its next calls do not address a refused operation, or null when they do.
      *
-     * A call to the same tool is the repair route, so it settles the entry. Each operation is named once:
-     * repeating the sentence every turn would bury the tool results it is meant to qualify.
+     * A call that keeps the operation's own target is the repair route, so it settles that operation and
+     * only that one. Each operation is named once: repeating the sentence every turn would bury the tool
+     * results it is meant to qualify.
      */
     fun notice(calls: List<ToolCall>): String? {
-        val named = calls.map { it.name }.toSet()
-        outstanding.keys.retainAll { it !in named }
-        reported.retainAll(outstanding.keys)
-        val fresh = outstanding.values.filter { it.tool !in reported }
+        outstanding.removeAll { entry ->
+            calls.any { call ->
+                call.name == entry.tool && entry.identity.all { (name, value) -> call.arguments[name] == value }
+            }
+        }
+        reported.retainAll(outstanding.map(::key).toSet())
+        val fresh = outstanding.filter { key(it) !in reported }
         if (fresh.isEmpty()) return null
-        reported += fresh.map { it.tool }
-        return fresh.joinToString(" ", prefix = "Refused operation still outstanding: ") { sentence(it) } + " " + FOLLOW_UP
+        reported += fresh.map(::key)
+        return fresh.joinToString(" ", prefix = "Refused operation still outstanding: ") { sentence(it) }
     }
+
+    private fun key(entry: Outstanding): String = entry.tool + entry.identity.toSortedMap()
 
     private fun sentence(entry: Outstanding): String = buildString {
         append(entry.tool).append(" for ").append(entry.target)
             .append(" was refused before it ran (").append(entry.code)
             .append("), so that operation still stands and nothing in this run has done it. ")
         append(
-            if (entry.authorization) "It needs the permission it was refused for; a different task does not replace it."
-            else "Re-issue it as a corrected " + entry.tool + " call for the same target."
+            if (entry.authorization) {
+                "It needs the permission it was refused for; do not bypass it with another tool, another account " +
+                    "or a shell, and say it was not done if it cannot be done with what is allowed."
+            } else {
+                "Re-issue it as a corrected " + entry.tool + " call for the same target, or say it was not done " +
+                    "instead of finishing on something else."
+            }
         )
     }
 
@@ -68,10 +109,6 @@ internal class RefusedOperation {
         /** Batch-level refusals name no single call, so they carry the statement without a target. */
         const val STILL_STANDS_WITHOUT_CALL: String =
             "The operation the refused call was for still stands: correct that call rather than switching to a different task."
-
-        private const val FOLLOW_UP: String =
-            "If you are reaching the same operation through a different tool, say so and do that; if it cannot be done, " +
-                "say it was not done instead of finishing on something else."
 
         /** Codes that mean the call never ran, so a corrected call for the same operation can still do the work. */
         private val REFUSED_BEFORE_DISPATCH = setOf(

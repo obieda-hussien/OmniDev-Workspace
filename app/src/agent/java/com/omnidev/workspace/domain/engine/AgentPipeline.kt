@@ -1168,7 +1168,7 @@ When improving: keep every other sentence, the structure, the language and the l
             refusedOperation.notice(response.toolCalls)?.let { left ->
                 recoveryGuidance = listOfNotNull(recoveryGuidance, left).joinToString("\n\n")
             }
-            refusedOperation.record(response.toolCalls, rawResults)
+            refusedOperation.record(response.toolCalls, rawResults, toolDefs)
             if (invalidBatches >= 3) {
                 val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.INVALID_BATCHES, digest = runCatalog.exactToolDigest())
                 if (!step.recovered) {

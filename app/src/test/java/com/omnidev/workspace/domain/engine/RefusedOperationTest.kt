@@ -38,6 +38,37 @@ class RefusedOperationTest {
         assertNull(ledger.notice(listOf(call("gmail_send"))))
     }
 
+    @Test fun `a call to the same tool for another target does not settle the operation`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")))
+        val notice = ledger.notice(listOf(call("whatsapp_send", mapOf("action" to "send", "to" to "Pat", "text" to "hi"))))
+        assertNotNull(notice)
+        assertTrue(notice!!.contains("whatsapp_send"))
+    }
+
+    @Test fun `an operation is identified by the parameters its contract requires`() {
+        val contract = ToolDefinition("whatsapp_send", "Send", listOf(
+            ToolParameter("action", "string", "Action"),
+            ToolParameter("to", "string", "Recipient"),
+            ToolParameter("platform", "string", "Platform", false)
+        ))
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")), listOf(contract))
+        // The repair keeps the operation's own target and adds the missing parameter, so it settles it.
+        assertNull(ledger.notice(listOf(call("whatsapp_send", send.arguments + ("platform" to "android")))))
+        val other = RefusedOperation()
+        other.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")), listOf(contract))
+        assertNotNull(other.notice(listOf(call("whatsapp_send", mapOf("action" to "send", "to" to "Pat", "text" to "hi")))))
+    }
+
+    @Test fun `a permission refusal forbids reaching the operation another way`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("GITHUB_PERMISSION_DENIED")))
+        val notice = ledger.notice(listOf(call("web_search")))!!
+        assertTrue(notice.contains("do not bypass"))
+        assertFalse(notice.contains("Re-issue it as a corrected"))
+    }
+
     @Test fun `an outstanding operation is named once, not every turn`() {
         val ledger = RefusedOperation()
         ledger.record(listOf(send), listOf(refused("TOOL_NOT_EXPOSED")))
