@@ -124,7 +124,7 @@ class RefusedOperationTest {
 
     @Test fun `a permission refusal asks for the permission rather than a different task`() {
         val ledger = RefusedOperation()
-        ledger.record(listOf(send), listOf(refused("PERMISSION_DENIED")))
+        ledger.record(listOf(send), listOf(refused("TOOL_POLICY_DENIED")))
         val notice = ledger.notice(listOf(call("web_search")))!!
         assertTrue(notice.contains("permission"))
         assertFalse(notice.contains("corrected whatsapp_send call"))
