@@ -331,6 +331,29 @@ class StructuredPlanningTest {
     }
 
     /**
+     * The instrument has to keep three failures apart, because each is fixed somewhere else: no object at
+     * all, an object that is not this plan, and a plan the validator rejected.
+     */
+    @Test fun `a json object that is not a plan says so instead of claiming no object`() = runBlocking {
+        val store = started()
+        val generator = ModelStructuredPlanGenerator(CompletionRequest("test", emptyList()),
+            { CompletionResponse("{\"objective\":\"Inspect the source\"}") }, 32_000)
+        val coordinator = TaskPlanningCoordinator(store, "task", generator, listOf("CORE"), emptyList(), emptyList())
+        coordinator.prepare(null)
+        assertEquals("PLAN_GENERATION_INVALID", coordinator.diagnostic)
+        assertEquals("an object without the plan's shape is a shape problem", "PLAN_SHAPE_MISMATCH", coordinator.failureDetail())
+    }
+
+    @Test fun `prose with no object says the model returned no object`() = runBlocking {
+        val store = started()
+        val generator = ModelStructuredPlanGenerator(CompletionRequest("test", emptyList()),
+            { CompletionResponse("Sure! I will inspect the source.") }, 32_000)
+        val coordinator = TaskPlanningCoordinator(store, "task", generator, listOf("CORE"), emptyList(), emptyList())
+        coordinator.prepare(null)
+        assertEquals("MALFORMED_JSON", coordinator.failureDetail())
+    }
+
+    /**
      * The guard that ends a run with its planning reason has to agree with the rest of the runtime in
      * both directions: a plan the run can still use is not a failure, and no plan at all is one. Getting
      * this wrong either ends work that could continue or lets a broken plan spend the request ceiling.

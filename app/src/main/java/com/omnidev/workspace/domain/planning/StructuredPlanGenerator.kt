@@ -20,7 +20,7 @@ data class PlanningInput(
     val reason: String = "Initial decomposition"
 )
 
-data class PlanGeneration(val plan: StructuredPlan?, val tokens: Int, val diagnostic: String)
+data class PlanGeneration(val plan: StructuredPlan?, val tokens: Int, val diagnostic: String, val detail: String = "")
 fun interface StructuredPlanGenerator { suspend fun generate(input: PlanningInput, budget: Int?): PlanGeneration }
 
 /** CompletionRequest has no native response-schema option. Use its bounded JSON fallback, then validate. */
@@ -33,6 +33,7 @@ class ModelStructuredPlanGenerator(
     override suspend fun generate(input: PlanningInput, budget: Int?): PlanGeneration {
         var spent = 0
         var feedback = ""
+        var detail = ""
         val payload = PlanCodec.json.encodeToString(input)
         if (payload.length > 24_000) return PlanGeneration(null, 0, "PLANNING_CONTEXT_LIMIT")
         repeat(2) {
@@ -49,13 +50,21 @@ class ModelStructuredPlanGenerator(
                 return PlanGeneration(null, spent + inputTokens, "PLANNING_PROVIDER_UNAVAILABLE")
             }
             spent += TokenAccounting.usage(request, response).totalTokens
-            val plan = if (response.toolCalls.isEmpty() && response.content.length <= PlanCodec.MAX_JSON)
-                runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(WholeResponseEnvelope.normalize(response.content)) }.getOrNull() else null
+            var parses = false
+            val plan = if (response.toolCalls.isEmpty() && response.content.length <= PlanCodec.MAX_JSON) {
+                val text = WholeResponseEnvelope.normalize(response.content)
+                parses = PlanCodec.parses(text)
+                runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(text) }.getOrNull()
+            } else null
             val validation = plan?.let { PlanValidator.validate(it, input.mandatoryConstraints, availableTools) }
             if (validation?.valid == true) return PlanGeneration(validation.normalized, spent, "")
-            feedback = "\nValidation errors: ${validation?.diagnostic() ?: "MALFORMED_JSON"}. Return a corrected JSON object only."
+            // Which of the three it was, kept for the ending: MALFORMED_JSON means the model returned no
+            // object, PLAN_SHAPE_MISMATCH means it returned one that is not this plan, and the validator's
+            // codes mean the plan was there and rejected. Each calls for a different fix.
+            detail = validation?.diagnostic() ?: if (parses) "PLAN_SHAPE_MISMATCH" else "MALFORMED_JSON"
+            feedback = "\nValidation errors: $detail. Return a corrected JSON object only."
         }
-        return PlanGeneration(null, spent, "PLAN_GENERATION_INVALID")
+        return PlanGeneration(null, spent, "PLAN_GENERATION_INVALID", detail)
     }
 
     companion object {

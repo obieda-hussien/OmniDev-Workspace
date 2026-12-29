@@ -120,6 +120,9 @@ class FinishRuntime private constructor(
 
     /** The reason planning produced no plan this run can use, or null when it has one. */
     fun planningFailure(): String? = planner?.failure()
+
+    /** Which part of planning failed, when it did: MALFORMED_JSON or the validator's own codes. */
+    fun planningFailureDetail(): String? = planner?.failureDetail()
     /** Additional resource-specific failures must be considered before any success verdict. */
     fun additionalCompletionProblems(problems: () -> List<String>) {
         gate.additionalProblems = problems
