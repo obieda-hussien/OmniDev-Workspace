@@ -49,6 +49,37 @@ class RunEndingTest {
         assertTrue(RunEnding.INTERRUPTED != RunEnding.FAILED)
     }
 
+    @Test fun aCeilingWithNothingKnownStillSaysWhatSurvived() {
+        assertEquals(
+            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
+                "What is above is what it finished; nothing after this point was attempted.",
+            RunEnding.ceilingReport(8)
+        )
+    }
+
+    /**
+     * A ceiling sentence that reports only the limit leaves the person with nothing to act on. The run
+     * knew which request it could not make and why it could not finish; the sentence carries both.
+     */
+    @Test fun aCeilingNamesTheRefusedRequestAndTheReasonItHad() {
+        assertEquals(
+            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
+                "The request it could not make was the one for planning. " +
+                "The last thing it knew: planning said MALFORMED_JSON. " +
+                "What is above is what it finished; nothing after this point was attempted.",
+            RunEnding.ceilingReport(8, "planning", "planning said MALFORMED_JSON")
+        )
+    }
+
+    @Test fun aCeilingWithNoKnownReasonStillNamesTheRequest() {
+        assertEquals(
+            "Stopped at the call ceiling: this run used all 3 provider requests it was allowed. " +
+                "The request it could not make was the one for the turn. " +
+                "What is above is what it finished; nothing after this point was attempted.",
+            RunEnding.ceilingReport(3, "the turn", "   ")
+        )
+    }
+
     @Test fun anArabicConversationReadsAnArabicCheckpoint() {
         val label = "\u0627\u0644\u0644\u064a \u0643\u0646\u062a \u0643\u062a\u0628\u062a\u0647 \u0642\u0628\u0644 \u0645\u0627 \u0623\u0642\u0641:"
         RuntimeCopy.installTextProvider { notice, language ->

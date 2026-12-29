@@ -13,6 +13,18 @@ package com.omnidev.workspace.domain.engine
 class ProviderRequestBudget(private val ceiling: Int?) {
     private var used = 0
 
+    /**
+     * What the run is asking the provider for right now, so a refusal can say which request it was:
+     * planning, the turn, context compaction, the critic. It is a label, not a second count.
+     */
+    @Volatile
+    private var phase: String = "the turn"
+
+    /** Name the request that is about to be counted. Called by the run, never by the budget itself. */
+    fun enter(phase: String) { this.phase = phase }
+
+    fun currentPhase(): String = phase
+
     /** How many provider requests this run has made. */
     @Synchronized
     fun used(): Int = used
@@ -34,7 +46,7 @@ class ProviderRequestBudget(private val ceiling: Int?) {
             used += 1
             return
         }
-        if (used >= limit) throw ProviderRequestCeilingReached(limit, used)
+        if (used >= limit) throw ProviderRequestCeilingReached(limit, used, phase)
         used += 1
     }
 }
@@ -46,8 +58,10 @@ class ProviderRequestBudget(private val ceiling: Int?) {
  */
 class ProviderRequestCeilingReached(
     val ceiling: Int,
-    val used: Int
-) : Error("the run stopped at the model-call ceiling ($used of $ceiling provider requests)") {
+    val used: Int,
+    /** What the refused request was for: planning, the turn, context compaction, the critic. */
+    val phase: String = "the turn"
+) : Error("the run stopped at the model-call ceiling ($used of $ceiling provider requests, $phase)") {
     /** The sentence the run ends with, in the words the ending and the conversation share. */
-    fun report(): String = RunEnding.ceilingReport(used)
+    fun report(reason: String? = null): String = RunEnding.ceilingReport(used, phase, reason)
 }

@@ -169,7 +169,17 @@ sealed class AgentEvent {
      * a terminal outcome: a terminal outcome means the runtime failed at something, and this is the
      * runtime keeping the limit it was given. [used] is the number of requests the run made, which is
      * the number the row shows.
+     *
+     * [phase] is what the refused request was for and [reason] is the last thing the run knew about why
+     * it could not finish. Both are carried because a sentence that says only how many requests were
+     * spent drops the one fact that would let a person fix it - the same defect the planning ending
+     * fixed, one layer down.
      */
-    data class CeilingReached(val ceiling: Int, val used: Int) : AgentEvent()
+    data class CeilingReached(
+        val ceiling: Int,
+        val used: Int,
+        val phase: String = "",
+        val reason: String? = null
+    ) : AgentEvent()
     data class ContextCompaction(val summary: String) : AgentEvent()
 }
