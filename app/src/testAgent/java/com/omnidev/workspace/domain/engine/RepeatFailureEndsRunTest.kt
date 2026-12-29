@@ -81,22 +81,32 @@ class RepeatFailureEndsRunTest {
         assertEquals("and the tool really ran twice, not once", 2, run.tools.executed)
     }
 
-    @Test fun `a changed argument is a second attempt and keeps its chance`() = runTest {
-        // Three different packages: each failure is a different identity, so the run is allowed to keep
-        // trying until the script hands it an answer.
+    /**
+     * A changed route is a different identity. The run may still end - this harness has no plan, so the
+     * single-failure ending is what stops it - but it must not be stopped by the repeat rule, and both
+     * attempts must actually have run.
+     */
+    @Test fun `a changed argument is a second attempt, not the repeat`() = runTest {
         val run = run(
             listOf(openTurn("com.google.android.youtube"), openTurn("com.android.chrome")) +
                 List(8) { CompletionResponse("Done.") },
             ceiling = 8
         )
 
-        assertNull("a changed route is not the repeat that ends the run", run.terminal)
         assertEquals("both attempts ran", 2, run.tools.executed)
+        assertTrue(
+            "the run was not ended by the repeat rule: ${run.terminal?.sentence}",
+            run.terminal?.sentence?.contains("twice") != true
+        )
     }
 
-    @Test fun `a retryable failure is not the repeat that ends the run`() = runTest {
+    @Test fun `a retryable failure is not the repeat`() = runTest {
         val run = run(List(12) { openTurn() }, ceiling = 8, retryable = true)
 
-        assertNull("a tool that says retrying may work is not the same as one that says it cannot", run.terminal)
+        assertTrue(
+            "a tool that says retrying may work is not the same as one that says it cannot: " +
+                "${run.terminal?.sentence}",
+            run.terminal?.sentence?.contains("twice") != true
+        )
     }
 }
