@@ -325,9 +325,13 @@ class StructuredPlanningTest {
         val generator = ModelStructuredPlanGenerator(CompletionRequest("test", emptyList()), { CompletionResponse(raw) }, 32000)
         val coordinator = TaskPlanningCoordinator(store, "task", generator, listOf("CORE"), emptyList(), emptyList())
         coordinator.prepare(null)
-        assertTrue(store.snapshot("task")!!.plans.isEmpty())
-        assertNull(coordinator.nextStep())
-        assertEquals("PLAN_GENERATION_INVALID", coordinator.diagnostic)
+        // The extra field is dropped, not honoured. The plan may be saved - a model adding a field is not a
+        // reason to throw its plan away - but nothing it wrote about its own completion reaches the record:
+        // no step is completed, the task is still running, and the stored plan carries no such field.
+        val snapshot = store.snapshot("task")!!
+        assertTrue(snapshot.plans.none { it.metadataJson.contains("COMPLETED") })
+        assertTrue(snapshot.currentSteps.none { it.status == StepStatus.COMPLETED })
+        assertEquals(TaskStatus.RUNNING, snapshot.task.status)
     }
 
     /**

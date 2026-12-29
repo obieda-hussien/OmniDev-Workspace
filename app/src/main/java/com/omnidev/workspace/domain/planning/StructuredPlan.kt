@@ -70,11 +70,95 @@ object PlanCodec {
     fun parses(text: String): Boolean =
         text.isNotBlank() && text.length <= MAX_JSON && runCatching { json.parseToJsonElement(text) }.isSuccess
 
+    /**
+     * Whether the answer contains a JSON value anywhere, not only as the whole answer: prose in front of an
+     * object still means the model returned an object, which is a shape problem rather than no answer.
+     */
+    fun parsesAny(answer: String): Boolean {
+        val text = com.omnidev.workspace.domain.engine.WholeResponseEnvelope.normalize(answer)
+        if (parses(text)) return true
+        return objectsIn(text).any(::parses)
+    }
+
     fun restore(metadata: PlanMetadata, steps: List<StepRecord>) = StructuredPlan(
         metadata.objective, metadata.summary, metadata.constraints,
         steps.map { PlannedStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition,
             metadata.policies[it.key] ?: StepPolicy()) }
     )
+
+    /**
+     * A model's plan is decoded with unknown fields ignored: a model that adds a field is being helpful,
+     * not wrong, and the plan's content is still checked by [PlanValidator] afterwards. The strict [json]
+     * stays strict for this runtime's own metadata, which is written and read by us and should not drift.
+     */
+    private val modelJson = Json(from = json) { ignoreUnknownKeys = true }
+
+    /**
+     * The plan in a model's answer, or null when the answer does not contain one.
+     *
+     * A chat model wraps JSON in a fence, or writes a sentence and then the object. Both are the same
+     * plan in a different envelope, so the object is found and decoded. Prose that contains no object is
+     * not a plan and returns null - nothing is invented from it, and the run still ends with the reason
+     * planning gave.
+     */
+    fun decode(answer: String): StructuredPlan? {
+        val text = com.omnidev.workspace.domain.engine.WholeResponseEnvelope.normalize(answer)
+        parse(text)?.let { return it }
+        // Every balanced object in the answer is tried, not just the first: a model that writes
+        // "A {brief} outline follows:" before the plan has a brace group that is not the plan, and
+        // stopping there would throw away the object that is.
+        for (candidate in objectsIn(text)) parse(candidate)?.let { return it }
+        return null
+    }
+
+    private fun parse(text: String): StructuredPlan? =
+        if (text.isBlank() || text.length > MAX_JSON) null
+        else runCatching { modelJson.decodeFromString<StructuredPlan>(text) }.getOrNull()
+
+    /**
+     * The balanced JSON objects in [text], in order, braces inside strings ignored and each bounded by
+     * [MAX_JSON]. At most [MAX_CANDIDATES] are returned, so a pathological answer cannot turn this into
+     * a long scan.
+     */
+    private fun objectsIn(text: String): List<String> {
+        val found = ArrayList<String>()
+        var from = 0
+        while (from < text.length && found.size < MAX_CANDIDATES) {
+            var depth = 0
+            var start = -1
+            var inString = false
+            var escaped = false
+            for (i in from until text.length) {
+                val c = text[i]
+                when {
+                    // Outside a candidate only an opening brace matters: a quote or a closing brace in
+                    // the prose around the plan must not swallow it or push the depth negative.
+                    depth == 0 -> if (c == '{') { start = i; depth = 1; inString = false; escaped = false }
+                    escaped -> escaped = false
+                    inString && c == '\\' -> escaped = true
+                    c == '"' -> inString = !inString
+                    inString -> Unit
+                    c == '{' -> depth++
+                    c == '}' -> {
+                        depth--
+                        if (depth == 0 && start >= 0) {
+                            if (i + 1 - start <= MAX_JSON) found += text.substring(start, i + 1)
+                            start = -1
+                            if (found.size >= MAX_CANDIDATES) return found
+                        }
+                    }
+                }
+            }
+            // A candidate that never closed swallowed everything after it: scan again just past its
+            // opening brace, so an unmatched brace in the prose cannot hide the plan that follows.
+            if (start < 0) break
+            from = start + 1
+        }
+        return found
+    }
+
+    /** Enough for an answer with a few brace groups before the plan; bounded so nothing scans for ever. */
+    private const val MAX_CANDIDATES = 8
 }
 
 /** Plan context and diagnostics never contain raw observations, credentials or command payloads. */

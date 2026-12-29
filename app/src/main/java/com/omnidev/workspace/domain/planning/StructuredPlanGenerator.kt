@@ -2,7 +2,6 @@ package com.omnidev.workspace.domain.planning
 
 import com.omnidev.workspace.data.model.*
 import com.omnidev.workspace.domain.engine.TokenAccounting
-import com.omnidev.workspace.domain.engine.WholeResponseEnvelope
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
@@ -50,12 +49,12 @@ class ModelStructuredPlanGenerator(
                 return PlanGeneration(null, spent + inputTokens, "PLANNING_PROVIDER_UNAVAILABLE")
             }
             spent += TokenAccounting.usage(request, response).totalTokens
-            var parses = false
-            val plan = if (response.toolCalls.isEmpty() && response.content.length <= PlanCodec.MAX_JSON) {
-                val text = WholeResponseEnvelope.normalize(response.content)
-                parses = PlanCodec.parses(text)
-                runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(text) }.getOrNull()
-            } else null
+            // The plan in the answer, whether the model fenced it, prefixed it with a sentence, or added a
+            // field. Content is still validated below; only the envelope is forgiven. The parse check is
+            // over the same candidates, so a JSON object that is not the plan is still a shape problem and
+            // prose with no object in it is still no object at all.
+            val plan = if (response.toolCalls.isEmpty()) PlanCodec.decode(response.content) else null
+            val parses = PlanCodec.parsesAny(response.content)
             val validation = plan?.let { PlanValidator.validate(it, input.mandatoryConstraints, availableTools) }
             if (validation?.valid == true) return PlanGeneration(validation.normalized, spent, "")
             // Which of the three it was, kept for the ending: MALFORMED_JSON means the model returned no
