@@ -60,6 +60,16 @@ object PlanCodec {
         objective = plan.objective, summary = plan.summary, constraints = plan.constraints,
         policies = plan.steps.associate { it.key to it.policy }, sourceObjectiveDigest = TaskRunRecorder.sha(source)
     ))
+    /**
+     * Whether [text] is a JSON value at all, regardless of whether it is a plan.
+     *
+     * The difference matters for what the run says: a model that returns an object which is not the plan
+     * answered, it just did not answer this one, and calling that "no object was returned" hides the
+     * schema problem behind a parser problem.
+     */
+    fun parses(text: String): Boolean =
+        text.isNotBlank() && text.length <= MAX_JSON && runCatching { json.parseToJsonElement(text) }.isSuccess
+
     fun restore(metadata: PlanMetadata, steps: List<StepRecord>) = StructuredPlan(
         metadata.objective, metadata.summary, metadata.constraints,
         steps.map { PlannedStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition,

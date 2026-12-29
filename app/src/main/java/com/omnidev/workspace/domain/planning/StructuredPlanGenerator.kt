@@ -50,14 +50,18 @@ class ModelStructuredPlanGenerator(
                 return PlanGeneration(null, spent + inputTokens, "PLANNING_PROVIDER_UNAVAILABLE")
             }
             spent += TokenAccounting.usage(request, response).totalTokens
-            val plan = if (response.toolCalls.isEmpty() && response.content.length <= PlanCodec.MAX_JSON)
-                runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(WholeResponseEnvelope.normalize(response.content)) }.getOrNull() else null
+            var parses = false
+            val plan = if (response.toolCalls.isEmpty() && response.content.length <= PlanCodec.MAX_JSON) {
+                val text = WholeResponseEnvelope.normalize(response.content)
+                parses = PlanCodec.parses(text)
+                runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(text) }.getOrNull()
+            } else null
             val validation = plan?.let { PlanValidator.validate(it, input.mandatoryConstraints, availableTools) }
             if (validation?.valid == true) return PlanGeneration(validation.normalized, spent, "")
-            // Which of the two it was, kept for the ending: MALFORMED_JSON means the model did not return
-            // the object, and the validator's own codes mean it did and the plan was rejected. They call
-            // for opposite fixes, and until now both arrived as one word.
-            detail = validation?.diagnostic() ?: "MALFORMED_JSON"
+            // Which of the three it was, kept for the ending: MALFORMED_JSON means the model returned no
+            // object, PLAN_SHAPE_MISMATCH means it returned one that is not this plan, and the validator's
+            // codes mean the plan was there and rejected. Each calls for a different fix.
+            detail = validation?.diagnostic() ?: if (parses) "PLAN_SHAPE_MISMATCH" else "MALFORMED_JSON"
             feedback = "\nValidation errors: $detail. Return a corrected JSON object only."
         }
         return PlanGeneration(null, spent, "PLAN_GENERATION_INVALID", detail)
