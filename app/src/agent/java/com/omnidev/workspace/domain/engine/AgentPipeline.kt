@@ -244,7 +244,7 @@ When improving: keep every other sentence, the structure, the language and the l
         revision: Long,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
         onEvent: suspend (AgentEvent) -> Unit,
-        reason: () -> String?,
+        reason: () -> CeilingReason?,
         onCeiling: () -> Unit = {}
     ): CompletionResponse? {
         suspend fun complete(): CompletionResponse? {
