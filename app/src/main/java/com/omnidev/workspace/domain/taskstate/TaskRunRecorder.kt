@@ -356,7 +356,10 @@ class TaskRunRecorder(
 
     /** Ends persistence for this run once the flow completed or was cancelled: finish writes, then record an unfinished run as interrupted. */
     fun closeAsync() {
-        releaseTask()
+        // The lease is deliberately not released here: a finish write may still be in flight, and a task
+        // that looks unowned while its verdict is being written could be cancelled underneath it. A run
+        // that ends without a verdict releases the task itself (see releaseTask), and onFlowEnd releases
+        // it after the writes settle.
         scope.launch {
             val jobs = synchronized(inFlight) { inFlight.toList() }
             jobs.forEach { it.join() }
