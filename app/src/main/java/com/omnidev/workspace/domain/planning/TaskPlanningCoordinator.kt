@@ -132,7 +132,12 @@ class TaskPlanningCoordinator(
         if (plan.metadataJson.isNotBlank() && PlanCodec.metadata(plan.metadataJson) == null) return false
         val metadata = PlanCodec.metadata(plan.metadataJson)
         if (metadata != null && !PlanValidator.validate(PlanCodec.restore(metadata, s.currentSteps)).valid) return false
-        return s.currentSteps.isNotEmpty()
+        if (s.currentSteps.isEmpty()) return false
+        // A plan with nothing left to run is finished, not unusable. Anything else has to give the
+        // scheduler a ready step - the last thing nextStep asks for, and the only test of whether a
+        // legacy plan (blank metadata) is really executable rather than merely present.
+        if (s.currentSteps.all { it.status.terminal }) return true
+        return TaskExecutionScheduler.schedule(s.currentSteps, s.task.status == TaskStatus.AWAITING_APPROVAL).next != null
     }
 
     suspend fun nextStep(): String? {
