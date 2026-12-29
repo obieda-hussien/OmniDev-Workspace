@@ -27,8 +27,18 @@
     <!-- حروف نهاية الرن: وقفة عند حد الطلبات، وفشل في التخطيط. -->
     <string name="runtime_ceiling">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
     <string name="runtime_ceiling_phase">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. الطلب اللي ما قدرش يبعته كان بتاع %2$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
-    <string name="runtime_ceiling_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. آخر حاجة كان عارفها: %2$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
-    <string name="runtime_ceiling_phase_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. الطلب اللي ما قدرش يبعته كان بتاع %2$s. آخر حاجة كان عارفها: %3$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. وآخر حاجة كان عارفها هي إن %2$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_phase_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. الطلب اللي ما قدرش يبعته كان بتاع %2$s. وآخر حاجة كان عارفها هي إن %3$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_reason_planning">التخطيط قال %1$s</string>
+    <string name="runtime_ceiling_reason_step">آخر خطوة فشلت: %1$s</string>
+    <string name="runtime_ceiling_reason_refused_answer">آخر جواب رفضه كان عن %1$s</string>
+    <string name="runtime_ceiling_step_failed">خطوة فشلت</string>
+    <string name="runtime_ceiling_step_budget">ميزانية المحاولات خلصت</string>
+    <string name="runtime_ceiling_step_user_action">أندرويد مستني المستخدم</string>
+    <string name="runtime_ceiling_step_auth">حساب موصول محتاج تسجيل دخول</string>
+    <string name="runtime_ceiling_step_unavailable">خدمة بعيدة ردت بخطأ مؤقت</string>
+    <string name="runtime_ceiling_step_permission">أندرويد رفض الخطوة عشان صلاحية ناقصة</string>
+    <string name="runtime_ceiling_step_capability">الجهاز ده مفيهوش اللي الخطوة محتاجاه</string>
     <string name="runtime_phase_planning">التخطيط</string>
     <string name="runtime_phase_turn">الدور</string>
     <string name="runtime_phase_compaction">ضغط السياق</string>

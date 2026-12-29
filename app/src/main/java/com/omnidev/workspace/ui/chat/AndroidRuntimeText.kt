@@ -2,6 +2,7 @@ package com.omnidev.workspace.ui.chat
 
 import android.content.Context
 import com.omnidev.workspace.R
+import com.omnidev.workspace.domain.engine.CeilingReason
 import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.RuntimeNotice
 import java.util.Locale
@@ -27,6 +28,30 @@ internal object AndroidRuntimeText {
             else -> R.string.runtime_phase_other
         }
     )
+
+    /** Why the run could not finish, in the conversation's language; the reason itself carries no words. */
+    private fun reasonText(context: Context, reason: CeilingReason): String = when (reason) {
+        is CeilingReason.Planning ->
+            context.getString(R.string.runtime_ceiling_reason_planning, reason.detail.take(DETAIL_LIMIT))
+        is CeilingReason.AnswerRefused ->
+            context.getString(R.string.runtime_ceiling_reason_refused_answer, reason.subject.take(DETAIL_LIMIT))
+        is CeilingReason.LastStep ->
+            context.getString(R.string.runtime_ceiling_reason_step, stepText(context, reason.notice))
+    }
+
+    /** The step notice in the few words a reason has room for. */
+    private fun stepText(context: Context, notice: RuntimeNotice): String = when (notice) {
+        is RuntimeNotice.ToolFailure -> listOfNotNull(notice.subject, notice.detail?.trim()?.take(DETAIL_LIMIT))
+            .joinToString(": ").ifBlank { context.getString(R.string.runtime_ceiling_step_failed) }
+        is RuntimeNotice.Exhausted -> notice.lastFailure?.let { stepText(context, it) }
+            ?: context.getString(R.string.runtime_ceiling_step_budget)
+        RuntimeNotice.UserAction -> context.getString(R.string.runtime_ceiling_step_user_action)
+        RuntimeNotice.Authentication -> context.getString(R.string.runtime_ceiling_step_auth)
+        RuntimeNotice.Unavailable -> context.getString(R.string.runtime_ceiling_step_unavailable)
+        RuntimeNotice.Permission -> context.getString(R.string.runtime_ceiling_step_permission)
+        RuntimeNotice.Capability -> context.getString(R.string.runtime_ceiling_step_capability)
+        else -> context.getString(R.string.runtime_ceiling_step_failed)
+    }
 
     /** Why planning produced no plan, in the conversation's language. */
     private fun planningCause(context: Context, cause: String): String = context.getString(
@@ -62,7 +87,7 @@ internal object AndroidRuntimeText {
             }
             is RuntimeNotice.CeilingReached -> {
                 val phase = notice.phase?.trim()?.takeIf { it.isNotEmpty() }?.let { phaseWord(localized, it) }
-                val reason = notice.reason?.trim()?.takeIf { it.isNotEmpty() }?.take(DETAIL_LIMIT)
+                val reason = notice.reason?.let { reasonText(localized, it) }
                 when {
                     phase != null && reason != null ->
                         localized.getString(R.string.runtime_ceiling_phase_reason, notice.used, phase, reason)

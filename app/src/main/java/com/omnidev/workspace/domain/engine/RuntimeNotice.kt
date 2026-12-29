@@ -33,7 +33,7 @@ sealed class RuntimeNotice {
      * The run used every provider request it was allowed. [phase] is what the refused request was for
      * and [reason] is the last thing the run knew about why it could not finish.
      */
-    data class CeilingReached(val used: Int, val phase: String?, val reason: String?) : RuntimeNotice()
+    data class CeilingReached(val used: Int, val phase: String?, val reason: CeilingReason?) : RuntimeNotice()
 
     /** Planning produced no plan this run could execute; [cause] is the planner's own code. */
     data class PlanningFailed(val cause: String, val detail: String?) : RuntimeNotice()

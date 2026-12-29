@@ -67,7 +67,7 @@ class RunEndingTest {
                 "The request it could not make was the one for planning. " +
                 "The last thing it knew: planning said MALFORMED_JSON. " +
                 "What is above is what it finished; nothing after this point was attempted.",
-            RunEnding.ceilingReport(8, "planning", "planning said MALFORMED_JSON")
+            RunEnding.ceilingReport(8, "planning", CeilingReason.Planning("MALFORMED_JSON"))
         )
     }
 
@@ -76,7 +76,7 @@ class RunEndingTest {
             "Stopped at the call ceiling: this run used all 3 provider requests it was allowed. " +
                 "The request it could not make was the one for the turn. " +
                 "What is above is what it finished; nothing after this point was attempted.",
-            RunEnding.ceilingReport(3, "the turn", "   ")
+            RunEnding.ceilingReport(3, "the turn", CeilingReason.of(null, null, "   "))
         )
     }
 
@@ -91,11 +91,11 @@ class RunEndingTest {
             if (language == ConversationLanguage.ARABIC) "\u0639\u0631\u0628\u064a" else null
         }
         try {
-            val ceiling = RunEnding.ceilingReport(8, "planning", "MALFORMED_JSON", ConversationLanguage.ARABIC)
+            val ceiling = RunEnding.ceilingReport(8, "planning", CeilingReason.Planning("MALFORMED_JSON"), ConversationLanguage.ARABIC)
             assertEquals("\u0639\u0631\u0628\u064a", ceiling)
             assertEquals(
                 "the ceiling ending says how many requests, what was refused and why",
-                RuntimeNotice.CeilingReached(8, "planning", "MALFORMED_JSON"),
+                RuntimeNotice.CeilingReached(8, "planning", CeilingReason.Planning("MALFORMED_JSON")),
                 asked.last().first
             )
             assertEquals(ConversationLanguage.ARABIC, asked.last().second)

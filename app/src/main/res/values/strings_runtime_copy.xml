@@ -29,6 +29,16 @@
     <string name="runtime_ceiling_phase">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The request it could not make was the one for %2$s. What is above is what it finished; nothing after this point was attempted.</string>
     <string name="runtime_ceiling_reason">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The last thing it knew: %2$s. What is above is what it finished; nothing after this point was attempted.</string>
     <string name="runtime_ceiling_phase_reason">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The request it could not make was the one for %2$s. The last thing it knew: %3$s. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling_reason_planning">planning said %1$s</string>
+    <string name="runtime_ceiling_reason_step">the last step failed: %1$s</string>
+    <string name="runtime_ceiling_reason_refused_answer">the last answer it refused was about %1$s</string>
+    <string name="runtime_ceiling_step_failed">a step failed</string>
+    <string name="runtime_ceiling_step_budget">the recovery budget was spent</string>
+    <string name="runtime_ceiling_step_user_action">Android is waiting for the user</string>
+    <string name="runtime_ceiling_step_auth">a connected account needs a sign-in</string>
+    <string name="runtime_ceiling_step_unavailable">a remote service answered with a temporary error</string>
+    <string name="runtime_ceiling_step_permission">Android refused the step for a missing permission</string>
+    <string name="runtime_ceiling_step_capability">this device does not have what the step needs</string>
     <string name="runtime_phase_planning">planning</string>
     <string name="runtime_phase_turn">the turn</string>
     <string name="runtime_phase_compaction">context compaction</string>

@@ -179,7 +179,7 @@ sealed class AgentEvent {
         val ceiling: Int,
         val used: Int,
         val phase: String = "",
-        val reason: String? = null
+        val reason: CeilingReason? = null
     ) : AgentEvent()
     data class ContextCompaction(val summary: String) : AgentEvent()
 }

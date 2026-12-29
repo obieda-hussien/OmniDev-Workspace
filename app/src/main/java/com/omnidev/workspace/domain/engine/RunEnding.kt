@@ -33,12 +33,13 @@ object RunEnding {
      *
      * [phase] names the request that was refused and [reason] is what the run already knew about why it
      * could not finish. A sentence that reports only a limit leaves the person with nothing to act on,
-     * which is the defect the planning ending fixed.
+     * which is the defect the planning ending fixed. The reason carries its kind and its knowledge, not
+     * a sentence, so the ending can word it in the conversation's own language.
      */
     fun ceilingReport(
         used: Int,
         phase: String? = null,
-        reason: String? = null,
+        reason: CeilingReason? = null,
         language: ConversationLanguage = ConversationLanguage.ENGLISH,
     ): String = RuntimeCopy.text(RuntimeNotice.CeilingReached(used, phase, reason), language)
 
@@ -60,7 +61,7 @@ object RunEnding {
     fun ceilingMessage(
         used: Int,
         phase: String? = null,
-        reason: String? = null,
+        reason: CeilingReason? = null,
         language: ConversationLanguage = ConversationLanguage.ENGLISH,
     ): ChatMessage = ChatMessage(
         role = MessageRole.ASSISTANT,
