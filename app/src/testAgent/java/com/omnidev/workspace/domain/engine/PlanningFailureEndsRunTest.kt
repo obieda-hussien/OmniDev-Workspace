@@ -109,6 +109,10 @@ class PlanningFailureEndsRunTest {
             "and it does not claim the run reached a ceiling: ${ending.message}",
             !ending.message.contains("ceiling", ignoreCase = true)
         )
+        assertTrue(
+            "the ending says which part of planning failed, so the next one needs no guessing: ${ending.message}",
+            ending.message.contains("MALFORMED_JSON")
+        )
 
         assertEquals(
             "the run stopped at the planning attempt the generator makes twice, not after spending the budget",

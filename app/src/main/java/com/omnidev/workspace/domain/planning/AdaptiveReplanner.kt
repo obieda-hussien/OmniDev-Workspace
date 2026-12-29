@@ -2,7 +2,7 @@ package com.omnidev.workspace.domain.planning
 
 import com.omnidev.workspace.domain.taskstate.*
 
-data class ReplanResult(val tokens: Int, val persisted: Boolean, val diagnostic: String = "")
+data class ReplanResult(val tokens: Int, val persisted: Boolean, val diagnostic: String = "", val detail: String = "")
 
 /** No lock or Room transaction spans model generation. The store commits with a revision compare-and-set. */
 class AdaptiveReplanner(private val store: TaskStateStore, private val generator: StructuredPlanGenerator,
@@ -11,7 +11,7 @@ class AdaptiveReplanner(private val store: TaskStateStore, private val generator
         if (snapshot.invocations.any { it.effect == Effect.SIDE_EFFECT && !it.status.final })
             return ReplanResult(0, false, "UNRESOLVED_SIDE_EFFECT")
         val generated = generator.generate(input, budget)
-        val proposed = generated.plan ?: return ReplanResult(generated.tokens, false, generated.diagnostic)
+        val proposed = generated.plan ?: return ReplanResult(generated.tokens, false, generated.diagnostic, generated.detail)
         val validation = PlanValidator.validate(proposed, input.mandatoryConstraints)
         val plan = validation.normalized ?: return ReplanResult(generated.tokens, false, validation.diagnostic())
         val metadata = PlanCodec.metadata(plan, input.objective)

@@ -20,7 +20,7 @@ data class PlanningInput(
     val reason: String = "Initial decomposition"
 )
 
-data class PlanGeneration(val plan: StructuredPlan?, val tokens: Int, val diagnostic: String)
+data class PlanGeneration(val plan: StructuredPlan?, val tokens: Int, val diagnostic: String, val detail: String = "")
 fun interface StructuredPlanGenerator { suspend fun generate(input: PlanningInput, budget: Int?): PlanGeneration }
 
 /** CompletionRequest has no native response-schema option. Use its bounded JSON fallback, then validate. */
@@ -33,6 +33,7 @@ class ModelStructuredPlanGenerator(
     override suspend fun generate(input: PlanningInput, budget: Int?): PlanGeneration {
         var spent = 0
         var feedback = ""
+        var detail = ""
         val payload = PlanCodec.json.encodeToString(input)
         if (payload.length > 24_000) return PlanGeneration(null, 0, "PLANNING_CONTEXT_LIMIT")
         repeat(2) {
@@ -53,9 +54,13 @@ class ModelStructuredPlanGenerator(
                 runCatching { PlanCodec.json.decodeFromString<StructuredPlan>(WholeResponseEnvelope.normalize(response.content)) }.getOrNull() else null
             val validation = plan?.let { PlanValidator.validate(it, input.mandatoryConstraints, availableTools) }
             if (validation?.valid == true) return PlanGeneration(validation.normalized, spent, "")
-            feedback = "\nValidation errors: ${validation?.diagnostic() ?: "MALFORMED_JSON"}. Return a corrected JSON object only."
+            // Which of the two it was, kept for the ending: MALFORMED_JSON means the model did not return
+            // the object, and the validator's own codes mean it did and the plan was rejected. They call
+            // for opposite fixes, and until now both arrived as one word.
+            detail = validation?.diagnostic() ?: "MALFORMED_JSON"
+            feedback = "\nValidation errors: $detail. Return a corrected JSON object only."
         }
-        return PlanGeneration(null, spent, "PLAN_GENERATION_INVALID")
+        return PlanGeneration(null, spent, "PLAN_GENERATION_INVALID", detail)
     }
 
     companion object {

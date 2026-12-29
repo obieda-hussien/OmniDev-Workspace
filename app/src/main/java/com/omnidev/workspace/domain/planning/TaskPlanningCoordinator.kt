@@ -26,6 +26,9 @@ class TaskPlanningCoordinator(
     private val attempted = hashSetOf<String>()
     var diagnostic: String = ""
         private set
+    /** Which part of planning failed, in the planner's own words: MALFORMED_JSON or the validator's codes. */
+    var diagnosticDetail: String = ""
+        private set
     val active get() = snapshot?.let { it.latestPlan?.metadataJson?.isNotBlank() == true || it.currentSteps.size > 1 || it.latestPlan == null } ?: false
 
     fun redirect(objective: String) { redirect = PlanningPrivacy.safe(objective); discovery = "User redirected the objective" }
@@ -99,6 +102,7 @@ class TaskPlanningCoordinator(
             s.invocations.filter { it.isError }.takeLast(3).map { "${it.toolName.take(80)}: ${it.status}" }, reason)
         val result = replanner.revise(s, input, budget)
         diagnostic = result.diagnostic
+        diagnosticDetail = result.detail
         if (result.diagnostic.isBlank()) {
             redirect = null; discovery = null
         }
@@ -141,6 +145,13 @@ class TaskPlanningCoordinator(
             NewStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition)
         }).isEmpty()
     }
+
+    /**
+     * Which part of planning failed, when [failure] has a reason: the model did not return the object
+     * (MALFORMED_JSON) or it did and the plan was rejected (the validator's codes). The two call for
+     * opposite fixes, so the ending says which.
+     */
+    fun failureDetail(): String? = diagnosticDetail.takeIf { it.isNotBlank() }
 
     suspend fun nextStep(): String? {
         refresh()

@@ -43,7 +43,7 @@ object RunEnding {
      * task may already have completed steps that changed it, and the only honest claim is about what this
      * run attempted after the point it stopped.
      */
-    fun planningReport(reason: String): String {
+    fun planningReport(reason: String, detail: String? = null): String {
         val why = when (reason) {
             "PLAN_GENERATION_INVALID" ->
                 "the model answered the planning request twice with something that is not a usable plan"
@@ -55,7 +55,12 @@ object RunEnding {
                 "an earlier action's outcome is still unknown, so the plan cannot be rebuilt"
             else -> "planning ended with $reason"
         }
-        return "Stopped before this run could plan: $why. Nothing after this point was attempted."
+        // The detail is the planner's own code (MALFORMED_JSON, or the validator's issue codes), never
+        // the model's text, so it can be shown: it is the difference between "the model did not answer
+        // with the object" and "it did and the plan was rejected".
+        val known = detail?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+        val cause = if (known != null) "$why ($known)" else why
+        return "Stopped before this run could plan: $cause. Nothing after this point was attempted."
     }
 
     /** The message the conversation keeps for a run that stopped at the ceiling. */
