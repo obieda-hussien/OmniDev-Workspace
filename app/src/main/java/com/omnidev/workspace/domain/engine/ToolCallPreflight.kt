@@ -115,7 +115,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
             catalog[call.name]?.parameters?.any { it.name == "action" && "shell_script" in it.allowedValues } == true
 
     fun check(call: ToolCall): ToolExecutionResult? {
-        if ((contracts[call.name]?.size ?: 0) > 1) return denied("AMBIGUOUS_TOOL_CONTRACT", "Conflicting definitions for this tool name. Choose another registered capability or resolve the catalog conflict.")
+        if ((contracts[call.name]?.size ?: 0) > 1) return denied("AMBIGUOUS_TOOL_CONTRACT", "Conflicting definitions for this tool name. Choose another registered capability or resolve the catalog conflict.", call)
         val failure = checkExact(call)
         if (failure == null && corrections.hasUniqueContract(call.name)) return null
         val report = corrections.review(call)
@@ -126,7 +126,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         val exactAlias = if (isRuntimeShellAlias(call)) {
             " Exact schema candidate: shell_script with script; provide only one script value."
         } else ""
-        return denied(code, report.render() + exactAlias)
+        return denied(code, report.render() + exactAlias, call)
     }
 
     private fun checkExact(call: ToolCall): ToolExecutionResult? {
@@ -137,7 +137,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
                     append("Possible exact exposed name: ").append(it).append(". ")
                 }
                 append("Use discover_tools to find and load an exact registered name.")
-            })
+            }, call)
         call.argumentError?.let { error ->
             if (error.startsWith("OPERATION_UNRESOLVED:")) {
                 return ToolExecutionResult(
@@ -147,7 +147,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
                     retryable = false
                 )
             }
-            return denied("INVALID_TOOL_ARGUMENTS", error)
+            return denied("INVALID_TOOL_ARGUMENTS", error, call)
         }
         val parameters = definition.parameters.associateBy { it.name }
         val unknown = call.arguments.keys - parameters.keys
@@ -157,14 +157,14 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
                 append("Possible exact parameter: ").append(it).append(". ")
             }
             append("Expected: ").append(parameters.keys.joinToString()).append(".")
-        })
+        }, call)
         val missing = definition.parameters.filter { (it.required || call.arguments["action"] in it.requiredForActions) && it.name !in call.arguments }.map { it.name }
-        if (missing.isNotEmpty()) return denied("INVALID_TOOL_ARGUMENTS", "Missing required parameter(s): ${missing.joinToString()}.")
+        if (missing.isNotEmpty()) return denied("INVALID_TOOL_ARGUMENTS", "Missing required parameter(s): ${missing.joinToString()}.", call)
         for ((key, value) in call.arguments) {
             val parameter = parameters.getValue(key)
-            if (key in setOf("action", "operation") && value.isBlank()) return denied("INVALID_TOOL_ARGUMENTS", "$key cannot be blank.")
+            if (key in setOf("action", "operation") && value.isBlank()) return denied("INVALID_TOOL_ARGUMENTS", "$key cannot be blank.", call)
             if (parameter.allowedValues.isNotEmpty() && value !in parameter.allowedValues) {
-                return denied("INVALID_TOOL_ARGUMENTS", "$key must be one of: ${parameter.allowedValues.joinToString()}.")
+                return denied("INVALID_TOOL_ARGUMENTS", "$key must be one of: ${parameter.allowedValues.joinToString()}.", call)
             }
             val valid = when (parameter.type.lowercase()) {
                 "integer" -> value.toLongOrNull() != null
@@ -175,7 +175,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
                 "string" -> true // Empty content is legitimate for file creation/clearing.
                 else -> false
             }
-            if (!valid) return denied("INVALID_TOOL_ARGUMENTS", "$key must have type ${parameter.type}.")
+            if (!valid) return denied("INVALID_TOOL_ARGUMENTS", "$key must have type ${parameter.type}.", call)
         }
         return null
     }
@@ -189,11 +189,11 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         calls.forEachIndexed { index, call ->
             if (call.id.isBlank() || call.id in duplicateIds) {
                 structuralViolation = true
-                errors[index] = denied("INVALID_TOOL_BATCH", "Tool call IDs must be nonempty and unique.")
+                errors[index] = denied("INVALID_TOOL_BATCH", "Tool call IDs must be nonempty and unique.", calls[index])
             }
             if (!ToolBatchPolicy.isReadOnly(call) && !mutations.add(call.name to call.arguments)) {
                 structuralViolation = true
-                errors[index] = denied("INVALID_TOOL_BATCH", "Duplicate mutation in one response. Re-plan one verified action at a time.")
+                errors[index] = denied("INVALID_TOOL_BATCH", "Duplicate mutation in one response. Re-plan one verified action at a time.", calls[index])
             }
         }
         if (calls.size > MAX_BATCH_SIZE) return calls.map { denied("INVALID_TOOL_BATCH", "At most $MAX_BATCH_SIZE calls may be submitted in one response.") }
@@ -207,8 +207,10 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     }
 
     private fun parse(raw: String): JsonElement? = try { Json.parseToJsonElement(raw) } catch (_: Exception) { null }
-    private fun denied(code: String, detail: String) = ToolExecutionResult(
-        "$code: $detail No action executed; correct the call using its advertised schema.", true,
+    private fun denied(code: String, detail: String, call: ToolCall? = null) = ToolExecutionResult(
+        "$code: $detail No action executed. " +
+            (call?.let { RefusedOperation.stillStands(it) } ?: RefusedOperation.STILL_STANDS_WITHOUT_CALL),
+        true,
         classification = code, retryable = false
     )
 
