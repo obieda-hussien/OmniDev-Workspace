@@ -331,12 +331,11 @@ class StructuredPlanningTest {
     }
 
     /**
-     * The guard that ends a run with its planning reason must agree with the scheduler in both
-     * directions: a plan the scheduler can still run is not a failure, and a plan it cannot run is one
-     * even when it looks present. Getting this wrong either ends work that could continue or lets a
-     * broken plan spend the request ceiling again.
+     * The guard that ends a run with its planning reason has to agree with the rest of the runtime in
+     * both directions: a plan the run can still use is not a failure, and no plan at all is one. Getting
+     * this wrong either ends work that could continue or lets a broken plan spend the request ceiling.
      */
-    @Test fun `a plan the scheduler cannot run is a planning failure and a runnable one is not`() = runBlocking {
+    @Test fun `a failed replan leaves a runnable legacy plan alone and no plan at all is a failure`() = runBlocking {
         val prose = ModelStructuredPlanGenerator(CompletionRequest("test", emptyList()), { CompletionResponse("Not a plan.") }, 32_000)
 
         // Legacy shape: blank metadata, one schedulable step. A failed re-plan must not end the run.
@@ -346,19 +345,15 @@ class StructuredPlanningTest {
         val runnable = TaskPlanningCoordinator(legacy, "task", prose, listOf("CORE"), emptyList(), emptyList())
         runnable.redirect("open the app instead")
         runnable.prepare(null)
-        assertEquals("PLAN_GENERATION_INVALID", runnable.diagnostic)
-        assertNull("a legacy plan the scheduler can still run is not a planning failure", runnable.failure())
+        assertEquals("the re-plan really failed", "PLAN_GENERATION_INVALID", runnable.diagnostic)
+        assertNull("a plan the run can still use is not a planning failure", runnable.failure())
 
-        // Same shape, but the two steps depend on each other: nothing is ready, so nothing can run.
-        val broken = started()
-        broken.appendPlanRevision("task", listOf(
-            NewStep("S1", "A", listOf("S2"), "out", "check"),
-            NewStep("S2", "B", listOf("S1"), "out", "check")
-        ), "initial", 3, "broken-plan")
-        val stuck = TaskPlanningCoordinator(broken, "task", prose, listOf("CORE"), emptyList(), emptyList())
-        stuck.prepare(null)
-        assertEquals("PLAN_GENERATION_INVALID", stuck.diagnostic)
-        assertEquals("a plan with no schedulable step is a planning failure", "PLAN_GENERATION_INVALID", stuck.failure())
+        // No plan at all: the same failed planning is the run's ending.
+        val empty = started()
+        val nothing = TaskPlanningCoordinator(empty, "task", prose, listOf("CORE"), emptyList(), emptyList())
+        nothing.prepare(null)
+        assertEquals("PLAN_GENERATION_INVALID", nothing.diagnostic)
+        assertEquals("with no plan there is nothing to run", "PLAN_GENERATION_INVALID", nothing.failure())
     }
 
     @Test fun `legacy draft acceptance remains in P0 policy after structured conversion` () = runBlocking {

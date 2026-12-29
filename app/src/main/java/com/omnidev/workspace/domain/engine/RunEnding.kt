@@ -38,29 +38,24 @@ object RunEnding {
     /**
      * What a run says when planning produced no plan it could use.
      *
-     * The run never reached its first action, so the sentence says that first: what was lost is the
-     * work, why it was lost is that the model would not produce a plan, and the exception text (if
-     * any) comes last. [reason] is the planner's own code, kept because it is the only account of
-     * which part of planning failed.
+     * The run never reached its first action in this segment, so the sentence says what was lost first,
+     * why it was lost second, and what survived last. It never claims the device is unchanged: a resumed
+     * task may already have completed steps that changed it, and the only honest claim is about what this
+     * run attempted after the point it stopped.
      */
-    fun planningReport(reason: String): String = when (reason) {
-        "PLAN_GENERATION_INVALID" ->
-            "Stopped before doing anything: the model answered the planning request twice with something " +
-                "that is not a usable plan. Nothing was changed on the device."
-        "PLANNING_PROVIDER_UNAVAILABLE" ->
-            "Stopped before doing anything: the request that builds the plan failed. Nothing was changed on the device."
-        "PLANNING_CONTEXT_LIMIT" ->
-            "Stopped before doing anything: the planning request does not fit this model's context window. " +
-                "Nothing was changed on the device."
-        "PLANNING_TOKEN_BUDGET" ->
-            "Stopped before doing anything: there was not enough token budget left to plan. Nothing was changed on the device."
-        "PLAN_COMMIT_REJECTED" ->
-            "Stopped before doing anything: the plan could not be saved. Nothing was changed on the device."
-        "UNRESOLVED_SIDE_EFFECT" ->
-            "Stopped before starting work: an earlier action's outcome is still unknown, so the plan cannot be " +
-                "rebuilt. Nothing was attempted after that point."
-        else ->
-            "Stopped before doing anything: planning ended with $reason. Nothing was changed on the device."
+    fun planningReport(reason: String): String {
+        val why = when (reason) {
+            "PLAN_GENERATION_INVALID" ->
+                "the model answered the planning request twice with something that is not a usable plan"
+            "PLANNING_PROVIDER_UNAVAILABLE" -> "the request that builds the plan failed"
+            "PLANNING_CONTEXT_LIMIT" -> "the planning request does not fit this model's context window"
+            "PLANNING_TOKEN_BUDGET" -> "there was not enough token budget left to plan"
+            "PLAN_COMMIT_REJECTED" -> "the plan could not be saved"
+            "UNRESOLVED_SIDE_EFFECT" ->
+                "an earlier action's outcome is still unknown, so the plan cannot be rebuilt"
+            else -> "planning ended with $reason"
+        }
+        return "Stopped before this run could plan: $why. Nothing after this point was attempted."
     }
 
     /** The message the conversation keeps for a run that stopped at the ceiling. */
