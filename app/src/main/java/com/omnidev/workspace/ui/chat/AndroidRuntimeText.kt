@@ -16,6 +16,31 @@ internal object AndroidRuntimeText {
 
     private const val DETAIL_LIMIT = 120
 
+    /** The request a run was refused, in the conversation's language rather than in English. */
+    private fun phaseWord(context: Context, phase: String): String = context.getString(
+        when (phase.trim().lowercase()) {
+            "planning" -> R.string.runtime_phase_planning
+            "the turn" -> R.string.runtime_phase_turn
+            "context compaction" -> R.string.runtime_phase_compaction
+            "the critic" -> R.string.runtime_phase_critic
+            "the team" -> R.string.runtime_phase_team
+            else -> R.string.runtime_phase_other
+        }
+    )
+
+    /** Why planning produced no plan, in the conversation's language. */
+    private fun planningCause(context: Context, cause: String): String = context.getString(
+        when (cause) {
+            "PLAN_GENERATION_INVALID" -> R.string.runtime_planning_invalid
+            "PLANNING_PROVIDER_UNAVAILABLE" -> R.string.runtime_planning_unavailable
+            "PLANNING_CONTEXT_LIMIT" -> R.string.runtime_planning_context
+            "PLANNING_TOKEN_BUDGET" -> R.string.runtime_planning_budget
+            "PLAN_COMMIT_REJECTED" -> R.string.runtime_planning_not_saved
+            "UNRESOLVED_SIDE_EFFECT" -> R.string.runtime_planning_unknown_effect
+            else -> R.string.runtime_planning_other
+        }
+    )
+
     fun text(context: Context, notice: RuntimeNotice, language: ConversationLanguage): String {
         val localized = localizedContext(context, language)
         return when (notice) {
@@ -34,6 +59,23 @@ internal object AndroidRuntimeText {
                 notice.earlierWorkKept -> localized.getString(R.string.runtime_exhausted_kept)
                 notice.lastFailure != null -> text(localized, notice.lastFailure, language)
                 else -> localized.getString(R.string.runtime_exhausted)
+            }
+            is RuntimeNotice.CeilingReached -> {
+                val phase = notice.phase?.trim()?.takeIf { it.isNotEmpty() }?.let { phaseWord(localized, it) }
+                val reason = notice.reason?.trim()?.takeIf { it.isNotEmpty() }?.take(DETAIL_LIMIT)
+                when {
+                    phase != null && reason != null ->
+                        localized.getString(R.string.runtime_ceiling_phase_reason, notice.used, phase, reason)
+                    phase != null -> localized.getString(R.string.runtime_ceiling_phase, notice.used, phase)
+                    reason != null -> localized.getString(R.string.runtime_ceiling_reason, notice.used, reason)
+                    else -> localized.getString(R.string.runtime_ceiling, notice.used)
+                }
+            }
+            is RuntimeNotice.PlanningFailed -> {
+                val why = planningCause(localized, notice.cause)
+                val detail = notice.detail?.trim()?.takeIf { it.isNotEmpty() }?.take(DETAIL_LIMIT)
+                if (detail != null) localized.getString(R.string.runtime_planning_detail, why, detail)
+                else localized.getString(R.string.runtime_planning, why)
             }
             RuntimeNotice.Unavailable -> localized.getString(R.string.runtime_unavailable)
             RuntimeNotice.Permission -> localized.getString(R.string.runtime_permission)

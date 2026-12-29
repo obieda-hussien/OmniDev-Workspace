@@ -35,14 +35,12 @@ object RunEnding {
      * could not finish. A sentence that reports only a limit leaves the person with nothing to act on,
      * which is the defect the planning ending fixed.
      */
-    fun ceilingReport(used: Int, phase: String? = null, reason: String? = null): String = buildString {
-        append("Stopped at the call ceiling: this run used all $used provider requests it was allowed.")
-        val forWhat = phase?.trim()?.takeIf { it.isNotEmpty() }
-        if (forWhat != null) append(" The request it could not make was the one for $forWhat.")
-        val known = reason?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
-        if (known != null) append(" The last thing it knew: $known.")
-        append(" What is above is what it finished; nothing after this point was attempted.")
-    }
+    fun ceilingReport(
+        used: Int,
+        phase: String? = null,
+        reason: String? = null,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): String = RuntimeCopy.text(RuntimeNotice.CeilingReached(used, phase, reason), language)
 
     /**
      * What a run says when planning produced no plan it could use.
@@ -52,30 +50,21 @@ object RunEnding {
      * task may already have completed steps that changed it, and the only honest claim is about what this
      * run attempted after the point it stopped.
      */
-    fun planningReport(reason: String, detail: String? = null): String {
-        val why = when (reason) {
-            "PLAN_GENERATION_INVALID" ->
-                "the model answered the planning request twice with something that is not a usable plan"
-            "PLANNING_PROVIDER_UNAVAILABLE" -> "the request that builds the plan failed"
-            "PLANNING_CONTEXT_LIMIT" -> "the planning request does not fit this model's context window"
-            "PLANNING_TOKEN_BUDGET" -> "there was not enough token budget left to plan"
-            "PLAN_COMMIT_REJECTED" -> "the plan could not be saved"
-            "UNRESOLVED_SIDE_EFFECT" ->
-                "an earlier action's outcome is still unknown, so the plan cannot be rebuilt"
-            else -> "planning ended with $reason"
-        }
-        // The detail is the planner's own code (MALFORMED_JSON, or the validator's issue codes), never
-        // the model's text, so it can be shown: it is the difference between "the model did not answer
-        // with the object" and "it did and the plan was rejected".
-        val known = detail?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
-        val cause = if (known != null) "$why ($known)" else why
-        return "Stopped before this run could plan: $cause. Nothing after this point was attempted."
-    }
+    fun planningReport(
+        reason: String,
+        detail: String? = null,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): String = RuntimeCopy.text(RuntimeNotice.PlanningFailed(reason, detail), language)
 
     /** The message the conversation keeps for a run that stopped at the ceiling. */
-    fun ceilingMessage(used: Int, phase: String? = null, reason: String? = null): ChatMessage = ChatMessage(
+    fun ceilingMessage(
+        used: Int,
+        phase: String? = null,
+        reason: String? = null,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): ChatMessage = ChatMessage(
         role = MessageRole.ASSISTANT,
-        content = ceilingReport(used, phase, reason),
+        content = ceilingReport(used, phase, reason, language),
     )
 
     /** The one message the conversation keeps for a run that stopped. */

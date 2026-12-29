@@ -23,4 +23,25 @@
     <string name="runtime_user_action">ده محتاج منك حاجة على الجهاز: خلّص الطلب أو الموافقة على أندرويد، وبعدها قوللي أكمل. مفيش حاجة تانية اتغيرت، ومش محتاج تبعت أي بيانات دخول في الشات.</string>
     <string name="runtime_authentication">جيت هاب محتاج تسجيل دخول أو صلاحية من الإعدادات قبل ما أقدر أكمل. مفيش حاجة اتغيرت.</string>
     <string name="runtime_draft_kept">اللي كنت كتبته قبل ما أقف:</string>
+
+    <!-- حروف نهاية الرن: وقفة عند حد الطلبات، وفشل في التخطيط. -->
+    <string name="runtime_ceiling">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_phase">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. الطلب اللي ما قدرش يبعته كان بتاع %2$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. آخر حاجة كان عارفها: %2$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_ceiling_phase_reason">وقفت عند حد الطلبات: الرن ده استخدم كل الـ %1$d طلبات المسموح بيها. الطلب اللي ما قدرش يبعته كان بتاع %2$s. آخر حاجة كان عارفها: %3$s. اللي فوق هو اللي خلصه، ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_phase_planning">التخطيط</string>
+    <string name="runtime_phase_turn">الدور</string>
+    <string name="runtime_phase_compaction">ضغط السياق</string>
+    <string name="runtime_phase_critic">المراجعة</string>
+    <string name="runtime_phase_team">الفريق</string>
+    <string name="runtime_phase_other">طلب</string>
+    <string name="runtime_planning">وقفت قبل ما الرن ده يعرف يخطط: %1$s. ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_planning_detail">وقفت قبل ما الرن ده يعرف يخطط: %1$s (%2$s). ومفيش حاجة بعد كده اتجربت.</string>
+    <string name="runtime_planning_invalid">الموديل رد على طلب التخطيط مرتين بحاجة مش خطة تتنفذ</string>
+    <string name="runtime_planning_unavailable">الطلب اللي بيبني الخطة فشل</string>
+    <string name="runtime_planning_context">طلب التخطيط أكبر من نافذة السياق بتاعة الموديل ده</string>
+    <string name="runtime_planning_budget">مفيش رصيد توكنز كفاية إنه يخطط</string>
+    <string name="runtime_planning_not_saved">الخطة ما اتحفظتش</string>
+    <string name="runtime_planning_unknown_effect">نتيجة خطوة سابقة لسه مش معروفة، فالخطة ما تتبنيش</string>
+    <string name="runtime_planning_other">التخطيط خلص من غير خطة تتنفذ</string>
 </resources>

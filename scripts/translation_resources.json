@@ -1,7 +1,7 @@
 {
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
-    "sha256": "6a991a0e4724c46f470ff3280d193cf13f3ebbb5dd2a5730ea6821cfc694a2f8",
-    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails."
+    "sha256": "23d3942791e9665a929a760c62e04ab20e4c249f0cf773740e4a965d5e88c011",
+    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops."
   },
   "app/src/main/res/values-ar/strings_run_status.xml": {
     "sha256": "ba13548c96ef84a00517c3ad33c66f4f01ad242cdd9c10328c99f9a17d400f14",
