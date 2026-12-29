@@ -74,6 +74,11 @@ class PlanCodecDecodeTest {
         assertEquals("Open the app", PlanCodec.decode(answer)?.objective)
     }
 
+    @Test fun `an unmatched brace in the prose does not swallow the plan`() {
+        val answer = "Here you go { and then:\n$json"
+        assertEquals("Open the app", PlanCodec.decode(answer)?.objective)
+    }
+
     @Test fun `prose with no object is not a plan`() {
         assertNull(PlanCodec.decode("Sure! I will open YouTube for you."))
         assertNull(PlanCodec.decode(""))

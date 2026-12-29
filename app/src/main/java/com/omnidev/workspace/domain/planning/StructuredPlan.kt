@@ -122,30 +122,37 @@ object PlanCodec {
      */
     private fun objectsIn(text: String): List<String> {
         val found = ArrayList<String>()
-        var depth = 0
-        var start = -1
-        var inString = false
-        var escaped = false
-        for (i in text.indices) {
-            val c = text[i]
-            when {
-                // Outside a candidate only an opening brace matters: a quote or a closing brace in the
-                // prose around the plan must not swallow it or push the depth negative.
-                depth == 0 -> if (c == '{') { start = i; depth = 1; inString = false; escaped = false }
-                escaped -> escaped = false
-                inString && c == '\\' -> escaped = true
-                c == '"' -> inString = !inString
-                inString -> Unit
-                c == '{' -> depth++
-                c == '}' -> {
-                    depth--
-                    if (depth == 0 && start >= 0) {
-                        if (i + 1 - start <= MAX_JSON) found += text.substring(start, i + 1)
-                        start = -1
-                        if (found.size >= MAX_CANDIDATES) return found
+        var from = 0
+        while (from < text.length && found.size < MAX_CANDIDATES) {
+            var depth = 0
+            var start = -1
+            var inString = false
+            var escaped = false
+            for (i in from until text.length) {
+                val c = text[i]
+                when {
+                    // Outside a candidate only an opening brace matters: a quote or a closing brace in
+                    // the prose around the plan must not swallow it or push the depth negative.
+                    depth == 0 -> if (c == '{') { start = i; depth = 1; inString = false; escaped = false }
+                    escaped -> escaped = false
+                    inString && c == '\\' -> escaped = true
+                    c == '"' -> inString = !inString
+                    inString -> Unit
+                    c == '{' -> depth++
+                    c == '}' -> {
+                        depth--
+                        if (depth == 0 && start >= 0) {
+                            if (i + 1 - start <= MAX_JSON) found += text.substring(start, i + 1)
+                            start = -1
+                            if (found.size >= MAX_CANDIDATES) return found
+                        }
                     }
                 }
             }
+            // A candidate that never closed swallowed everything after it: scan again just past its
+            // opening brace, so an unmatched brace in the prose cannot hide the plan that follows.
+            if (start < 0) break
+            from = start + 1
         }
         return found
     }
