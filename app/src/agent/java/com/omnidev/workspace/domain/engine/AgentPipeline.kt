@@ -244,7 +244,8 @@ When improving: keep every other sentence, the structure, the language and the l
         revision: Long,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
         onEvent: suspend (AgentEvent) -> Unit,
-        reason: () -> String?
+        reason: () -> String?,
+        onCeiling: () -> Unit = {}
     ): CompletionResponse? {
         suspend fun complete(): CompletionResponse? {
             requestBegan.set(true)
@@ -270,6 +271,8 @@ When improving: keep every other sentence, the structure, the language and the l
             if (steering == null) complete() else steering.reasoning(revision) { complete() }
         } catch (cap: ProviderRequestCeilingReached) {
             // A ceiling, not a failed request: it ends the run with its own ending and does not retry.
+            // The task is handed back first, so the card the ending refreshes reads the truth.
+            onCeiling()
             onEvent(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase, reason()))
             null
         }
@@ -570,6 +573,7 @@ When improving: keep every other sentence, the structure, the language and the l
             configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
                 scopePath, permittedDefinitions, conversationHistory)
         } catch (cap: ProviderRequestCeilingReached) {
+            evidenceLedger.fin.releaseTask()
             send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
                 CeilingReason.of(evidenceLedger.fin.planningFailure(), null, null)))
             return@channelFlow
@@ -747,6 +751,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     onEvent = { send(it) }
                 )
             } catch (cap: ProviderRequestCeilingReached) {
+                evidenceLedger.fin.releaseTask()
                 send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
                     CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection)))
                 return@channelFlow
@@ -806,7 +811,8 @@ When improving: keep every other sentence, the structure, the language and the l
                     requestBegan = requestBegan, observedOutputChars = observedOutputChars,
                     steering = steering, revision = revision, brain = brain,
                     onEvent = { send(it) },
-                    reason = { CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection) }
+                    reason = { CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection) },
+                    onCeiling = { evidenceLedger.fin.releaseTask() }
                 )
             } catch (redirected: RunRedirected) {
                 // Interrupted providers may omit usage; retain observed input/output estimates.
