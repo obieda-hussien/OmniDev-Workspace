@@ -85,7 +85,8 @@ class RepeatFailureEndsRunTest {
         // Three different packages: each failure is a different identity, so the run is allowed to keep
         // trying until the script hands it an answer.
         val run = run(
-            listOf(openTurn("com.google.android.youtube"), openTurn("com.android.chrome"), CompletionResponse("Done.")),
+            listOf(openTurn("com.google.android.youtube"), openTurn("com.android.chrome")) +
+                List(8) { CompletionResponse("Done.") },
             ceiling = 8
         )
 
@@ -94,7 +95,7 @@ class RepeatFailureEndsRunTest {
     }
 
     @Test fun `a retryable failure is not the repeat that ends the run`() = runTest {
-        val run = run(List(8) { openTurn() }, ceiling = 8, retryable = true)
+        val run = run(List(12) { openTurn() }, ceiling = 8, retryable = true)
 
         assertNull("a tool that says retrying may work is not the same as one that says it cannot", run.terminal)
     }

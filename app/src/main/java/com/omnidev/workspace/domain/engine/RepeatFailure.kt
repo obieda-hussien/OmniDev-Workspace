@@ -2,6 +2,7 @@ package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.domain.taskstate.TaskRunRecorder
 
 /**
  * The same call failing the same way twice is not a second attempt.
@@ -18,10 +19,14 @@ internal object RepeatFailure {
     /** What the turn tried and how it failed, by identity: the tool, its arguments, and the failure class. */
     data class Seen(val tool: String, val why: String, val signature: String)
 
-    /** The first failure of this turn, or null when nothing failed or the tool called its failure retryable. */
+    /**
+     * The first failure of this turn that actually ran, or null when nothing failed, the tool called its
+     * failure retryable, or the call never ran at all. A call refused before dispatch already has its own
+     * guided recovery, and counting it here would cut that recovery short.
+     */
     fun seen(calls: List<ToolCall>, results: List<ToolExecutionResult>): Seen? {
         if (results.any { it.isError && it.retryable }) return null
-        val index = results.indexOfFirst { it.isError }
+        val index = results.indexOfFirst { it.isError && it.classification !in TaskRunRecorder.NEVER_RAN }
         if (index < 0) return null
         val result = results[index]
         val call = calls.getOrNull(index)
