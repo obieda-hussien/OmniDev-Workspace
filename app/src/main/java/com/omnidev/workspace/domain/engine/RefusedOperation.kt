@@ -100,7 +100,15 @@ internal class RefusedOperation {
 
     /**
      * The parameters a refusal named as the thing to fix, read from the runtime's own refusal text
-     * ("Missing required parameter(s): x", "Unknown parameter(s): x", "x must be ...", "x cannot be blank").
+     * ("Missing required parameter(s): x", "Unknown parameter(s): x", "x must be ...", "x cannot be blank",
+     * or the correction advisor's "field=x").
+     *
+     * Reading the text is deliberate, and it is the one dependency in this class worth knowing about: the
+     * identity can only exclude the parameter at fault if the refusal says which one it is. That holds while
+     * the wording is the runtime's own and structured - `ToolCallPreflight` and `ToolCorrectionAdvisor` both
+     * build it. If a refusal ever carries prose composed by a tool or a model, the identity would inherit that
+     * prose's ambiguity, and the right fix then is to pass the parameter names beside the text instead of
+     * reading them out of it.
      */
     private fun implicated(output: String, names: Set<String>): Set<String> {
         val listed = output.substringAfter("parameter(s): ", "")
