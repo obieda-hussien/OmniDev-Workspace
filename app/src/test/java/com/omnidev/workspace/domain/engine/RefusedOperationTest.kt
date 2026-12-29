@@ -69,6 +69,22 @@ class RefusedOperationTest {
         assertFalse(notice.contains("Re-issue it as a corrected"))
     }
 
+    @Test fun `a refusal never repeats a value the call supplied`() {
+        val secret = "private-credential-do-not-render"
+        val ledger = RefusedOperation()
+        ledger.record(
+            listOf(call("whatsapp_send", mapOf("action" to "send", "to" to secret, "text" to secret))),
+            listOf(refused("INVALID_TOOL_ARGUMENTS"))
+        )
+        val notice = ledger.notice(listOf(call("web_search")))!!
+        assertFalse(notice.contains(secret))
+        val refusal = ToolCallPreflight(listOf(ToolDefinition("whatsapp_send", "Send", listOf(
+            ToolParameter("action", "string", "Action"),
+            ToolParameter("to", "string", "Recipient")
+        )))).check(ToolCall("1", "whatsapp_send", mapOf("action" to secret)))!!
+        assertFalse(refusal.output.contains(secret))
+    }
+
     @Test fun `an outstanding operation is named once, not every turn`() {
         val ledger = RefusedOperation()
         ledger.record(listOf(send), listOf(refused("TOOL_NOT_EXPOSED")))

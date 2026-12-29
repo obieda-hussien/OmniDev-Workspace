@@ -16,6 +16,9 @@ import com.omnidev.workspace.data.tools.ToolExecutionResult
  * say the operation still stands, and this ledger says it again when the run's next calls do not touch it.
  * A tool that refused on the merits is not recorded: the operation was attempted and the world answered,
  * so the honest message there is about the failure and what remains, not about the call shape.
+ *
+ * Nothing the refused call supplied is repeated in what the run reads: not a value and not a key. Either can
+ * carry a credential or an instruction, which is the rule the correction feedback already follows.
  */
 internal class RefusedOperation {
     /**
@@ -25,7 +28,6 @@ internal class RefusedOperation {
      */
     private data class Outstanding(
         val tool: String,
-        val target: String,
         val identity: Map<String, String>,
         val code: String,
         val authorization: Boolean,
@@ -56,7 +58,7 @@ internal class RefusedOperation {
                 ?.let { names -> names.filter { name -> name in call.arguments } }
                 ?: call.arguments.keys
             val identity = call.arguments.filterKeys { it in names }
-            val entry = Outstanding(call.name, target(call), identity, code, code in AUTHORIZATION_REFUSALS)
+            val entry = Outstanding(call.name, identity, code, code in AUTHORIZATION_REFUSALS)
             val existing = outstanding.indexOfFirst { it.tool == entry.tool && it.identity == entry.identity }
             if (existing >= 0) outstanding[existing] = entry else outstanding += entry
             reported.remove(key(entry))
@@ -86,7 +88,7 @@ internal class RefusedOperation {
     private fun key(entry: Outstanding): String = entry.tool + entry.identity.toSortedMap()
 
     private fun sentence(entry: Outstanding): String = buildString {
-        append(entry.tool).append(" for ").append(entry.target)
+        append(entry.tool)
             .append(" was refused before it ran (").append(entry.code)
             .append("), so that operation still stands and nothing in this run has done it. ")
         append(
@@ -103,8 +105,8 @@ internal class RefusedOperation {
     companion object {
         /** The same statement inside the refusal itself, for a call the runtime held before dispatch. */
         fun stillStands(call: ToolCall): String =
-            "The operation this call was for (" + call.name + " for " + target(call) + ") still stands: the repair is a " +
-                "corrected " + call.name + " call for the same target, not a different task."
+            "The operation this call was for (" + call.name + ") still stands: the repair is a corrected " +
+                call.name + " call for the same target, not a different task."
 
         /** Batch-level refusals name no single call, so they carry the statement without a target. */
         const val STILL_STANDS_WITHOUT_CALL: String =
@@ -124,14 +126,5 @@ internal class RefusedOperation {
             "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED"
         )
 
-        /** The call's own target, short enough to sit inside a refusal without crowding out the repair. */
-        private fun target(call: ToolCall): String {
-            val entries = call.arguments.entries.sortedBy { if (it.key == "action" || it.key == "operation") "" else it.key }
-            val parts = entries.take(3).map { (key, value) ->
-                val flat = value.replace('\n', ' ').replace('\r', ' ')
-                key + "=" + if (flat.length > 40) flat.take(40) + "..." else flat
-            }
-            return if (parts.isEmpty()) "no arguments" else parts.joinToString(", ")
-        }
     }
 }
