@@ -80,6 +80,32 @@ class RunEndingTest {
         )
     }
 
+    /** The ending vocabulary follows the conversation: a half-English ending tells him less than Arabic. */
+    @Test fun anArabicConversationReadsAnArabicCeiling() {
+        val text = RunEnding.ceilingReport(8, "planning", "MALFORMED_JSON", ConversationLanguage.ARABIC)
+        assertTrue(text, text.contains("وقفت عند حد الطلبات"))
+        assertTrue(text, text.contains("التخطيط"))
+        assertFalse(text, text.contains("Stopped at the call ceiling"))
+        assertFalse(text, text.contains("planning"))
+    }
+
+    @Test fun anArabicConversationReadsAnArabicPlanningEnding() {
+        val text = RunEnding.planningReport("PLANNING_PROVIDER_UNAVAILABLE", null, ConversationLanguage.ARABIC)
+        assertTrue(text, text.contains("الطلب اللي بيبني الخطة فشل"))
+        assertFalse(text, text.contains("Stopped before this run could plan"))
+    }
+
+    @Test fun theRunStatusLabelsFollowTheConversation() {
+        assertEquals(
+            "وقفت عند حد الطلبات",
+            RunEnding.label(EndingVocabulary.Kind.CEILING_REACHED, ConversationLanguage.ARABIC)
+        )
+        assertEquals(
+            "Stopped at the call ceiling",
+            RunEnding.label(EndingVocabulary.Kind.CEILING_REACHED, ConversationLanguage.ENGLISH)
+        )
+    }
+
     @Test fun anArabicConversationReadsAnArabicCheckpoint() {
         val label = "\u0627\u0644\u0644\u064a \u0643\u0646\u062a \u0643\u062a\u0628\u062a\u0647 \u0642\u0628\u0644 \u0645\u0627 \u0623\u0642\u0641:"
         RuntimeCopy.installTextProvider { notice, language ->
