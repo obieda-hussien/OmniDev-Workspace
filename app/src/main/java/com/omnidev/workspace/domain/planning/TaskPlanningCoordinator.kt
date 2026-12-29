@@ -79,7 +79,11 @@ class TaskPlanningCoordinator(
             redirect != null -> "User redirected the objective"
             metadata != null && metadata.sourceObjectiveDigest != TaskRunRecorder.sha(goal) -> "User updated the saved objective"
             discovery != null -> discovery
-            active && failure != null -> "Execution failure ${failure.invocationId}"
+            // The failure's identity, not the invocation's: the same step failing the same way is not new
+            // information, and paying a fresh replan for every new invocation id is how a stuck run spent
+            // its whole request ceiling two requests at a time.
+            active && failure != null ->
+                "Execution failure ${failure.stepId}:${failure.toolName}:${failure.status}"
             else -> null
         }
         if (reason == null) return 0

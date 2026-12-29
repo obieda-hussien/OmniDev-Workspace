@@ -654,6 +654,8 @@ When improving: keep every other sentence, the structure, the language and the l
         // The last thing the finish gate refused to accept. It is the run's own reason when a turn keeps
         // producing answers it will not publish, and the ceiling ending needs it if the budget runs out.
         var lastRejection: String? = null
+        // A repeat of the same failing call is not a second attempt, and it must not buy another turn.
+        val repeatFailures = RepeatFailureGuard()
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
@@ -1110,6 +1112,34 @@ When improving: keep every other sentence, the structure, the language and the l
             val failedResult = rawResults.firstOrNull { it.isError }
             val nonRuntimeFailure = firstNonRuntimeFailure(response.toolCalls, rawResults, runtimeBackends)
             stepOutcome.observe(rawResults, runtimeBackends)
+            // What this turn tried and failed, by identity: the tool, the arguments it was given, and how
+            // it failed. A changed argument is a different identity, so a genuine second attempt keeps its
+            // chance; only the same call failing the same way is the repeat that ends the run.
+            val failedCall = rawResults.withIndex().firstOrNull { it.value.isError }?.let { (index, result) ->
+                val call = response.toolCalls.getOrNull(index)
+                Triple(
+                    call?.name ?: "the tool",
+                    call?.arguments?.toSortedMap()?.toString().orEmpty(),
+                    result.classification?.takeIf { it.isNotBlank() } ?: result.output.take(80)
+                )
+            }
+            // A failure the tool itself calls retryable is not the repeat that ends a run.
+            val transientFailure = rawResults.any { it.isError && it.retryable }
+            if (repeatFailures.observe(failedCall?.takeUnless { transientFailure }?.let { "${it.first}|${it.second}|${it.third}" })) {
+                val tool = failedCall?.first ?: "the step"
+                val why = failedCall?.third?.replace('_', ' ')?.take(160).orEmpty()
+                val sentence = "Stopped because $tool failed the same way twice" +
+                    (if (why.isBlank()) "" else " ($why)") +
+                    ". Nothing after this point was attempted."
+                brain?.onTaskEnd(EpisodeOutcome.FAILURE, "the same call failed the same way twice: $tool")
+                send(AgentEvent.Error(sentence, TerminalOutcome(
+                    kind = TerminalOutcome.Kind.TOOL_FAILURE,
+                    sentence = sentence,
+                    subject = tool,
+                    detail = why.takeIf { it.isNotBlank() }
+                )))
+                return@channelFlow
+            }
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
