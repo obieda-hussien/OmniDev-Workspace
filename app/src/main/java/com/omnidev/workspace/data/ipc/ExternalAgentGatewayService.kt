@@ -923,7 +923,7 @@ class ExternalAgentGatewayService : Service() {
             )
             is AgentEvent.CeilingReached -> AgentTaskEvent.Error(
                 taskId, seq, now, "ceiling_reached",
-                com.omnidev.workspace.domain.engine.RunEnding.ceilingReport(event.used)
+                com.omnidev.workspace.domain.engine.RunEnding.ceilingReport(event.used, event.phase, event.reason)
             )
             is AgentEvent.Error -> AgentTaskEvent.Error(
                 taskId, seq, now, "agent_error", event.message

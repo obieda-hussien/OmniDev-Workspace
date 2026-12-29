@@ -13,17 +13,6 @@ package com.omnidev.workspace.domain.engine
 class ProviderRequestBudget(private val ceiling: Int?) {
     private var used = 0
 
-    /**
-     * What the run is asking the provider for right now, so a refusal can say which request it was:
-     * planning, the turn, context compaction, the critic. It is a label, not a second count.
-     */
-    @Volatile
-    private var phase: String = "the turn"
-
-    /** Name the request that is about to be counted. Called by the run, never by the budget itself. */
-    fun enter(phase: String) { this.phase = phase }
-
-    fun currentPhase(): String = phase
 
     /** How many provider requests this run has made. */
     @Synchronized
@@ -39,9 +28,13 @@ class ProviderRequestBudget(private val ceiling: Int?) {
     /**
      * Records one request, or refuses it when the ceiling is already spent. Refusing before the
      * request is made is what makes this a ceiling rather than a report.
+     *
+     * [phase] is what this request is for. It is passed by the caller rather than stored here: a Team
+     * run shares one budget between workers that ask in parallel, and a stored label would be whatever
+     * the last worker set.
      */
     @Synchronized
-    fun recordOrRefuse() {
+    fun recordOrRefuse(phase: String = "the turn") {
         val limit = ceiling ?: run {
             used += 1
             return

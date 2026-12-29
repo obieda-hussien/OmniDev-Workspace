@@ -68,9 +68,17 @@ class AgentPipeline(
      */
     private val requestBudget: ProviderRequestBudget = ProviderRequestBudget(config.maxProviderRequests)
 ) {
+    /**
+     * What this run is asking the provider for right now: planning, the turn, context compaction, the
+     * critic. It belongs to the run, not to the budget, because a Team run shares one budget between
+     * workers that ask in parallel.
+     */
+    @Volatile
+    private var requestPhase: String = "the turn"
+
     /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
     private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
-        requestBudget.recordOrRefuse()
+        requestBudget.recordOrRefuse(requestPhase)
         completionProvider(request)
     }
     private val countedStreaming: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? =
@@ -80,7 +88,7 @@ class AgentPipeline(
         request: CompletionRequest,
         onChunk: suspend (String) -> Unit
     ): CompletionResponse {
-        requestBudget.recordOrRefuse()
+        requestBudget.recordOrRefuse(requestPhase)
         return streamingCompletionProvider!!.invoke(request, onChunk)
     }
 
@@ -649,7 +657,7 @@ When improving: keep every other sentence, the structure, the language and the l
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
-            requestBudget.enter("planning")
+            requestPhase = "planning"
             val planningTokens = evidenceLedger.fin.beginTurn(
                 listOfNotNull(config.tokenBudget?.minus(totalTokensUsed), actionProgressBudget.remainingAttemptTokens()).minOrNull()
             )
@@ -669,7 +677,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 )))
                 return@channelFlow
             }
-            requestBudget.enter("the turn")
+            requestPhase = "the turn"
             val recoveryNote = pendingRecoveryNote
             if (recoveryNote != null) {
                 pendingRecoveryNote = null
@@ -726,7 +734,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // the AgentPipeline coroutine must remain under the JVM 64 KB method limit.
             // Compaction is a provider request and it is inside the ceiling too, so its refusal is
             // caught here for the same reason planning's is.
-            requestBudget.enter("context compaction")
+            requestPhase = "context compaction"
             val prepared = try {
                 prepareRequestContext(
                     messages = messages, plan = plan, modelId = modelId,
@@ -743,7 +751,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection)))
                 return@channelFlow
             }
-            requestBudget.enter("the turn")
+            requestPhase = "the turn"
             if (prepared.compactionTokens > 0) {
                 totalTokensUsed += prepared.compactionTokens
                 emitUsage(prepared.compactionTokens, totalTokensUsed)
@@ -1760,7 +1768,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
         val started = System.currentTimeMillis()
         val critic = try {
-            requestBudget.enter("the critic")
+            requestPhase = "the critic"
             val response = withTimeout(config.maxIterationTimeMs ?: 180_000L) {
                 countedCompletion(criticRequest)
             }
