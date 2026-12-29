@@ -2067,7 +2067,9 @@ class ChatViewModel(
 
     private suspend fun handleAgentEvent(event: AgentEvent, sessionId: Long, runId: Long) {
         if (runId != activeRunId.get()) return
-        if (event is AgentEvent.Thinking || event is AgentEvent.ToolResult) refreshTaskRecovery()
+        // The card is built from a summary taken while the run held its lease, so a run that has ended
+        // re-reads it: otherwise the task still reads "running right now" after the run is over.
+        if (event is AgentEvent.Thinking || event is AgentEvent.ToolResult || event.isEnding) refreshTaskRecovery()
         when (event) {
             is AgentEvent.SteeringApplied -> steeringApplied(event.revision)
             is AgentEvent.Started -> updateAgentStatus("Agent started…", resetStep = true)
@@ -2381,6 +2383,10 @@ class ChatViewModel(
     private fun conversationLanguage(state: ChatUiState): ConversationLanguage = ConversationLanguage.of(
         state.messages.lastOrNull { it.role == MessageRole.USER }?.content
     )
+
+    /** The events that end a run: the answer, a failure, or the ceiling. Each one leaves the task card stale. */
+    private val AgentEvent.isEnding: Boolean
+        get() = this is AgentEvent.FinalAnswer || this is AgentEvent.Error || this is AgentEvent.CeilingReached
 
     private val AgentExecutionPhase.displayLabel: String
         get() = when (this) {

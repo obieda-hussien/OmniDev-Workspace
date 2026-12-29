@@ -251,6 +251,26 @@ class TaskRunRecorderTest {
         assertEquals(RecoveryDecision.REQUIRES_USER_INTERVENTION, TaskRecoveryPlanner.plan(snap).decision)
     }
 
+    /**
+     * The card reads the lease to decide whether work is in progress. A run that has ended must hand it
+     * back before anything asynchronous runs, or a screen that re-reads the task right after the ending
+     * still says the run is going.
+     */
+    @Test fun `the task is handed back before the flow-end work runs`() = runBlocking {
+        val r = recorder(); r.start("g"); r.beginTurn()
+        r.synchronize()
+        assertTrue("the run holds the task while it works", TaskRunLease.isLive("t1"))
+        r.releaseTask()
+        assertFalse("nothing is running it now, and the card can say so", TaskRunLease.isLive("t1"))
+        assertEquals(
+            "and the task is still RUNNING until the flow-end record is written",
+            TaskStatus.RUNNING,
+            store.task("t1")!!.status
+        )
+        r.onFlowEnd()
+        assertEquals("then it is recorded as interrupted", TaskStatus.INTERRUPTED, store.task("t1")!!.status)
+    }
+
     @Test fun `ending without a verdict records an interrupted run`() = runBlocking {
         val r = recorder(); r.start("g"); r.beginTurn(); r.requested(listOf(patch("c1"))); r.gateRunning(patch("c1"))
         r.onFlowEnd()

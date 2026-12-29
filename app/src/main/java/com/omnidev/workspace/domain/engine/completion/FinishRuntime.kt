@@ -178,6 +178,14 @@ class FinishRuntime private constructor(
         gate.raiseBar(raised)
     }
 
+    /**
+     * Hands the task back before the ending is announced, so a screen that re-reads the task the moment
+     * the run stops reads the truth rather than a lease the run no longer holds.
+     */
+    fun releaseTask() {
+        recorder?.releaseTask()
+    }
+
     /** Persists the run's end (verdict or interruption) when its job completes, even on cancellation. */
     fun attach(job: kotlinx.coroutines.Job?) {
         val r = recorder ?: return

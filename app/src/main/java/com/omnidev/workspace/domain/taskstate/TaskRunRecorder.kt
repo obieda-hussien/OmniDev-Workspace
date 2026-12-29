@@ -344,8 +344,22 @@ class TaskRunRecorder(
         synchronized(inFlight) { inFlight += job }
     }
 
+    /**
+     * Hands the task back to recovery the moment this run is over: the lease is what a screen reads to
+     * decide whether work is in progress, so it is released before anything asynchronous runs, and a
+     * card that re-reads itself right after the ending cannot claim a run that has stopped.
+     */
+    fun releaseTask() {
+        stopHeartbeat()
+        TaskRunLease.release(taskId)
+    }
+
     /** Ends persistence for this run once the flow completed or was cancelled: finish writes, then record an unfinished run as interrupted. */
     fun closeAsync() {
+        // The lease is deliberately not released here: a finish write may still be in flight, and a task
+        // that looks unowned while its verdict is being written could be cancelled underneath it. A run
+        // that ends without a verdict releases the task itself (see releaseTask), and onFlowEnd releases
+        // it after the writes settle.
         scope.launch {
             val jobs = synchronized(inFlight) { inFlight.toList() }
             jobs.forEach { it.join() }
@@ -408,8 +422,7 @@ class TaskRunRecorder(
     /** Called when the run's flow ends for any reason. If no verdict was stored, the run did not finish: record it as interrupted. */
     suspend fun onFlowEnd() = lock.withLock {
         // The run is over whatever happened: stop refreshing the lease and hand the task back to recovery.
-        stopHeartbeat()
-        TaskRunLease.release(taskId)
+        releaseTask()
         if (finalized) return@withLock
         flush()
         safely { endOpenCycle("interrupted") }
