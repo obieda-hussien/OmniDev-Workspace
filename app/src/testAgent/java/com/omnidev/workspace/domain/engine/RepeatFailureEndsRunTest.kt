@@ -62,7 +62,7 @@ class RepeatFailureEndsRunTest {
                 enableMemoryTrimming = false,
                 maxProviderRequests = ceiling
             )
-        ).execute("افتح يوتيوب و دور علي ملخص افلام", modelId = "gpt-4o-mini", scopePath = null).toList()
+        ).execute("افتح يوتيوب و دور علي ملخص افلام", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
         return Run(events, provider.invocations, tools)
     }
 
