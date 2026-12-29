@@ -416,7 +416,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
             // returned: this is inside a local function, and the ceiling is an Error the run boundary
             // catches, so it is never mistaken for a failed task.
             teamBudget.ceiling()?.let { limit ->
-                if (teamBudget.spent()) throw ProviderRequestCeilingReached(limit, teamBudget.used())
+                if (teamBudget.spent()) throw ProviderRequestCeilingReached(limit, teamBudget.used(), "the team")
             }
 
             val workerPipeline = AgentPipeline(
@@ -1098,7 +1098,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
             // The planner and the synthesis are provider requests like any other, so they count against
             // the one team budget. A refusal is an Error, not an Exception: it must not be classified as
             // a rate limit and retried.
-            teamBudget.recordOrRefuse()
+            teamBudget.recordOrRefuse("the team")
             val started = System.currentTimeMillis()
             try {
                 val response = completionProvider(request)

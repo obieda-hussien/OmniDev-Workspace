@@ -101,6 +101,11 @@ class ProviderRequestCapTest {
             stopped.errors.isEmpty()
         )
         assertNull("and no answer is presented as if the run finished", stopped.answer)
+        assertEquals(
+            "the sentence names the request that was refused, not just the count",
+            "the turn",
+            stop.phase
+        )
     }
 
     /**

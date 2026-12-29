@@ -68,9 +68,17 @@ class AgentPipeline(
      */
     private val requestBudget: ProviderRequestBudget = ProviderRequestBudget(config.maxProviderRequests)
 ) {
+    /**
+     * What this run is asking the provider for right now: planning, the turn, context compaction, the
+     * critic. It belongs to the run, not to the budget, because a Team run shares one budget between
+     * workers that ask in parallel.
+     */
+    @Volatile
+    private var requestPhase: String = "the turn"
+
     /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
     private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
-        requestBudget.recordOrRefuse()
+        requestBudget.recordOrRefuse(requestPhase)
         completionProvider(request)
     }
     private val countedStreaming: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? =
@@ -80,7 +88,7 @@ class AgentPipeline(
         request: CompletionRequest,
         onChunk: suspend (String) -> Unit
     ): CompletionResponse {
-        requestBudget.recordOrRefuse()
+        requestBudget.recordOrRefuse(requestPhase)
         return streamingCompletionProvider!!.invoke(request, onChunk)
     }
 
@@ -235,7 +243,8 @@ When improving: keep every other sentence, the structure, the language and the l
         steering: RunSteering?,
         revision: Long,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
-        onEvent: suspend (AgentEvent) -> Unit
+        onEvent: suspend (AgentEvent) -> Unit,
+        reason: () -> String?
     ): CompletionResponse? {
         suspend fun complete(): CompletionResponse? {
             requestBegan.set(true)
@@ -261,7 +270,7 @@ When improving: keep every other sentence, the structure, the language and the l
             if (steering == null) complete() else steering.reasoning(revision) { complete() }
         } catch (cap: ProviderRequestCeilingReached) {
             // A ceiling, not a failed request: it ends the run with its own ending and does not retry.
-            onEvent(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+            onEvent(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase, reason()))
             null
         }
     }
@@ -561,7 +570,8 @@ When improving: keep every other sentence, the structure, the language and the l
             configureTaskPlanning(evidenceLedger.fin, model, modelId, resolvedApiKey, autoRouteRole,
                 scopePath, permittedDefinitions, conversationHistory)
         } catch (cap: ProviderRequestCeilingReached) {
-            send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+            send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
+                CeilingReason.of(evidenceLedger.fin.planningFailure(), null, null)))
             return@channelFlow
         }
 
@@ -641,9 +651,13 @@ When improving: keep every other sentence, the structure, the language and the l
             send(AgentEvent.SteeringApplied(revision))
         }
 
+        // The last thing the finish gate refused to accept. It is the run's own reason when a turn keeps
+        // producing answers it will not publish, and the ceiling ending needs it if the budget runs out.
+        var lastRejection: String? = null
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
+            requestPhase = "planning"
             val planningTokens = evidenceLedger.fin.beginTurn(
                 listOfNotNull(config.tokenBudget?.minus(totalTokensUsed), actionProgressBudget.remainingAttemptTokens()).minOrNull()
             )
@@ -663,6 +677,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 )))
                 return@channelFlow
             }
+            requestPhase = "the turn"
             val recoveryNote = pendingRecoveryNote
             if (recoveryNote != null) {
                 pendingRecoveryNote = null
@@ -719,6 +734,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // the AgentPipeline coroutine must remain under the JVM 64 KB method limit.
             // Compaction is a provider request and it is inside the ceiling too, so its refusal is
             // caught here for the same reason planning's is.
+            requestPhase = "context compaction"
             val prepared = try {
                 prepareRequestContext(
                     messages = messages, plan = plan, modelId = modelId,
@@ -731,9 +747,11 @@ When improving: keep every other sentence, the structure, the language and the l
                     onEvent = { send(it) }
                 )
             } catch (cap: ProviderRequestCeilingReached) {
-                send(AgentEvent.CeilingReached(cap.ceiling, cap.used))
+                send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
+                    CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection)))
                 return@channelFlow
             }
+            requestPhase = "the turn"
             if (prepared.compactionTokens > 0) {
                 totalTokensUsed += prepared.compactionTokens
                 emitUsage(prepared.compactionTokens, totalTokensUsed)
@@ -787,7 +805,8 @@ When improving: keep every other sentence, the structure, the language and the l
                     request = request, iteration = iteration,
                     requestBegan = requestBegan, observedOutputChars = observedOutputChars,
                     steering = steering, revision = revision, brain = brain,
-                    onEvent = { send(it) }
+                    onEvent = { send(it) },
+                    reason = { CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection) }
                 )
             } catch (redirected: RunRedirected) {
                 // Interrupted providers may omit usage; retain observed input/output estimates.
@@ -829,6 +848,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 stepOutcome.notice, stepOutcome.earlierWorkKept, ConversationLanguage.of(userMessage)
             )
             if (stepRecovery != null) {
+                lastRejection = stepRecovery.guidance
                 val terminal = stepRecovery.outcome
                 if (terminal != null) {
                     endStepRecovery(terminal, brain)
@@ -851,6 +871,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
             if (modelStep.rejected) {
+                lastRejection = modelStep.append.joinToString(" ") { it.content }
                 messages += modelStep.append
                 continue
             }
@@ -937,6 +958,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
+                    lastRejection = finalStep.append.joinToString(" ") { it.content }
                     messages += finalStep.append
                     if (planProgress.onTurn(evidenceLedger.fin.openPlanStep())) {
                         val step = planProgress.step() ?: "the open plan step"
@@ -1746,6 +1768,7 @@ When improving: keep every other sentence, the structure, the language and the l
 
         val started = System.currentTimeMillis()
         val critic = try {
+            requestPhase = "the critic"
             val response = withTimeout(config.maxIterationTimeMs ?: 180_000L) {
                 countedCompletion(criticRequest)
             }

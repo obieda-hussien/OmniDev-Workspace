@@ -1991,7 +1991,7 @@ class ChatViewModel(
             // have caught it, and an Error out of a flow collector takes the app down.
             if (runId != activeRunId.get()) return
             runTotals.requests(cap.used)
-            val message = RunEnding.ceilingMessage(cap.used).copy(runDetails = runTotals.details(
+            val message = RunEnding.ceilingMessage(cap.used, cap.phase).copy(runDetails = runTotals.details(
                 elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                 ending = "stopped at the call ceiling",
                 resumed = runResumed
@@ -2001,7 +2001,7 @@ class ChatViewModel(
                     messages = it.messages + message,
                     isProcessing = false, canSteer = false,
                     agentStatus = null, streamingContent = null, errorMessage = null,
-                    consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(cap.used))
+                    consoleEntries = it.consoleEntries + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(cap.used, cap.phase))
                 )
             }
             if (isPersistableSessionId(sessionId)) {
@@ -2169,7 +2169,7 @@ class ChatViewModel(
                 // kept the limit it was given, and the sentence has to say that rather than "stopped by
                 // guard/timeout".
                 runTotals.requests(event.used)
-                val message = RunEnding.ceilingMessage(event.used).copy(runDetails = runTotals.details(
+                val message = RunEnding.ceilingMessage(event.used, event.phase, event.reason).copy(runDetails = runTotals.details(
                     elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                     ending = "stopped at the call ceiling",
                     resumed = runResumed
@@ -2184,7 +2184,7 @@ class ChatViewModel(
                         agentStatus = null,
                         errorMessage = null,
                         streamingContent = null,
-                        consoleEntries = console + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(event.used))
+                        consoleEntries = console + AgentConsoleEntry.ErrorEntry(RunEnding.ceilingReport(event.used, event.phase, event.reason))
                     )
                 }
                 if (isPersistableSessionId(sessionId)) {

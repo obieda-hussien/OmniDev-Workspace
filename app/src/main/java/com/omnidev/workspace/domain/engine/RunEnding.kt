@@ -30,10 +30,19 @@ object RunEnding {
      *
      * [used] is the number of requests the run made - the same number the row shows - rather than the
      * ceiling, so the sentence and the row cannot drift apart by an invariant nothing asserts.
+     *
+     * [phase] names the request that was refused and [reason] is what the run already knew about why it
+     * could not finish. A sentence that reports only a limit leaves the person with nothing to act on,
+     * which is the defect the planning ending fixed.
      */
-    fun ceilingReport(used: Int): String =
-        "Stopped at the call ceiling: this run used all $used provider requests it was allowed. " +
-            "What is above is what it finished; nothing after this point was attempted."
+    fun ceilingReport(used: Int, phase: String? = null, reason: String? = null): String = buildString {
+        append("Stopped at the call ceiling: this run used all $used provider requests it was allowed.")
+        val forWhat = phase?.trim()?.takeIf { it.isNotEmpty() }
+        if (forWhat != null) append(" The request it could not make was the one for $forWhat.")
+        val known = reason?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+        if (known != null) append(" The last thing it knew: $known.")
+        append(" What is above is what it finished; nothing after this point was attempted.")
+    }
 
     /**
      * What a run says when planning produced no plan it could use.
@@ -64,9 +73,9 @@ object RunEnding {
     }
 
     /** The message the conversation keeps for a run that stopped at the ceiling. */
-    fun ceilingMessage(used: Int): ChatMessage = ChatMessage(
+    fun ceilingMessage(used: Int, phase: String? = null, reason: String? = null): ChatMessage = ChatMessage(
         role = MessageRole.ASSISTANT,
-        content = ceilingReport(used),
+        content = ceilingReport(used, phase, reason),
     )
 
     /** The one message the conversation keeps for a run that stopped. */
