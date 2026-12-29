@@ -26,6 +26,9 @@ internal object RepeatFailure {
      */
     fun seen(calls: List<ToolCall>, results: List<ToolExecutionResult>): Seen? {
         if (results.any { it.isError && it.retryable }) return null
+        // A batch that also did something useful made progress: its results still belong to the model
+        // before anything is decided, so only a batch that achieved nothing can be the repeat.
+        if (results.any { !it.isError }) return null
         val index = results.indexOfFirst { it.isError && it.classification !in TaskRunRecorder.NEVER_RAN }
         if (index < 0) return null
         val result = results[index]
