@@ -636,6 +636,8 @@ When improving: keep every other sentence, the structure, the language and the l
             revision = pending.last().revision
             val original = if (VideoRequest.tracked(routingObjective) || ExecutionEnvironmentContext.isResume(userMessage))
                 routingObjective else userMessage
+            // The correction replaces the objective: what the old one was refused for is no longer owed.
+            refusedOperation.clear()
             val objective = control.objective(original, revision)
             routingContext = objective.takeLast(8_000)
             // The checks still run against the whole objective, but RUN STATE shows the original once and

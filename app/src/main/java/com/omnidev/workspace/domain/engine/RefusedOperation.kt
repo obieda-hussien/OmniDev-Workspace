@@ -54,10 +54,12 @@ internal class RefusedOperation {
             if (!result.isError) return@forEach
             val code = result.classification ?: return@forEach
             if (code !in REFUSED_BEFORE_DISPATCH) return@forEach
-            val names = required[call.name]?.takeIf { it.isNotEmpty() }
-                ?.let { names -> names.filter { name -> name in call.arguments } }
-                ?: call.arguments.keys
-            val identity = call.arguments.filterKeys { it in names }
+            val contract = required[call.name]?.takeIf { it.isNotEmpty() }
+            val names = contract?.filter { name -> name in call.arguments } ?: call.arguments.keys
+            // A parameter the refusal complained about is the one the repair is meant to change, so it
+            // cannot also be part of what makes this the same operation.
+            val repaired = implicated(result.output, names.toSet() + contract.orEmpty())
+            val identity = call.arguments.filterKeys { it in names && it !in repaired }
             val entry = Outstanding(call.name, identity, code, code in AUTHORIZATION_REFUSALS)
             val existing = outstanding.indexOfFirst { it.tool == entry.tool && it.identity == entry.identity }
             if (existing >= 0) outstanding[existing] = entry else outstanding += entry
@@ -96,6 +98,29 @@ internal class RefusedOperation {
             if (entry.authorization) "; it needs the permission it was refused for" else ""
     }
 
+    /**
+     * The parameters a refusal named as the thing to fix, read from the runtime's own refusal text
+     * ("Missing required parameter(s): x", "Unknown parameter(s): x", "x must be ...", "x cannot be blank").
+     */
+    private fun implicated(output: String, names: Set<String>): Set<String> {
+        val listed = output.substringAfter("parameter(s): ", "")
+            .substringBefore('.')
+            .split(',', ' ')
+            .map { it.trim().trimEnd('.') }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        return names.filterTo(mutableSetOf()) { name ->
+            name in listed || output.contains("$name must ") || output.contains("$name cannot be ") ||
+                Regex("field=" + Regex.escape(name) + "(\\s|;|$)").containsMatchIn(output)
+        }
+    }
+
+    /** A correction replaces the objective, so what the old objective was refused for is no longer owed. */
+    fun clear() {
+        outstanding.clear()
+        reported.clear()
+    }
+
     private fun key(entry: Outstanding): String = entry.tool + entry.identity.toSortedMap()
 
     private fun sentence(entry: Outstanding): String = buildString {
@@ -123,19 +148,21 @@ internal class RefusedOperation {
         const val STILL_STANDS_WITHOUT_CALL: String =
             "The operation the refused call was for still stands: correct that call rather than switching to a different task."
 
-        /** Codes that mean the call never ran, so a corrected call for the same operation can still do the work. */
+        /**
+         * The codes the runtime itself produces before dispatch, so the call never ran.
+         *
+         * Deliberately not the codes a tool returns after it ran - TOOL_NOT_AVAILABLE, TOOL_DEPENDENCY_MISSING,
+         * TIER_DENIED, PERMISSION_DENIED, ANDROID_PERMISSION_DENIED, GITHUB_AUTH_REQUIRED and
+         * GITHUB_PERMISSION_DENIED. The operation was attempted there and the world answered, which is the line
+         * the audit drew between a refusal and a failure.
+         */
         private val REFUSED_BEFORE_DISPATCH = setOf(
             "TOOL_NOT_EXPOSED", "AMBIGUOUS_TOOL_CONTRACT", "INVALID_TOOL_ARGUMENTS", "INVALID_TOOL_BATCH",
-            "BATCH_PREFLIGHT_BLOCKED", "OPERATION_UNRESOLVED", "DUPLICATE_CALL_BLOCKED", "TOOL_DEPENDENCY_MISSING",
-            "TOOL_NOT_AVAILABLE", "TOOL_POLICY_DENIED", "PERMISSION_DENIED", "TIER_DENIED",
-            "ANDROID_PERMISSION_DENIED", "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED"
+            "BATCH_PREFLIGHT_BLOCKED", "OPERATION_UNRESOLVED", "DUPLICATE_CALL_BLOCKED", "TOOL_POLICY_DENIED"
         )
 
         /** The refusals whose repair is an authorization, not a corrected call shape. */
-        private val AUTHORIZATION_REFUSALS = setOf(
-            "TOOL_POLICY_DENIED", "PERMISSION_DENIED", "TIER_DENIED", "ANDROID_PERMISSION_DENIED",
-            "GITHUB_AUTH_REQUIRED", "GITHUB_PERMISSION_DENIED"
-        )
+        private val AUTHORIZATION_REFUSALS = setOf("TOOL_POLICY_DENIED")
 
     }
 }

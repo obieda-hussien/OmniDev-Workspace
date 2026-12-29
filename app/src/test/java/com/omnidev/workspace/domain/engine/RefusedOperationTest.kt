@@ -63,7 +63,7 @@ class RefusedOperationTest {
 
     @Test fun `a permission refusal forbids reaching the operation another way`() {
         val ledger = RefusedOperation()
-        ledger.record(listOf(send), listOf(refused("GITHUB_PERMISSION_DENIED")))
+        ledger.record(listOf(send), listOf(refused("TOOL_POLICY_DENIED")))
         val notice = ledger.notice(listOf(call("web_search")))!!
         assertTrue(notice.contains("do not bypass"))
         assertFalse(notice.contains("Re-issue it as a corrected"))
@@ -83,6 +83,36 @@ class RefusedOperationTest {
             ToolParameter("to", "string", "Recipient")
         )))).check(ToolCall("1", "whatsapp_send", mapOf("action" to secret)))!!
         assertFalse(refusal.output.contains(secret))
+    }
+
+    @Test fun `the parameter a refusal named is not part of the operation's identity`() {
+        val contract = ToolDefinition("headless_browser", "Browser", listOf(
+            ToolParameter("action", "string", "Action", true, allowedValues = listOf("navigate", "screenshot"))
+        ))
+        val ledger = RefusedOperation()
+        ledger.record(
+            listOf(call("headless_browser", mapOf("action" to "snapshot"))),
+            listOf(ToolExecutionResult("INVALID_TOOL_ARGUMENTS: action must be one of: navigate, screenshot.", true, classification = "INVALID_TOOL_ARGUMENTS")),
+            listOf(contract)
+        )
+        // The corrected call changes exactly the parameter the refusal named, so it is the same operation.
+        assertNull(ledger.notice(listOf(call("headless_browser", mapOf("action" to "screenshot")))))
+    }
+
+    @Test fun `a tool that answered after it ran is not a refusal before dispatch`() {
+        for (code in listOf("TOOL_NOT_AVAILABLE", "TOOL_DEPENDENCY_MISSING", "TIER_DENIED", "GITHUB_PERMISSION_DENIED", "ANDROID_PERMISSION_DENIED")) {
+            val ledger = RefusedOperation()
+            ledger.record(listOf(send), listOf(refused(code)))
+            assertNull(code, ledger.notice(listOf(call("web_search"))))
+        }
+    }
+
+    @Test fun `a correction clears what the old objective was refused for`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")))
+        ledger.clear()
+        assertNull(ledger.notice(listOf(call("web_search"))))
+        assertTrue(ledger.problems().isEmpty())
     }
 
     @Test fun `an outstanding operation is named once, not every turn`() {
