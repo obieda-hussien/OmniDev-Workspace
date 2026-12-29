@@ -128,6 +128,11 @@ class FinishRuntime private constructor(
         gate.additionalProblems = problems
     }
 
+    /** A refused operation that is still unaddressed keeps the run from claiming completion. */
+    fun outstandingRefusedOperations(problems: () -> List<String>) {
+        gate.refusedOperations = problems
+    }
+
     fun configurePlanning(provider: suspend (CompletionRequest) -> CompletionResponse, prototype: CompletionRequest,
         contextWindow: Int, definitions: List<ToolDefinition>, history: List<ChatMessage>, approval: ConfirmationGate?) {
         val r = recorder ?: return

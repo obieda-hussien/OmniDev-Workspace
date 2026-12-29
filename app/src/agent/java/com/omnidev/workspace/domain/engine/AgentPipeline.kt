@@ -609,6 +609,7 @@ When improving: keep every other sentence, the structure, the language and the l
         var launcherEvidence = LauncherExecutionLedger(routingObjective, routingContext)
         var githubFailures = GitHubFailureLedger()
         evidenceLedger.fin.additionalCompletionProblems { listOfNotNull(githubFailures.unresolved()) }
+        evidenceLedger.fin.outstandingRefusedOperations { refusedOperation.problems() }
         val runtimeBackends = RuntimeBackendLedger()
         val recoveryGovernor = AgentRecoveryGovernor()
         val actionProgressBudget = ModelActionProgressBudget().also { evidenceLedger.fin.recoveryBudget = it }

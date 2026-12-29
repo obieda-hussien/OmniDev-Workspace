@@ -85,6 +85,17 @@ internal class RefusedOperation {
         return fresh.joinToString(" ", prefix = "Refused operation still outstanding: ") { sentence(it) }
     }
 
+    /**
+     * The refused operations nothing has addressed yet, as the finish gate says them.
+     *
+     * Guidance is not enforcement: a run can hear the notice and still finish on something else. The gate
+     * asks this before it accepts a completed claim, so the operation it was refused cannot end green.
+     */
+    fun problems(): List<String> = outstanding.map { entry ->
+        entry.tool + " was refused before it ran (" + entry.code + ") and nothing in this run has done it" +
+            if (entry.authorization) "; it needs the permission it was refused for" else ""
+    }
+
     private fun key(entry: Outstanding): String = entry.tool + entry.identity.toSortedMap()
 
     private fun sentence(entry: Outstanding): String = buildString {

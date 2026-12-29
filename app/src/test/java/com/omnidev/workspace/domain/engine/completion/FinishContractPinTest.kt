@@ -26,6 +26,24 @@ class FinishContractPinTest {
         assertTrue(step.append[1].toolResults.all { it.isError })
     }
 
+    /**
+     * The notice tells the run its refused operation still stands; the gate is what makes that binding. No
+     * evidence of a refused operation can exist, so a completed claim on top of one is a claim about
+     * something the person did not ask for.
+     */
+    @Test fun `a completed claim is rejected while a refused operation is unaddressed`() {
+        val id = RunIdentity("run-r", null)
+        val ledger = RunEvidenceLedger(id.runId, null)
+        val gate = FinishGate(ledger, RunState("goal", ledger, emptyList(), true), FinalizationPolicy(true, true), id)
+        gate.refusedOperations = { listOf("whatsapp_send was refused before it ran (INVALID_TOOL_ARGUMENTS)") }
+        val rejected = gate.implicit("Done - sent it.")
+        assertTrue(rejected is GateResult.Reject)
+        assertTrue((rejected as GateResult.Reject).feedback.contains("refused operation"))
+        gate.refusedOperations = { emptyList() }
+        val withoutRefusal = gate.implicit("Done - sent it.")
+        assertTrue((withoutRefusal as? GateResult.Reject)?.feedback?.contains("refused operation") != true)
+    }
+
     @Test fun `implicit incomplete prefix is published as incomplete without verification`() {
         val id = RunIdentity("run-i", null)
         val ledger = RunEvidenceLedger(id.runId, null)
