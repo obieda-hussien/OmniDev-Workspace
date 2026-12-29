@@ -658,6 +658,8 @@ When improving: keep every other sentence, the structure, the language and the l
         // The last thing the finish gate refused to accept. It is the run's own reason when a turn keeps
         // producing answers it will not publish, and the ceiling ending needs it if the budget runs out.
         var lastRejection: String? = null
+        // A repeat of the same failing call is not a second attempt, and it must not buy another turn.
+        val repeatFailures = RepeatFailureGuard()
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
@@ -1116,6 +1118,12 @@ When improving: keep every other sentence, the structure, the language and the l
             val failedResult = rawResults.firstOrNull { it.isError }
             val nonRuntimeFailure = firstNonRuntimeFailure(response.toolCalls, rawResults, runtimeBackends)
             stepOutcome.observe(rawResults, runtimeBackends)
+            val repeated = RepeatFailure.repeat(repeatFailures, response.toolCalls, rawResults)
+            if (repeated != null) {
+                brain?.onTaskEnd(EpisodeOutcome.FAILURE, "the same call failed the same way twice")
+                send(RepeatFailure.ending(repeated))
+                return false
+            }
             if (nonRuntimeFailure != null) {
                 unresolvedToolFailure = SensitiveObservationRedactor.redact(nonRuntimeFailure.output)
                 stepOutcome.notice = failureNotice(response.toolCalls, rawResults, nonRuntimeFailure)
