@@ -49,7 +49,6 @@ class ModelStructuredPlanGenerator(
                 return PlanGeneration(null, spent + inputTokens, "PLANNING_PROVIDER_UNAVAILABLE")
             }
             spent += TokenAccounting.usage(request, response).totalTokens
-            spent += TokenAccounting.usage(request, response).totalTokens
             // The plan in the answer, whether the model fenced it, prefixed it with a sentence, or added a
             // field. Content is still validated below; only the envelope is forgiven. The parse check is
             // over the same candidates, so a JSON object that is not the plan is still a shape problem and

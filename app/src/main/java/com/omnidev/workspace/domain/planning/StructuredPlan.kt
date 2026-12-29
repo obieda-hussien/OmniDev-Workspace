@@ -129,14 +129,14 @@ object PlanCodec {
         for (i in text.indices) {
             val c = text[i]
             when {
+                // Outside a candidate only an opening brace matters: a quote or a closing brace in the
+                // prose around the plan must not swallow it or push the depth negative.
+                depth == 0 -> if (c == '{') { start = i; depth = 1; inString = false; escaped = false }
                 escaped -> escaped = false
                 inString && c == '\\' -> escaped = true
                 c == '"' -> inString = !inString
                 inString -> Unit
-                c == '{' -> {
-                    if (depth == 0) start = i
-                    depth++
-                }
+                c == '{' -> depth++
                 c == '}' -> {
                     depth--
                     if (depth == 0 && start >= 0) {
