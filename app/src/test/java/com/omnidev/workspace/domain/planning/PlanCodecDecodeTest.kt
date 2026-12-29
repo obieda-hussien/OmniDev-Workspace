@@ -59,6 +59,11 @@ class PlanCodecDecodeTest {
         assertEquals("Search for {braces} in the text", PlanCodec.decode(answer)?.steps?.single()?.description)
     }
 
+    @Test fun `a brace group before the plan does not hide it`() {
+        val answer = "A {brief} outline follows:\n\n$json\n\nThat is all."
+        assertEquals("Open the app", PlanCodec.decode(answer)?.objective)
+    }
+
     @Test fun `prose with no object is not a plan`() {
         assertNull(PlanCodec.decode("Sure! I will open YouTube for you."))
         assertNull(PlanCodec.decode(""))

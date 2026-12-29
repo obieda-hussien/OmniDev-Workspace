@@ -77,8 +77,7 @@ object PlanCodec {
     fun parsesAny(answer: String): Boolean {
         val text = com.omnidev.workspace.domain.engine.WholeResponseEnvelope.normalize(answer)
         if (parses(text)) return true
-        val embedded = objectIn(text) ?: return false
-        return parses(embedded)
+        return objectsIn(text).any(::parses)
     }
 
     fun restore(metadata: PlanMetadata, steps: List<StepRecord>) = StructuredPlan(
@@ -105,37 +104,54 @@ object PlanCodec {
     fun decode(answer: String): StructuredPlan? {
         val text = com.omnidev.workspace.domain.engine.WholeResponseEnvelope.normalize(answer)
         parse(text)?.let { return it }
-        val embedded = objectIn(text) ?: return null
-        return parse(embedded)
+        // Every balanced object in the answer is tried, not just the first: a model that writes
+        // "A {brief} outline follows:" before the plan has a brace group that is not the plan, and
+        // stopping there would throw away the object that is.
+        for (candidate in objectsIn(text)) parse(candidate)?.let { return it }
+        return null
     }
 
     private fun parse(text: String): StructuredPlan? =
         if (text.isBlank() || text.length > MAX_JSON) null
         else runCatching { modelJson.decodeFromString<StructuredPlan>(text) }.getOrNull()
 
-    /** The first balanced JSON object in [text], braces inside strings ignored, bounded by [MAX_JSON]. */
-    private fun objectIn(text: String): String? {
-        val start = text.indexOf('{')
-        if (start < 0) return null
+    /**
+     * The balanced JSON objects in [text], in order, braces inside strings ignored and each bounded by
+     * [MAX_JSON]. At most [MAX_CANDIDATES] are returned, so a pathological answer cannot turn this into
+     * a long scan.
+     */
+    private fun objectsIn(text: String): List<String> {
+        val found = ArrayList<String>()
         var depth = 0
+        var start = -1
         var inString = false
         var escaped = false
-        for (i in start until text.length) {
+        for (i in text.indices) {
             val c = text[i]
             when {
                 escaped -> escaped = false
                 inString && c == '\\' -> escaped = true
                 c == '"' -> inString = !inString
                 inString -> Unit
-                c == '{' -> depth++
+                c == '{' -> {
+                    if (depth == 0) start = i
+                    depth++
+                }
                 c == '}' -> {
                     depth--
-                    if (depth == 0) return (i + 1 - start).takeIf { it <= MAX_JSON }?.let { text.substring(start, i + 1) }
+                    if (depth == 0 && start >= 0) {
+                        if (i + 1 - start <= MAX_JSON) found += text.substring(start, i + 1)
+                        start = -1
+                        if (found.size >= MAX_CANDIDATES) return found
+                    }
                 }
             }
         }
-        return null
+        return found
     }
+
+    /** Enough for an answer with a few brace groups before the plan; bounded so nothing scans for ever. */
+    private const val MAX_CANDIDATES = 8
 }
 
 /** Plan context and diagnostics never contain raw observations, credentials or command payloads. */
