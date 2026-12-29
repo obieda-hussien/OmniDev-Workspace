@@ -23,4 +23,35 @@
     <string name="runtime_user_action">This needs you on the device: finish the Android prompt or approval, then tell me to continue. Nothing else was changed, and no credential needs to be sent in chat.</string>
     <string name="runtime_authentication">GitHub needs you to sign in or grant access in Settings before I can continue. Nothing was changed.</string>
     <string name="runtime_draft_kept">What I had written before I stopped:</string>
+
+    <!-- A run that stopped at its request ceiling, and a run that could not plan. -->
+    <string name="runtime_ceiling">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling_phase">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The request it could not make was the one for %2$s. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling_reason">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The last thing it knew: %2$s. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling_phase_reason">Stopped at the call ceiling: this run used all %1$d provider requests it was allowed. The request it could not make was the one for %2$s. The last thing it knew: %3$s. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling_reason_planning">planning said %1$s</string>
+    <string name="runtime_ceiling_reason_step">the last step failed: %1$s</string>
+    <string name="runtime_ceiling_reason_refused_answer">the last answer it refused was about %1$s</string>
+    <string name="runtime_ceiling_step_failed">a step failed</string>
+    <string name="runtime_ceiling_step_budget">the recovery budget was spent</string>
+    <string name="runtime_ceiling_step_user_action">Android is waiting for the user</string>
+    <string name="runtime_ceiling_step_auth">a connected account needs a sign-in</string>
+    <string name="runtime_ceiling_step_unavailable">a remote service answered with a temporary error</string>
+    <string name="runtime_ceiling_step_permission">Android refused the step for a missing permission</string>
+    <string name="runtime_ceiling_step_capability">this device does not have what the step needs</string>
+    <string name="runtime_phase_planning">planning</string>
+    <string name="runtime_phase_turn">the turn</string>
+    <string name="runtime_phase_compaction">context compaction</string>
+    <string name="runtime_phase_critic">the critic</string>
+    <string name="runtime_phase_team">the team</string>
+    <string name="runtime_phase_other">a request</string>
+    <string name="runtime_planning">Stopped before this run could plan: %1$s. Nothing after this point was attempted.</string>
+    <string name="runtime_planning_detail">Stopped before this run could plan: %1$s (%2$s). Nothing after this point was attempted.</string>
+    <string name="runtime_planning_invalid">the model answered the planning request twice with something that is not a usable plan</string>
+    <string name="runtime_planning_unavailable">the request that builds the plan failed</string>
+    <string name="runtime_planning_context">the planning request does not fit this model\'s context window</string>
+    <string name="runtime_planning_budget">there was not enough token budget left to plan</string>
+    <string name="runtime_planning_not_saved">the plan could not be saved</string>
+    <string name="runtime_planning_unknown_effect">an earlier action\'s outcome is still unknown, so the plan cannot be rebuilt</string>
+    <string name="runtime_planning_other">planning ended without a usable plan</string>
 </resources>

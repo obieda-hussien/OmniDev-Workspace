@@ -99,11 +99,62 @@ object RuntimeCopy {
             RuntimeNotice.BackendUnavailable.Backend.ANDROID_SHELL -> BACKEND_ANDROID_SHELL
             RuntimeNotice.BackendUnavailable.Backend.OTHER -> BACKEND_OTHER
         }
+        is RuntimeNotice.CeilingReached -> ceilingEnglish(notice.used, notice.phase, notice.reason)
+        is RuntimeNotice.PlanningFailed -> planningEnglish(notice.cause, notice.detail)
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.DraftKept -> DRAFT_KEPT
         RuntimeNotice.UserAction -> USER_ACTION
         RuntimeNotice.Authentication -> AUTHENTICATION
         RuntimeNotice.Generic -> GENERIC
+    }
+
+    /** What a run stopped at the ceiling says, naming the refused request and the reason it had. */
+    fun ceilingEnglish(used: Int, phase: String?, reason: CeilingReason?): String = buildString {
+        append("Stopped at the call ceiling: this run used all $used provider requests it was allowed.")
+        val forWhat = phase?.trim()?.takeIf { it.isNotEmpty() }
+        if (forWhat != null) append(" The request it could not make was the one for $forWhat.")
+        val known = reason?.let(::ceilingReasonEnglish)
+        if (known != null) append(" The last thing it knew: $known.")
+        append(" What is above is what it finished; nothing after this point was attempted.")
+    }
+
+    /** The reason as the ending says it: its wording lives here, so the reason itself stays wordless. */
+    fun ceilingReasonEnglish(reason: CeilingReason): String = when (reason) {
+        is CeilingReason.Planning -> "planning said ${reason.detail}"
+        is CeilingReason.AnswerRefused -> "the last answer it refused was about ${reason.subject}"
+        is CeilingReason.LastStep -> "the last step failed: " + stepEnglish(reason.notice)
+    }
+
+    /** A step notice in the few words a reason has room for. */
+    private fun stepEnglish(notice: RuntimeNotice): String = when (notice) {
+        is RuntimeNotice.ToolFailure ->
+            listOfNotNull(notice.subject, notice.detail).joinToString(": ").ifBlank { "a step failed" }
+        is RuntimeNotice.Exhausted -> notice.lastFailure?.let(::stepEnglish) ?: "the recovery budget was spent"
+        RuntimeNotice.UserAction -> "Android is waiting for the user"
+        RuntimeNotice.Authentication -> "a connected account needs a sign-in"
+        RuntimeNotice.Unavailable -> "a remote service answered with a temporary error"
+        RuntimeNotice.Permission -> "Android refused the step for a missing permission"
+        RuntimeNotice.Capability -> "this device does not have what the step needs"
+        else -> "a step failed"
+    }
+
+    /** What a run says when planning produced no plan it could use. */
+    fun planningEnglish(cause: String, detail: String?): String {
+        val why = when (cause) {
+            "PLAN_GENERATION_INVALID" ->
+                "the model answered the planning request twice with something that is not a usable plan"
+            "PLANNING_PROVIDER_UNAVAILABLE" -> "the request that builds the plan failed"
+            "PLANNING_CONTEXT_LIMIT" -> "the planning request does not fit this model's context window"
+            "PLANNING_TOKEN_BUDGET" -> "there was not enough token budget left to plan"
+            "PLAN_COMMIT_REJECTED" -> "the plan could not be saved"
+            "UNRESOLVED_SIDE_EFFECT" ->
+                "an earlier action's outcome is still unknown, so the plan cannot be rebuilt"
+            else -> "planning ended with $cause"
+        }
+        // The detail is the planner's own code, never the model's text, so it can be shown.
+        val known = detail?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+        val reason = if (known != null) "$why ($known)" else why
+        return "Stopped before this run could plan: $reason. Nothing after this point was attempted."
     }
 
     /** True when the text carries runtime diagnostics rather than a sentence for a person. */

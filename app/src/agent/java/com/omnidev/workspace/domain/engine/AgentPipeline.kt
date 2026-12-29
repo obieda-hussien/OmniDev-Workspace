@@ -244,7 +244,7 @@ When improving: keep every other sentence, the structure, the language and the l
         revision: Long,
         brain: com.omnidev.workspace.data.brain.SmartLearningBridge?,
         onEvent: suspend (AgentEvent) -> Unit,
-        reason: () -> String?,
+        reason: () -> CeilingReason?,
         onCeiling: () -> Unit = {}
     ): CompletionResponse? {
         suspend fun complete(): CompletionResponse? {
@@ -673,7 +673,9 @@ When improving: keep every other sentence, the structure, the language and the l
             // ended reporting a limit instead of the thing that actually failed.
             val planningFailure = evidenceLedger.fin.planningFailure()
             if (planningFailure != null) {
-                val sentence = RunEnding.planningReport(planningFailure, evidenceLedger.fin.planningFailureDetail())
+                val sentence = RunEnding.planningReport(
+                    planningFailure, evidenceLedger.fin.planningFailureDetail(), ConversationLanguage.of(userMessage)
+                )
                 brain?.onTaskEnd(EpisodeOutcome.FAILURE, "planning produced no usable plan: $planningFailure")
                 send(AgentEvent.Error(sentence, TerminalOutcome(
                     kind = TerminalOutcome.Kind.PLANNING_FAILED,

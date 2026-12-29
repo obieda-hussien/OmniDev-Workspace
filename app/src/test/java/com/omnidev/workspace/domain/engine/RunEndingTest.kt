@@ -67,7 +67,7 @@ class RunEndingTest {
                 "The request it could not make was the one for planning. " +
                 "The last thing it knew: planning said MALFORMED_JSON. " +
                 "What is above is what it finished; nothing after this point was attempted.",
-            RunEnding.ceilingReport(8, "planning", "planning said MALFORMED_JSON")
+            RunEnding.ceilingReport(8, "planning", CeilingReason.Planning("MALFORMED_JSON"))
         )
     }
 
@@ -76,7 +76,48 @@ class RunEndingTest {
             "Stopped at the call ceiling: this run used all 3 provider requests it was allowed. " +
                 "The request it could not make was the one for the turn. " +
                 "What is above is what it finished; nothing after this point was attempted.",
-            RunEnding.ceilingReport(3, "the turn", "   ")
+            RunEnding.ceilingReport(3, "the turn", CeilingReason.of(null, null, "   "))
+        )
+    }
+
+    /**
+     * The ending asks for its sentence in the conversation's language instead of carrying prose of its
+     * own: the wording lives in the translation resources, and the notice says which ending it is.
+     */
+    @Test fun theEndingAsksForItsSentenceInTheConversationsLanguage() {
+        val asked = mutableListOf<Pair<RuntimeNotice, ConversationLanguage>>()
+        RuntimeCopy.installTextProvider { notice, language ->
+            asked += notice to language
+            if (language == ConversationLanguage.ARABIC) "\u0639\u0631\u0628\u064a" else null
+        }
+        try {
+            val ceiling = RunEnding.ceilingReport(8, "planning", CeilingReason.Planning("MALFORMED_JSON"), ConversationLanguage.ARABIC)
+            assertEquals("\u0639\u0631\u0628\u064a", ceiling)
+            assertEquals(
+                "the ceiling ending says how many requests, what was refused and why",
+                RuntimeNotice.CeilingReached(8, "planning", CeilingReason.Planning("MALFORMED_JSON")),
+                asked.last().first
+            )
+            assertEquals(ConversationLanguage.ARABIC, asked.last().second)
+
+            val planning = RunEnding.planningReport("PLANNING_PROVIDER_UNAVAILABLE", null, ConversationLanguage.ARABIC)
+            assertEquals("\u0639\u0631\u0628\u064a", planning)
+            assertEquals(RuntimeNotice.PlanningFailed("PLANNING_PROVIDER_UNAVAILABLE", null), asked.last().first)
+        } finally {
+            RuntimeCopy.installTextProvider(null)
+        }
+    }
+
+    @Test fun anEnglishEndingIsUnchangedWithoutAProvider() {
+        assertEquals(
+            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
+                "What is above is what it finished; nothing after this point was attempted.",
+            RunEnding.ceilingReport(8)
+        )
+        assertEquals(
+            "Stopped before this run could plan: the request that builds the plan failed. " +
+                "Nothing after this point was attempted.",
+            RunEnding.planningReport("PLANNING_PROVIDER_UNAVAILABLE")
         )
     }
 

@@ -29,6 +29,15 @@ sealed class RuntimeNotice {
     /** A remote service answered with a temporary error. */
     data object Unavailable : RuntimeNotice()
 
+    /**
+     * The run used every provider request it was allowed. [phase] is what the refused request was for
+     * and [reason] is the last thing the run knew about why it could not finish.
+     */
+    data class CeilingReached(val used: Int, val phase: String?, val reason: CeilingReason?) : RuntimeNotice()
+
+    /** Planning produced no plan this run could execute; [cause] is the planner's own code. */
+    data class PlanningFailed(val cause: String, val detail: String?) : RuntimeNotice()
+
     /** Android refused the step because a permission is missing. */
     data object Permission : RuntimeNotice()
 

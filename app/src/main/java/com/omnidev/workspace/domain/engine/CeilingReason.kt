@@ -4,9 +4,9 @@ package com.omnidev.workspace.domain.engine
  * The last thing a run knew about why it could not finish, at the moment the ceiling refused its next
  * request.
  *
- * The refusal used to carry only counts, so the reason was dropped at the last moment and the person
- * read a sentence about a limit instead of a sentence about the failure. Planning's ending already
- * learned this lesson; this is the same fix one layer down.
+ * The reason carries no words of its own: it says which kind of knowledge it is and what that knowledge
+ * was. The sentence that shows it is built in the conversation's language, so an Arabic ending cannot
+ * end up with an English clause inside it - the defect that made this a type instead of a string.
  *
  * The sources are the ones the run already holds, and the first that is set wins, because it is the
  * closest to the cause:
@@ -16,26 +16,25 @@ package com.omnidev.workspace.domain.engine
  *
  * Nothing here reads provider text into the sentence: the diagnostics are the runtime's own codes.
  */
-internal object CeilingReason {
-    fun of(planningDiagnostic: String?, stepNotice: RuntimeNotice?, lastRejection: String?): String? =
-        listOfNotNull(
-            text(planningDiagnostic)?.let { "planning said $it" },
-            notice(stepNotice)?.let { "the last step failed: $it" },
-            text(lastRejection)?.let { "the last answer it refused was about $it" },
-        ).firstOrNull()
+sealed interface CeilingReason {
+    /** Planning's own diagnostic, which is a code rather than prose. */
+    data class Planning(val detail: String) : CeilingReason
 
-    private fun text(value: String?): String? =
-        value?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+    /** The last step's failure, as the notice it already is, so it words itself in each language. */
+    data class LastStep(val notice: RuntimeNotice) : CeilingReason
 
-    private fun notice(notice: RuntimeNotice?): String? = when (notice) {
-        null -> null
-        is RuntimeNotice.ToolFailure -> text(listOfNotNull(notice.subject, notice.detail).joinToString(": "))
-        is RuntimeNotice.Exhausted -> notice(notice.lastFailure) ?: "the recovery budget was spent"
-        RuntimeNotice.UserAction -> "Android is waiting for the user"
-        RuntimeNotice.Authentication -> "a connected account needs a sign-in"
-        RuntimeNotice.Unavailable -> "a remote service answered with a temporary error"
-        RuntimeNotice.Permission -> "Android refused the step for a missing permission"
-        RuntimeNotice.Capability -> "this device does not have what the step needs"
-        else -> null
+    /** The last thing the run refused to accept from the model. */
+    data class AnswerRefused(val subject: String) : CeilingReason
+
+    companion object {
+        fun of(planningDiagnostic: String?, stepNotice: RuntimeNotice?, lastRejection: String?): CeilingReason? =
+            listOfNotNull(
+                text(planningDiagnostic)?.let(::Planning),
+                stepNotice?.let(::LastStep),
+                text(lastRejection)?.let(::AnswerRefused),
+            ).firstOrNull()
+
+        private fun text(value: String?): String? =
+            value?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
     }
 }
