@@ -604,6 +604,7 @@ When improving: keep every other sentence, the structure, the language and the l
         var unresolvedToolFailure: String? = null
         /** The last failed tool as a notice, so its sentence can follow the conversation's language. */
         val stepOutcome = StepOutcome()
+        val refusedOperation = RefusedOperation()
         // The current objective only: earlier turns reach the model as history, not as this turn's goal.
         var launcherEvidence = LauncherExecutionLedger(routingObjective, routingContext)
         var githubFailures = GitHubFailureLedger()
@@ -1161,6 +1162,13 @@ When improving: keep every other sentence, the structure, the language and the l
 
             val stagnation = PipelineRecovery.observeProgress(response.toolCalls, modelSafeResults, stagnationDetector, recoveryGovernor, automaticRouter)
             var recoveryGuidance: String? = ToolFailurePivot.guidance(response.toolCalls, modelSafeResults, githubFailures.repeatedFailure())
+            // A refusal says the operation still stands; this is what notices when the next calls are a
+            // different task. It runs before this batch's own refusals are recorded, so a fresh refusal
+            // is not reported as abandoned in the turn that produced it.
+            refusedOperation.notice(response.toolCalls)?.let { left ->
+                recoveryGuidance = listOfNotNull(recoveryGuidance, left).joinToString("\n\n")
+            }
+            refusedOperation.record(response.toolCalls, rawResults)
             if (invalidBatches >= 3) {
                 val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.INVALID_BATCHES, digest = runCatalog.exactToolDigest())
                 if (!step.recovered) {

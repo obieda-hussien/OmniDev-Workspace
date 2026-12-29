@@ -1,0 +1,75 @@
+package com.omnidev.workspace.domain.engine
+
+import com.omnidev.workspace.data.model.ToolCall
+import com.omnidev.workspace.data.tools.ToolExecutionResult
+import com.omnidev.workspace.data.tools.ToolDefinition
+import com.omnidev.workspace.data.tools.ToolParameter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A refusal must not turn into a different task: the operation stays owed, and the run is told when it
+ * leaves it. The goal already sat in the run state every turn, so this is the ledger, not the goal.
+ */
+class RefusedOperationTest {
+    private fun call(name: String, args: Map<String, String> = emptyMap()) = ToolCall("id", name, args)
+    private fun refused(code: String) = ToolExecutionResult("$code: detail. No action executed.", true, classification = code)
+    private val send = call("whatsapp_send", mapOf("action" to "send", "to" to "Sam", "text" to "hi"))
+
+    @Test fun `a refused operation is named when the next calls leave it`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")))
+        val notice = ledger.notice(listOf(call("gmail_send", mapOf("to" to "Sam"))))
+        assertNotNull(notice)
+        assertTrue(notice!!.contains("whatsapp_send"))
+        assertTrue(notice.contains("still stands"))
+        assertTrue(notice.contains("corrected whatsapp_send call for the same target"))
+    }
+
+    @Test fun `the same tool coming back is the repair and settles it`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("INVALID_TOOL_ARGUMENTS")))
+        val corrected = call("whatsapp_send", send.arguments + ("platform" to "android"))
+        assertNull(ledger.notice(listOf(corrected)))
+        assertNull(ledger.notice(listOf(call("gmail_send"))))
+    }
+
+    @Test fun `an outstanding operation is named once, not every turn`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("TOOL_NOT_EXPOSED")))
+        assertNotNull(ledger.notice(listOf(call("web_search"))))
+        assertNull(ledger.notice(listOf(call("web_search"))))
+    }
+
+    @Test fun `a permission refusal asks for the permission rather than a different task`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(refused("PERMISSION_DENIED")))
+        val notice = ledger.notice(listOf(call("web_search")))!!
+        assertTrue(notice.contains("permission"))
+        assertFalse(notice.contains("corrected whatsapp_send call"))
+    }
+
+    @Test fun `a tool that refused on the merits is not an outstanding call`() {
+        val ledger = RefusedOperation()
+        ledger.record(listOf(send), listOf(ToolExecutionResult("recipient blocked", true, classification = "RECIPIENT_UNAVAILABLE")))
+        assertNull(ledger.notice(listOf(call("web_search"))))
+    }
+
+    @Test fun `the refusal itself says the operation still stands`() {
+        val guard = ToolCallPreflight(listOf(ToolDefinition("whatsapp_send", "Send", listOf(
+            ToolParameter("action", "string", "Action"),
+            ToolParameter("to", "string", "Recipient"),
+            ToolParameter("platform", "string", "Platform")
+        ))))
+        val refusal = guard.check(ToolCall("1", "whatsapp_send", mapOf("action" to "send", "to" to "Sam")))!!
+        assertEquals("INVALID_TOOL_ARGUMENTS", refusal.classification)
+        assertTrue(refusal.output.contains("platform"))
+        assertTrue(refusal.output.contains("still stands"))
+        assertTrue(refusal.output.contains("corrected whatsapp_send call for the same target"))
+        assertFalse(refusal.output.contains("correct the call using its advertised schema"))
+    }
+}
