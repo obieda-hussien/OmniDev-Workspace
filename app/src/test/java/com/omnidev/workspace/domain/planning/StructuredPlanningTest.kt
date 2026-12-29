@@ -330,6 +330,32 @@ class StructuredPlanningTest {
         assertEquals("PLAN_GENERATION_INVALID", coordinator.diagnostic)
     }
 
+    /**
+     * The guard that ends a run with its planning reason has to agree with the rest of the runtime in
+     * both directions: a plan the run can still use is not a failure, and no plan at all is one. Getting
+     * this wrong either ends work that could continue or lets a broken plan spend the request ceiling.
+     */
+    @Test fun `a failed replan leaves a runnable legacy plan alone and no plan at all is a failure`() = runBlocking {
+        val prose = ModelStructuredPlanGenerator(CompletionRequest("test", emptyList()), { CompletionResponse("Not a plan.") }, 32_000)
+
+        // Legacy shape: blank metadata, one schedulable step. A failed re-plan must not end the run.
+        val legacy = started()
+        legacy.appendPlanRevision("task", listOf(NewStep("S1", "Inspect", expectedOutput = "Source text", completionCondition = "Read it")),
+            "initial", 3, "legacy-plan")
+        val runnable = TaskPlanningCoordinator(legacy, "task", prose, listOf("CORE"), emptyList(), emptyList())
+        runnable.redirect("open the app instead")
+        runnable.prepare(null)
+        assertEquals("the re-plan really failed", "PLAN_GENERATION_INVALID", runnable.diagnostic)
+        assertNull("a plan the run can still use is not a planning failure", runnable.failure())
+
+        // No plan at all: the same failed planning is the run's ending.
+        val empty = started()
+        val nothing = TaskPlanningCoordinator(empty, "task", prose, listOf("CORE"), emptyList(), emptyList())
+        nothing.prepare(null)
+        assertEquals("PLAN_GENERATION_INVALID", nothing.diagnostic)
+        assertEquals("with no plan there is nothing to run", "PLAN_GENERATION_INVALID", nothing.failure())
+    }
+
     @Test fun `legacy draft acceptance remains in P0 policy after structured conversion` () = runBlocking {
         val store = started()
         store.appendPlanRevision("task", listOf(NewStep("S1", "Read source", expectedOutput = "Source", completionCondition = "Read it")), "initial", 3, "initial")

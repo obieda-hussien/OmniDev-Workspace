@@ -644,9 +644,25 @@ When improving: keep every other sentence, the structure, the language and the l
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
-            totalTokensUsed += evidenceLedger.fin.beginTurn(
+            val planningTokens = evidenceLedger.fin.beginTurn(
                 listOfNotNull(config.tokenBudget?.minus(totalTokensUsed), actionProgressBudget.remainingAttemptTokens()).minOrNull()
             )
+            totalTokensUsed += planningTokens
+            // A plan that never arrived is the run's reason to stop, not budget to spend asking again.
+            // Without this the planning attempts silently consumed the request ceiling, and the run
+            // ended reporting a limit instead of the thing that actually failed.
+            val planningFailure = evidenceLedger.fin.planningFailure()
+            if (planningFailure != null) {
+                val sentence = RunEnding.planningReport(planningFailure)
+                brain?.onTaskEnd(EpisodeOutcome.FAILURE, "planning produced no usable plan: $planningFailure")
+                send(AgentEvent.Error(sentence, TerminalOutcome(
+                    kind = TerminalOutcome.Kind.PLANNING_FAILED,
+                    sentence = sentence,
+                    subject = "planning",
+                    detail = planningFailure
+                )))
+                return@channelFlow
+            }
             val recoveryNote = pendingRecoveryNote
             if (recoveryNote != null) {
                 pendingRecoveryNote = null

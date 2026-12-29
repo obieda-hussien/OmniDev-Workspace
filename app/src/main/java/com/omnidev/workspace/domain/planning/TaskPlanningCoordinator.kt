@@ -106,6 +106,42 @@ class TaskPlanningCoordinator(
         return result.tokens
     }
 
+    /**
+     * The reason the last planning attempt left this run with no plan, or null when it has one.
+     *
+     * A run with no plan has nothing to execute and nothing the finish gate can accept. It used to
+     * spend the rest of its request budget asking the same question again and then report the budget
+     * as the ending, so the reason has to be readable where the run can stop with it.
+     */
+    fun failure(): String? {
+        val s = snapshot ?: return null
+        if (executable(s)) return null
+        // Only a reason planning itself gave. A blank diagnostic means no attempt was made this turn,
+        // and a made-up reason would be worse than the ending the run would otherwise have.
+        return diagnostic.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Whether this run holds a plan [nextStep] can schedule, using exactly the rules it applies and no
+     * others: blank metadata is the legacy shape and stays usable, non-blank metadata must decode, a
+     * decoded plan must validate, and there has to be a step to run. Being stricter here would end runs
+     * that can still work; being looser would let a broken plan spend the budget.
+     */
+    private fun executable(s: TaskSnapshot): Boolean {
+        val plan = s.latestPlan ?: return false
+        if (plan.metadataJson.isNotBlank() && PlanCodec.metadata(plan.metadataJson) == null) return false
+        val metadata = PlanCodec.metadata(plan.metadataJson)
+        if (metadata != null && !PlanValidator.validate(PlanCodec.restore(metadata, s.currentSteps)).valid) return false
+        if (s.currentSteps.isEmpty()) return false
+        // The graph has to be acyclic and wired to a step that can start. This is the same check
+        // [prepare] uses to decide it needs a re-plan, and it deliberately does not ask the scheduler:
+        // a plan whose steps are all finished, or whose next step is waiting for approval, is still a
+        // plan this run can use, and ending it here would report planning for a wait.
+        return PlanValidator.graph(s.currentSteps.map {
+            NewStep(it.key, it.description, it.dependsOnKeys, it.expectedOutput, it.completionCondition)
+        }).isEmpty()
+    }
+
     suspend fun nextStep(): String? {
         refresh()
         val s = snapshot ?: return null
