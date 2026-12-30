@@ -51,50 +51,203 @@ def parameter_calls(body: str) -> list[str]:
     return calls
 
 
+def argument(body: str, name: str) -> str | None:
+    """One named argument's own text, read with bracket and quote awareness so a nested call stays whole."""
+    match = re.search(r'\b' + name + r'\s*=\s*', body)
+    if not match:
+        return None
+    depth = 0
+    quoted = False
+    escaped = False
+    start = match.end()
+    for index in range(start, len(body)):
+        char = body[index]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+            continue
+        if char == '"':
+            quoted = True
+        elif char in '([':
+            depth += 1
+        elif char in ')]':
+            if depth == 0:
+                return body[start:index].strip()
+            depth -= 1
+        elif char == ',' and depth == 0:
+            return body[start:index].strip()
+    return body[start:].strip()
+
+
 def literals(text: str) -> list[str]:
     return re.findall(r'"((?:[^"\\]|\\.)*)"', text)
 
 
-def resolve_expression(source: str, expression: str) -> list[str] | None:
-    """A same-file `val <name> = listOf(...)` behind an expression such as `allowedValues = accountActions`."""
-    for name in re.findall(r'[A-Za-z_][\w]*', expression):
-        match = re.search(r'\bval\s+' + re.escape(name) + r'\s*(?::[^=]+)?=\s*(?:listOf|setOf)\(([^)]*)\)', source)
-        if match:
-            found = literals(match.group(1))
-            if found:
-                return found
-    return None
+CONSTANT = re.compile(r'\bval\s+(\w+)\s*(?::[^=]+)?=\s*')
+SUFFIX = re.compile(r'\.(?:sorted|toList|toSet|distinct|filterNotNull)\(\)$')
+INDEX = None
 
 
-def contract(body: str, source: str = "") -> dict | None:
+def sources() -> list[Path]:
+    """Every Kotlin source a constant can be read from: the whole app source tree, all flavors."""
+    return sorted((ROOT / 'app/src').rglob('*.kt'))
+
+
+def value_text(source: str, start: int) -> str:
+    """A `val`'s own expression, read with bracket and quote awareness."""
+    depth = 0
+    quoted = False
+    escaped = False
+    for index in range(start, len(source)):
+        char = source[index]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                quoted = False
+            continue
+        if char == '"':
+            quoted = True
+        elif char in '([{':
+            depth += 1
+        elif char in ')]}':
+            if depth == 0:
+                return source[start:index].strip()
+            depth -= 1
+        elif char in '\n' and depth == 0:
+            return source[start:index].strip()
+    return source[start:].strip()
+
+
+def constant_index() -> dict:
+    """Constants by owner object and by bare name, kept as expressions so a chain resolves instead of being guessed."""
+    by_owner: dict[str, dict[str, str]] = {}
+    by_name: dict[str, list[tuple[str | None, str]]] = {}
+    for path in sources():
+        source = path.read_text()
+        owners = [(m.start(), m.group(1)) for m in re.finditer(r'\bobject\s+(\w+)', source)]
+        for match in CONSTANT.finditer(source):
+            name = match.group(1)
+            raw = value_text(source, match.end())
+            if not raw or raw.startswith(('fun ', 'object ', 'class ')):
+                continue
+            owner = [o for start, o in owners if start < match.start()]
+            owner_name = owner[-1] if owner else None
+            if owner_name:
+                by_owner.setdefault(owner_name, {})[name] = raw
+            by_name.setdefault(name, []).append((owner_name, raw))
+    return {'owner': by_owner, 'name': by_name}
+
+
+def resolve_part(part: str, index: dict, scope: str | None, depth: int = 0) -> list[str] | None:
+    if depth > 8:
+        return None
+    part = SUFFIX.sub('', part.strip()).strip()
+    if not part:
+        return None
+    if '+' in part:
+        return resolve_expression(part, scope)
+    opened = re.match(r'(?:listOf|setOf)\((.*)\)$', part, re.S)
+    if opened:
+        items = [item.strip() for item in opened.group(1).split(',') if item.strip()]
+        values: list[str] = []
+        for item in items:
+            resolved = resolve_part(item, index, scope, depth + 1)
+            if resolved is None:
+                return None
+            values += resolved
+        return values
+    if part.startswith('"'):
+        return literals(part)
+    owner, _, name = part.rpartition('.')
+    if owner:
+        raw = index['owner'].get(owner, {}).get(name)
+        return resolve_part(raw, index, owner, depth + 1) if raw else None
+    candidates = index['name'].get(part, [])
+    scoped = [raw for owner_name, raw in candidates if owner_name == scope]
+    if scoped:
+        chosen = scoped[0]
+    elif len(candidates) == 1:
+        chosen = candidates[0][1]
+    elif len({raw for _, raw in candidates}) == 1:
+        # The same name declared in several files with the same value: the value is not ambiguous.
+        chosen = candidates[0][1]
+    else:
+        chosen = None
+    return resolve_part(chosen, index, scope, depth + 1) if chosen else None
+
+
+def resolve_expression(expression: str, scope: str | None = None) -> list[str] | None:
+    """An action list behind an expression: a literal, a constant, a `+` of lists, or a policy object's action."""
+    global INDEX
+    if INDEX is None:
+        INDEX = constant_index()
+    parts = []
+    depth = 0
+    current = ''
+    quoted = False
+    for char in expression:
+        if quoted:
+            current += char
+            if char == '"':
+                quoted = False
+            continue
+        if char == '"':
+            quoted = True
+        elif char in '([':
+            depth += 1
+        elif char in ')]':
+            depth -= 1
+        if char == '+' and depth == 0:
+            parts.append(current)
+            current = ''
+        else:
+            current += char
+    parts.append(current)
+    values: list[str] = []
+    for part in parts:
+        resolved = resolve_part(part, INDEX, scope)
+        if resolved is None:
+            return None
+        values += resolved
+    return values or None
+
+
+def contract(body: str, source: str = "", scope: str | None = None) -> dict | None:
     parameters = []
     for call in parameter_calls(body):
         name = literals(call)
         if not name:
             raise ValueError('ToolParameter without a literal name')
-        allowed = re.search(r'allowedValues\s*=\s*listOf\(([^)]*)\)', call)
+        allowed_raw = argument(call, 'allowedValues')
         for_actions = re.search(r'requiredForActions\s*=\s*listOf\(([^)]*)\)', call)
         required = re.search(r'required\s*=\s*(true|false)', call)
         parameters.append({
             'name': name[0],
-            'allowed': literals(allowed.group(1)) if allowed else [],
+            'allowed_raw': allowed_raw,
             'actions': literals(for_actions.group(1)) if for_actions else [],
             'required': True if required is None else required.group(1) == 'true',
         })
     action = next((p for p in parameters if p['name'] == 'action'), None)
     if action is None:
         return None
-    if not action['allowed']:
-        expression = re.search(r'allowedValues\s*=\s*([^,)]+(?:\([^)]*\))?)', body)
-        resolved = resolve_expression(source, expression.group(1)) if expression else None
-        if not resolved:
-            # The list is an expression this parser cannot read. Recording nothing would let the check pass while
-            # those actions stay untested, so the tool is recorded as needing that expression resolved instead.
-            return {'actions': [], 'conditional': {}, 'unresolved': (expression.group(1).strip() if expression else 'an expression')}
-        action['allowed'] = resolved
+    expression = action['allowed_raw']
+    if not expression:
+        return {'actions': [], 'conditional': {}, 'unresolved': ''}
+    resolved = resolve_expression(expression, scope)
+    if not resolved:
+        # The list is an expression this parser cannot read. Recording nothing would let the check pass while
+        # those actions stay untested, so the tool is recorded as needing that expression resolved instead.
+        return {'actions': [], 'conditional': {}, 'unresolved': expression.strip()}
 
     return {
-        'actions': action['allowed'],
+        'actions': resolved,
         'conditional': {p['name']: p['actions'] for p in parameters if p['name'] != 'action' and p['actions']},
     }
 
@@ -147,43 +300,32 @@ def inventory() -> dict[str, dict]:
     for path in sorted({ROOT / value for value in catalog.values()}):
         source = path.read_text()
         for name, body, offset in tool_catalog.definition_calls(path):
-            found = contract(body, source)
+            found = contract(body, source, owner(source, offset))
             if found is not None:
                 tools[name] = dict(found, provider=provider(source, offset), source=str(path.relative_to(ROOT)))
     return dict(sorted(tools.items()))
 
 
-def render(tools: dict[str, dict], needs: dict[str, str]) -> str:
+def render(tools: dict[str, dict]) -> str:
+    """One line per action-taking tool: its contract, and either the provider the test builds or what it needs."""
     lines = [HEADER]
     for name, found in tools.items():
-        if 'unresolved' in found:
-            lines.append(f'{name} actions= needs=resolve {found["unresolved"]} so the walk can see its actions')
-            continue
-        parts = [f'actions={",".join(found["actions"])}']
-        if found['conditional']:
-            parts.append('conditional=' + ';'.join(f'{param}={"|".join(actions)}' for param, actions in found['conditional'].items()))
-        if name in needs:
-            parts.append('needs=' + needs[name])
-        elif found['provider'] is None:
-            parts.append('needs=declared inline in ' + found['source'] + '; walking it needs the composite manager, which requires a Context')
+        parts = []
+        if found['actions']:
+            parts.append('actions=' + ','.join(found['actions']))
+            if found['conditional']:
+                parts.append('conditional=' + ';'.join(
+                    f'{param}={"|".join(actions)}' for param, actions in found['conditional'].items()))
+        if found.get('unresolved'):
+            parts.append(f'needs=resolve {found["unresolved"]} so the walk can see its actions')
+        elif found.get('unresolved') == '':
+            parts.append('needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today')
+        elif found.get('provider') is None:
+            parts.append(f'needs=declared inline in {found["source"]}; walking it needs the composite manager, which requires a Context')
         else:
             parts.append('provider=' + found['provider'])
-        lines.append(f'{name} ' + ' '.join(parts))
+        lines.append(name + ' ' + ' '.join(parts))
     return '\n'.join(lines) + '\n'
-
-
-def recorded() -> dict[str, str]:
-    """What the committed inventory says a tool needs, so `--check` keeps those notes with the source."""
-    if not INVENTORY.is_file():
-        return {}
-    needs = {}
-    for line in INVENTORY.read_text().splitlines():
-        if not line or line.startswith('#'):
-            continue
-        name, _, rest = line.partition(' ')
-        if ' needs=' in rest:
-            needs[name] = rest.split(' needs=', 1)[1].strip()
-    return needs
 
 
 def main() -> None:
@@ -192,7 +334,7 @@ def main() -> None:
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     tools = inventory()
-    text = render(tools, recorded())
+    text = render(tools)
     if args.write:
         INVENTORY.parent.mkdir(parents=True, exist_ok=True)
         INVENTORY.write_text(text)
