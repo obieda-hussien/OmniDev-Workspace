@@ -53,31 +53,40 @@ object UIAutomationTool {
                     name = "action",
                     type = "string",
                     description = "Action: dump_screen, tap, long_press, swipe, drag_and_drop, press_and_drag, input_text, press_key.",
-                    required = true
+                    required = true,
+                    // execute() lowercases and trims the action; these eight are every branch it dispatches.
+                    allowedValues = listOf(
+                        "dump_screen", "tap", "long_press", "swipe", "drag_and_drop", "press_and_drag",
+                        "input_text", "press_key"
+                    )
                 ),
                 ToolParameter(
                     name = "x",
                     type = "string",
                     description = "X coordinate (pixels). Required for all gestures (start X).",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("tap", "long_press", "swipe", "drag_and_drop", "press_and_drag")
                 ),
                 ToolParameter(
                     name = "y",
                     type = "string",
                     description = "Y coordinate (pixels). Required for all gestures (start Y).",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("tap", "long_press", "swipe", "drag_and_drop", "press_and_drag")
                 ),
                 ToolParameter(
                     name = "x2",
                     type = "string",
                     description = "End X coordinate (pixels). Required for swipe, drag, press_and_drag.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("swipe", "drag_and_drop", "press_and_drag")
                 ),
                 ToolParameter(
                     name = "y2",
                     type = "string",
                     description = "End Y coordinate (pixels). Required for swipe, drag, press_and_drag.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("swipe", "drag_and_drop", "press_and_drag")
                 ),
                 ToolParameter(
                     name = "duration",
@@ -89,13 +98,15 @@ object UIAutomationTool {
                     name = "text",
                     type = "string",
                     description = "Text to type. Required for 'input_text'.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("input_text")
                 ),
                 ToolParameter(
                     name = "keycode",
                     type = "string",
                     description = "Android KEYCODE integer/name (e.g. 4 or KEYCODE_BACK). Required for 'press_key'.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("press_key")
                 )
             )
         )
@@ -125,8 +136,8 @@ object UIAutomationTool {
                     }
                     
                     "swipe" -> {
-                        val x1 = params["x"]?.toIntOrNull() ?: return@withContext missingArg("x1")
-                        val y1 = params["y"]?.toIntOrNull() ?: return@withContext missingArg("y1")
+                        val x1 = params["x"]?.toIntOrNull() ?: return@withContext missingArg("x")
+                        val y1 = params["y"]?.toIntOrNull() ?: return@withContext missingArg("y")
                         val x2 = params["x2"]?.toIntOrNull() ?: return@withContext missingArg("x2")
                         val y2 = params["y2"]?.toIntOrNull() ?: return@withContext missingArg("y2")
                         val duration = params["duration"]?.toIntOrNull() ?: 300 // default 300ms swipe
