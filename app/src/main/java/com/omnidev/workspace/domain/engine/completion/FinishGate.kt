@@ -30,6 +30,12 @@ class FinishGate(
     internal fun raiseBar(raised: CompletionContract) { contract = contract.or(raised) }
     internal var planProblems: () -> List<String> = { emptyList() }
     internal var additionalProblems: () -> List<String> = { emptyList() }
+
+    /**
+     * Refused operations nothing has addressed. The runtime refused the call before it ran, so no evidence
+     * of that operation can exist; a run cannot claim completion on top of one.
+     */
+    internal var refusedOperations: () -> List<String> = { emptyList() }
     var rejections = 0
         private set
     var malformed = 0
@@ -69,6 +75,12 @@ class FinishGate(
                 return reject("A promise is not execution evidence. Perform the pending step or report the blocker.", request.claims)
             val unresolved = additionalProblems()
             if (unresolved.isNotEmpty()) return reject("Unresolved resource failures: " + unresolved.joinToString("; ").take(1200), request.claims, request)
+            val refused = refusedOperations()
+            if (refused.isNotEmpty()) return reject(
+                "A refused operation is still outstanding: " + refused.joinToString("; ").take(600) +
+                    " Re-issue it for that same operation, or report it as not done.",
+                request.claims, request
+            )
             if (request.summary.trimStart().startsWith("Submitted calls:", ignoreCase = true))
                 return reject("Return the requested results in the user's language. A submitted-call transcript is not a result.", request.claims)
             val track = com.omnidev.workspace.domain.engine.SpotifyPlayback.requested(state.goal)
