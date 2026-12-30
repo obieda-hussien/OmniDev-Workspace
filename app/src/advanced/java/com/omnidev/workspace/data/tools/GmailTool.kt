@@ -21,13 +21,32 @@ internal object GmailTool {
         name = "gmail",
         description = "Use a Google account connected by the owner in Linked accounts. Gmail actions: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message, trash_message, restore_message. Trash and restore each require a separate opt-in and explicit in-app approval for exactly one message. No automatic or permanent deletion.",
         parameters = listOf(
-            ToolParameter("action", "string", "One of: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message, trash_message, restore_message.", required = true),
-            ToolParameter("account", "string", "Exact connected Google email account to use.", required = false),
+            ToolParameter(
+                "action", "string",
+                "One of: list_accounts, list_messages, read_message, preview_reply, send_reply, send_message, trash_message, restore_message.",
+                required = true,
+                // The dispatch below is this list, and every action but list_accounts needs the account
+                // named explicitly: the tool refuses to guess which connected mailbox to touch.
+                allowedValues = listOf(
+                    "list_accounts", "list_messages", "read_message", "preview_reply", "send_reply",
+                    "send_message", "trash_message", "restore_message"
+                )
+            ),
+            ToolParameter("account", "string", "Exact connected Google email account to use.", required = false,
+                requiredForActions = listOf(
+                    "list_messages", "read_message", "preview_reply", "send_reply", "send_message",
+                    "trash_message", "restore_message"
+                )),
             ToolParameter("query", "string", "Optional Gmail search query for list_messages.", required = false),
-            ToolParameter("message_id", "string", "One exact Gmail message ID for read, reply, trash, or restore. Never supply a list of IDs.", required = false),
-            ToolParameter("to", "string", "One recipient email address for send_message.", required = false),
+            ToolParameter("message_id", "string", "One exact Gmail message ID for read, reply, trash, or restore. Never supply a list of IDs.", required = false,
+                requiredForActions = listOf(
+                    "read_message", "preview_reply", "send_reply", "trash_message", "restore_message"
+                )),
+            ToolParameter("to", "string", "One recipient email address for send_message.", required = false,
+                requiredForActions = listOf("send_message")),
             ToolParameter("subject", "string", "Subject for send_message.", required = false),
-            ToolParameter("body", "string", "Plain-text message or reply body.", required = false),
+            ToolParameter("body", "string", "Plain-text message or reply body.", required = false,
+                requiredForActions = listOf("preview_reply", "send_reply", "send_message")),
             ToolParameter("file_path", "string", "Optional file inside the active workspace to attach.", required = false)
         )
     ))
