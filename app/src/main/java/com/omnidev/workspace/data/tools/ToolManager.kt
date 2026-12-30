@@ -64,7 +64,10 @@ data class ToolParameter(
     /** Explicit schema constraint; descriptions alone are never parsed as authority. */
     val allowedValues: List<String> = emptyList(),
     /** Required only when the tool action matches one of these exact values. */
-    val requiredForActions: List<String> = emptyList()
+    val requiredForActions: List<String> = emptyList(),
+    /** Names that satisfy this parameter: a tool that reads `message` or its alias `text` says so here,
+     *  so requiring the parameter does not refuse a call that supplied the other name. */
+    val satisfiedBy: List<String> = emptyList()
 )
 
 /**

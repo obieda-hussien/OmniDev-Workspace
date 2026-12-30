@@ -158,7 +158,10 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
             }
             append("Expected: ").append(parameters.keys.joinToString()).append(".")
         }, call)
-        val missing = definition.parameters.filter { (it.required || call.arguments["action"] in it.requiredForActions) && it.name !in call.arguments }.map { it.name }
+        val missing = definition.parameters
+            .filter { it.required || call.arguments["action"] in it.requiredForActions }
+            .filter { parameter -> parameter.name !in call.arguments && parameter.satisfiedBy.none { it in call.arguments } }
+            .map { it.name }
         if (missing.isNotEmpty()) return denied("INVALID_TOOL_ARGUMENTS", "Missing required parameter(s): ${missing.joinToString()}.", call)
         for ((key, value) in call.arguments) {
             val parameter = parameters.getValue(key)
