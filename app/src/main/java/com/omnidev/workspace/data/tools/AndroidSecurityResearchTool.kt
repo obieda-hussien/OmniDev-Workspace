@@ -98,6 +98,7 @@ Actions:
                         Decodes binary AXML format — much more accurate than text grep.
   dex_scan            → Python-powered DEX scanner: AWS keys, JWTs, weak crypto, cleartext URLs.
   decompile           → Full APK decompilation to Java source via jadx.
+  decode_smali        → Decode the APK's DEX to smali with apktool (the raw layer under decompile).
   scan_secrets        → Secret hunter across decompiled source (run after decompile).
   quick_python        → Run a custom Python snippet against the APK. APK_PATH is pre-set.
   full_pipeline       → All phases in parallel: aapt2 + DEX scan + decompile + apktool decode + secrets.
@@ -120,21 +121,36 @@ Output is formatted for readability. Use output_format=json for machine parsing.
                     name = "action",
                     type = "string",
                     description = "One of: setup_tools, tools_status, aapt2_analyze, dex_scan, decompile, " +
-                            "scan_secrets, quick_python, full_pipeline, advanced_hunt, os_security_audit, os_exposure_hunt, full_research, static_only, " +
+                            "decode_smali, scan_secrets, quick_python, full_pipeline, advanced_hunt, os_security_audit, " +
+                            "os_exposure_hunt, full_research, static_only, " +
                             "dynamic_probe, verify_exploits, generate_patches, list_apps, export_report",
-                    required = true
+                    required = true,
+                    // The dispatch lowercases and trims the action; these nineteen are every branch it has.
+                    allowedValues = listOf(
+                        "setup_tools", "tools_status", "aapt2_analyze", "dex_scan", "decompile", "decode_smali",
+                        "scan_secrets", "quick_python", "full_pipeline", "advanced_hunt", "os_security_audit",
+                        "os_exposure_hunt", "full_research", "static_only", "dynamic_probe", "verify_exploits",
+                        "generate_patches", "list_apps", "export_report"
+                    )
                 ),
                 ToolParameter(
                     name = "package_name",
                     type = "string",
                     description = "Target app package name (e.g., 'com.whatsapp'). Required for most actions.",
-                    required = false
+                    required = false,
+                    // Every analysis branch returns missingPkg() without it; the device-wide ones do not ask.
+                    requiredForActions = listOf(
+                        "aapt2_analyze", "dex_scan", "decompile", "decode_smali", "scan_secrets",
+                        "quick_python", "full_pipeline", "advanced_hunt", "static_only", "dynamic_probe",
+                        "verify_exploits", "generate_patches", "full_research", "export_report"
+                    )
                 ),
                 ToolParameter(
                     name = "python_script",
                     type = "string",
                     description = "Python script content for action=quick_python. APK_PATH variable is pre-set.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("quick_python")
                 ),
                 ToolParameter(
                     name = "source_dir",
