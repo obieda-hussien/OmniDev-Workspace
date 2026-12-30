@@ -77,8 +77,13 @@ object VPNControlTool {
             name = "vpn_control",
             description = "Control the local DNS-only IPv4 UDP monitor and domain blocklist. No full traffic, IPv6, Private DNS or DoH inspection. Actions: 'start', 'stop', 'status', 'get_logs', 'block_domain', 'unblock_domain', 'clear_logs'.",
             parameters = listOf(
-                ToolParameter("action", "string", "The action to perform.", required = true),
-                ToolParameter("domain", "string", "Domain to block/unblock (required for block/unblock actions).", required = false),
+                ToolParameter("action", "string", "The action to perform.", required = true,
+                    // The dispatch above is this list; it lowercases the action before matching.
+                    allowedValues = listOf(
+                        "start", "stop", "status", "get_logs", "block_domain", "unblock_domain", "clear_logs"
+                    )),
+                ToolParameter("domain", "string", "Domain to block/unblock (required for block/unblock actions).", required = false,
+                    requiredForActions = listOf("block_domain", "unblock_domain")),
                 ToolParameter("limit", "string", "Max log entries to return (default 50).", required = false)
             )
         )
