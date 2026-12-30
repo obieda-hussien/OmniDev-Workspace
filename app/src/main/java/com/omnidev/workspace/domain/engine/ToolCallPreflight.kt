@@ -170,7 +170,7 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
         for ((key, value) in call.arguments) {
             val parameter = parameters.getValue(key)
             if (key in setOf("action", "operation") && value.isBlank()) return denied("INVALID_TOOL_ARGUMENTS", "$key cannot be blank.", call)
-            if (parameter.allowedValues.isNotEmpty() && !accepts(parameter, key, value)) {
+            if (parameter.allowedValues.isNotEmpty() && !accepts(parameter.allowedValues, key, value)) {
                 return denied("INVALID_TOOL_ARGUMENTS", "$key must be one of: ${parameter.allowedValues.joinToString()}.", call)
             }
             val valid = when (parameter.type.lowercase()) {
@@ -219,10 +219,9 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
      * value before dispatch, so "SEND_EMAIL" and " send_email " were accepted calls before the action list was
      * declared, and preflight must not be the thing that starts refusing them. Other enums stay exact.
      */
-    private fun accepts(parameter: ToolParameter, key: String, value: String): Boolean =
-        value in parameter.allowedValues ||
-            (key in setOf("action", "operation") &&
-                parameter.allowedValues.any { it.equals(value.trim(), ignoreCase = true) })
+    private fun accepts(allowed: List<String>, key: String, value: String): Boolean =
+        value in allowed ||
+            (key in setOf("action", "operation") && allowed.any { it.equals(value.trim(), ignoreCase = true) })
 
     private fun denied(code: String, detail: String, call: ToolCall? = null) = ToolExecutionResult(
         "$code: $detail No action executed. " +
