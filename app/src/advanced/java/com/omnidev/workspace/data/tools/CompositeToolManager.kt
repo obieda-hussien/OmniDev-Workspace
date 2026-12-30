@@ -376,13 +376,18 @@ class CompositeToolManager(
                     name = "action",
                     type = "string",
                     description = "One of: commit_text, delete, get_selected, get_before_cursor, status, switch_back",
-                    required = true
+                    required = true,
+                    // The dispatch lowercases the action; these six are every branch it has.
+                    allowedValues = listOf(
+                        "commit_text", "delete", "get_selected", "get_before_cursor", "status", "switch_back"
+                    )
                 ),
                 ToolParameter(
                     name = "text",
                     type = "string",
                     description = "Text to commit (for commit_text action)",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("commit_text")
                 ),
                 ToolParameter(
                     name = "length",
