@@ -158,15 +158,19 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
             }
             append("Expected: ").append(parameters.keys.joinToString()).append(".")
         }, call)
+        // The action a tool will dispatch is the one it reads: lowercased and trimmed. Both the required-parameter
+        // list and the declared-action list are matched against that, so a call written "SEND_EMAIL" needs exactly
+        // what "send_email" needs, and a case variant cannot slip past the requirement check.
+        val action = (call.arguments["action"] ?: call.arguments["operation"])?.trim()?.lowercase()
         val missing = definition.parameters
-            .filter { it.required || call.arguments["action"] in it.requiredForActions }
+            .filter { it.required || action in it.requiredForActions }
             .filter { parameter -> parameter.name !in call.arguments && parameter.satisfiedBy.none { it in call.arguments } }
             .map { it.name }
         if (missing.isNotEmpty()) return denied("INVALID_TOOL_ARGUMENTS", "Missing required parameter(s): ${missing.joinToString()}.", call)
         for ((key, value) in call.arguments) {
             val parameter = parameters.getValue(key)
             if (key in setOf("action", "operation") && value.isBlank()) return denied("INVALID_TOOL_ARGUMENTS", "$key cannot be blank.", call)
-            if (parameter.allowedValues.isNotEmpty() && value !in parameter.allowedValues) {
+            if (parameter.allowedValues.isNotEmpty() && !accepts(parameter.allowedValues, key, value)) {
                 return denied("INVALID_TOOL_ARGUMENTS", "$key must be one of: ${parameter.allowedValues.joinToString()}.", call)
             }
             val valid = when (parameter.type.lowercase()) {
@@ -210,6 +214,15 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
     }
 
     private fun parse(raw: String): JsonElement? = try { Json.parseToJsonElement(raw) } catch (_: Exception) { null }
+    /**
+     * A declared action is matched the way the tools read it: every action-taking tool lowercases and trims the
+     * value before dispatch, so "SEND_EMAIL" and " send_email " were accepted calls before the action list was
+     * declared, and preflight must not be the thing that starts refusing them. Other enums stay exact.
+     */
+    private fun accepts(allowed: List<String>, key: String, value: String): Boolean =
+        value in allowed ||
+            (key in setOf("action", "operation") && allowed.any { it.equals(value.trim(), ignoreCase = true) })
+
     private fun denied(code: String, detail: String, call: ToolCall? = null) = ToolExecutionResult(
         "$code: $detail No action executed. " +
             (call?.let { RefusedOperation.stillStands(it) } ?: RefusedOperation.STILL_STANDS_WITHOUT_CALL),

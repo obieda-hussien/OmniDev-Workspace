@@ -39,27 +39,33 @@ object SendGridEmailTool {
                 ToolParameter(
                     "action", "string",
                     "One of: send_email, send_template, get_stats, create_contact, get_contacts, delete_contact, validate_email.",
-                    required = true
+                    required = true,
+                    // The dispatch below is this list, and each parameter names the actions whose code
+                    // reads it, so an action is refused for a missing argument it actually needs.
+                    allowedValues = listOf(
+                        "send_email", "send_template", "get_stats", "create_contact",
+                        "get_contacts", "delete_contact", "validate_email"
+                    )
                 ),
-                ToolParameter("to_email",      "string", "Recipient email address.",                                              required = false),
-                ToolParameter("from_email",    "string", "Sender email address (must be verified in SendGrid).",                 required = false),
-                ToolParameter("subject",       "string", "Email subject line.",                                                  required = false),
-                ToolParameter("body",          "string", "Email body — plain text or HTML depending on is_html.",                required = false),
+                ToolParameter("to_email",      "string", "Recipient email address.",                                              required = false, requiredForActions = listOf("send_email", "send_template")),
+                ToolParameter("from_email",    "string", "Sender email address (must be verified in SendGrid).",                 required = false, requiredForActions = listOf("send_email", "send_template")),
+                ToolParameter("subject",       "string", "Email subject line.",                                                  required = false, requiredForActions = listOf("send_email")),
+                ToolParameter("body",          "string", "Email body — plain text or HTML depending on is_html.",                required = false, requiredForActions = listOf("send_email")),
                 ToolParameter("to_name",       "string", "Recipient display name (optional).",                                   required = false),
                 ToolParameter("from_name",     "string", "Sender display name (optional).",                                      required = false),
                 ToolParameter("is_html",       "string", "true to send HTML body; false (default) for plain text.",              required = false),
                 ToolParameter("cc",            "string", "CC email address (optional).",                                         required = false),
                 ToolParameter("bcc",           "string", "BCC email address (optional).",                                        required = false),
                 ToolParameter("reply_to",      "string", "Reply-to email address (optional).",                                   required = false),
-                ToolParameter("template_id",   "string", "SendGrid dynamic template ID (d-xxxx) for send_template.",             required = false),
+                ToolParameter("template_id",   "string", "SendGrid dynamic template ID (d-xxxx) for send_template.",             required = false, requiredForActions = listOf("send_template")),
                 ToolParameter("dynamic_data",  "string", "JSON string of template substitution data, e.g. {\"name\":\"Alice\"}.", required = false),
-                ToolParameter("start_date",    "string", "Stats start date in YYYY-MM-DD format.",                               required = false),
+                ToolParameter("start_date",    "string", "Stats start date in YYYY-MM-DD format.",                               required = false, requiredForActions = listOf("get_stats")),
                 ToolParameter("end_date",      "string", "Stats end date in YYYY-MM-DD format (optional).",                      required = false),
                 ToolParameter("aggregated_by", "string", "Stats aggregation: day, week, or month (default: day).",               required = false),
                 ToolParameter("first_name",    "string", "Contact first name for create_contact.",                               required = false),
                 ToolParameter("last_name",     "string", "Contact last name for create_contact.",                                required = false),
                 ToolParameter("phone",         "string", "Contact phone number for create_contact.",                             required = false),
-                ToolParameter("email",         "string", "Email address for contact operations or validate_email.",              required = false),
+                ToolParameter("email",         "string", "Email address for contact operations or validate_email.",              required = false, requiredForActions = listOf("create_contact", "delete_contact", "validate_email")),
                 ToolParameter("query",         "string", "Search query string for get_contacts (e.g. email LIKE '%@example.com').", required = false),
                 ToolParameter("page_size",     "string", "Max contacts to return for get_contacts (default 25).",                required = false)
             )
