@@ -164,7 +164,7 @@ class ToolCatalogContractTest {
             "call_log_tool",
             "discord_bot", "google_forms_write",
             "sms_reader_tool",
-            "termux_bridge", "vpn_control"
+            "termux_bridge"
         )
     }
 }
