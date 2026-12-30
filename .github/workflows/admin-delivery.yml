@@ -69,11 +69,31 @@ jobs:
         shell: bash
         env:
           BUILD_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
           DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit 2>/dev/null || true)"
           if [[ -z "$manifest" ]]; then
+            # Nothing landed. That is two different facts, and only one of them is nothing to do:
+            # the build kept no Admin APK, or it kept one and the download failed. Asking the run
+            # for its artifact list answers it, so a transient download failure on a cancelled
+            # build cannot pass as "the build kept nothing" and end the delivery run green with an
+            # APK undelivered.
+            kept="$(curl --silent --show-error --fail \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID/artifacts?per_page=100" \
+              | jq -r '[.artifacts[] | select(.name | startswith("omni-admin-"))] | length')" || kept=unknown
+            if [[ "$kept" == "unknown" ]]; then
+              echo "::error::Nothing was downloaded and the build run's artifact list could not be read, so whether an Admin APK exists is unknown. Nothing was delivered."
+              exit 1
+            fi
+            if [[ "$kept" -gt 0 ]]; then
+              echo "::error::The build run keeps $kept Admin artifact(s) but none were downloaded (download outcome: ${DOWNLOAD_OUTCOME:-unknown}). That is a download failure, not a build that kept nothing; nothing was delivered."
+              exit 1
+            fi
             if [[ "$BUILD_CONCLUSION" == "success" ]]; then
               echo "::error::The build succeeded and kept no delivery manifest. Its artifacts say whether the Admin APK job ran at all."
               exit 1
