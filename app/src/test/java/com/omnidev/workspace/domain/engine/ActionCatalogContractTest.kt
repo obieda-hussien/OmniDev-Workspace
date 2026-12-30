@@ -168,6 +168,37 @@ class ActionCatalogContractTest {
         report(problems)
     }
 
+    /**
+     * The other direction of the same rule: a conversion must not refuse a call that worked before it. Models emit
+     * an action in caps or with a stray space, and every tool lowercases and trims before dispatch, so those calls
+     * were valid yesterday and have to stay valid - and still carry the parameters their action needs.
+     */
+    @Test fun `a declared action is accepted in the spellings a model emits`() {
+        val (entries, definitions) = walked()
+        val problems = mutableListOf<String>()
+        var checked = 0
+        for (entry in entries) {
+            val definition = definitions[entry.tool] ?: continue
+            val guard = ToolCallPreflight(listOf(definition))
+            for (action in entry.actions) {
+                for (spelling in listOf(action.uppercase(), " $action ", action.replaceFirstChar { it.uppercase() })) {
+                    checked += 1
+                    val refused = guard.check(call(entry.tool, spelling, shared(definition) + own(definition, action)))
+                    if (refused != null) {
+                        problems += "${entry.tool} refuses its declared action written as '$spelling': ${refused.output}"
+                        continue
+                    }
+                    val own0 = own(definition, action)
+                    if (own0.isEmpty()) continue
+                    val missing = guard.check(call(entry.tool, spelling, shared(definition) + (own0 - own0.keys.first())))
+                    if (missing == null) problems += "${entry.tool} accepts $action written as '$spelling' without ${own0.keys.first()}"
+                }
+            }
+        }
+        assertTrue("no spellings were walked", checked > 0)
+        report(problems)
+    }
+
     @Test fun `a parameter is satisfied by the name the tool also reads`() {
         val (entries, definitions) = walked()
         val problems = mutableListOf<String>()
