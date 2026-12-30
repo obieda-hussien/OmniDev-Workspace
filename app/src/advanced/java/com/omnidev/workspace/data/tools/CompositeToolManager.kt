@@ -324,8 +324,14 @@ class CompositeToolManager(
                     ToolParameter(
                         name = "action",
                         type = "string",
-                        description = "One of: play, pause, stop, next, previous, toggle, info",
-                        required = true
+                        description = "One of: play, pause, stop, next, skip, previous, prev, toggle, info",
+                        required = true,
+                        // OmniMediaSessionService.controlMedia is the dispatch, and it also accepts the aliases
+                        // skip (for next) and prev (for previous) that this description never named. Declaring
+                        // only the description's list would refuse calls that work today.
+                        allowedValues = listOf(
+                            "play", "pause", "stop", "next", "skip", "previous", "prev", "toggle", "info"
+                        )
                     )
                 )
             ))

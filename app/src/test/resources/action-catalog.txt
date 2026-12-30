@@ -38,7 +38,7 @@ ime_tool needs=declare the actions this tool dispatches in allowedValues; it tak
 install_tool actions=install,reinstall_launcher,status,list,verify provider=com.omnidev.workspace.data.tools.ToolDownloaderEngine
 intelligent_automation needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
 learned_routine needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
-media_control needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
+media_control actions=play,pause,stop,next,skip,previous,prev,toggle,info needs=declared inline in app/src/advanced/java/com/omnidev/workspace/data/tools/CompositeToolManager.kt; walking it needs the composite manager, which requires a Context
 media_generation actions=image,video,music,status,cancel,attach conditional=prompt=image|video|music;job_id=status|cancel;path=attach provider=com.omnidev.workspace.data.tools.MediaGenerationTool
 n8n_automation needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
 network_monitor actions=start,stop,status,get_traffic_log,get_app_stats,block_domain,unblock_domain,get_blocked_domains,clear_log,block_ads provider=com.omnidev.workspace.data.tools.NetworkMonitorTool
