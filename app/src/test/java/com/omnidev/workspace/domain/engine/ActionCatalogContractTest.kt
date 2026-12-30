@@ -2,8 +2,6 @@ package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.tools.ToolDefinition
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,16 +63,16 @@ class ActionCatalogContractTest {
         }
         val instance = type.declaredFields.firstOrNull { it.name == "INSTANCE" }
             ?.apply { isAccessible = true }?.get(null)
+        val found = mutableListOf<ToolDefinition>()
         for (name in listOf("getToolDefinitions", "getDefinitions", "getToolDefs", "definitions", "definition")) {
             val method = type.methods.firstOrNull { it.name == name } ?: continue
-            val result = runCatching { method.invoke(instance) }.getOrNull() ?: continue
-            return when (result) {
-                is ToolDefinition -> listOf(result)
-                is List<*> -> result.filterIsInstance<ToolDefinition>()
-                else -> continue
+            when (val result = runCatching { method.invoke(instance) }.getOrNull()) {
+                is ToolDefinition -> found += result
+                is List<*> -> found += result.filterIsInstance<ToolDefinition>()
             }
         }
-        error("$provider declares no tool definitions")
+        if (found.isEmpty()) error("$provider declares no tool definitions")
+        return found
     }
 
     private fun definitions(entries: List<Entry>): Map<String, ToolDefinition> {
@@ -108,51 +106,74 @@ class ActionCatalogContractTest {
 
     @Test fun `every declared action is callable with the parameters that action needs`() {
         val (entries, definitions) = walked()
+        val problems = mutableListOf<String>()
         for (entry in entries) {
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
+            val definition = definitions[entry.tool]
+            if (definition == null) {
+                problems += "${entry.tool}: ${entry.provider} does not declare it"
+                continue
+            }
             val guard = ToolCallPreflight(listOf(definition))
             for (action in entry.actions) {
                 val refused = guard.check(call(entry.tool, action, shared(definition) + own(definition, action)))
-                assertNull("${entry.tool} refuses its own declared action $action: ${refused?.output}", refused)
+                if (refused != null) problems += "${entry.tool} refuses its own declared action $action: ${refused.output}"
             }
         }
+        report(problems)
     }
 
     @Test fun `an action-specific parameter is required only for its own actions`() {
         val (entries, definitions) = walked()
+        val problems = mutableListOf<String>()
         for (entry in entries) {
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
+            val definition = definitions[entry.tool]
+            if (definition == null) {
+                problems += "${entry.tool}: ${entry.provider} does not declare it"
+                continue
+            }
             val guard = ToolCallPreflight(listOf(definition))
             for ((parameter, actions) in entry.conditional) {
                 for (action in actions.filter { it in entry.actions }) {
                     val without = own(definition, action) - parameter
                     val refused = guard.check(call(entry.tool, action, shared(definition) + without))
-                    assertNotNull("${entry.tool} accepts $action without $parameter", refused)
-                    assertTrue(
-                        "${entry.tool} refuses $action but never names $parameter: ${refused!!.output}",
-                        refused.output.contains(parameter)
-                    )
+                    if (refused == null) problems += "${entry.tool} accepts $action without $parameter"
+                    else if (!refused.output.contains(parameter)) {
+                        problems += "${entry.tool} refuses $action but never names $parameter: ${refused.output}"
+                    }
                 }
                 for (action in entry.actions - actions.toSet()) {
                     // Everything else that action needs is supplied, so only this parameter is under test.
                     val accepted = guard.check(call(entry.tool, action, shared(definition) + own(definition, action)))
-                    assertNull("${entry.tool} requires $parameter for $action, which does not use it: ${accepted?.output}", accepted)
+                    if (accepted != null) problems += "${entry.tool} requires $parameter for $action, which does not use it: ${accepted.output}"
                 }
             }
         }
+        report(problems)
     }
 
     @Test fun `an action outside the list is refused by name`() {
         val (entries, definitions) = walked()
+        val problems = mutableListOf<String>()
         for (entry in entries) {
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
+            val definition = definitions[entry.tool]
+            if (definition == null) {
+                problems += "${entry.tool}: ${entry.provider} does not declare it"
+                continue
+            }
             val refused = ToolCallPreflight(listOf(definition))
                 .check(call(entry.tool, "not_an_action", shared(definition)))
-            assertNotNull("${entry.tool} accepts an action it does not declare", refused)
-            assertTrue(
-                "${entry.tool} refuses an invented action without naming a real one: ${refused!!.output}",
-                entry.actions.any { refused.output.contains(it) }
-            )
+            if (refused == null) problems += "${entry.tool} accepts an action it does not declare"
+            else if (entry.actions.none { refused.output.contains(it) }) {
+                problems += "${entry.tool} refuses an invented action without naming a real one: ${refused.output}"
+            }
         }
+        report(problems)
+    }
+
+    /** Every problem in one failure, printed first: a CI log has to say which tool and why, not just a line number. */
+    private fun report(problems: List<String>) {
+        problems.forEach { println("action contract: $it") }
+        assertTrue("${problems.size} action-contract problems:
+" + problems.joinToString("\n"), problems.isEmpty())
     }
 }
