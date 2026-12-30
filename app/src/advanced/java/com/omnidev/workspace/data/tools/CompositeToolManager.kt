@@ -410,7 +410,9 @@ class CompositeToolManager(
                         name = "action",
                         type = "string",
                         description = "One of: start, stop, status",
-                        required = true
+                        required = true,
+                        // The dispatch lowercases the action; these three are every branch it has.
+                        allowedValues = listOf("start", "stop", "status")
                     )
                 )
             ))

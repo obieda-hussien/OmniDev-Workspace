@@ -57,7 +57,7 @@ slack actions=send_message,send_reply,update_message,delete_message,get_messages
 sms_reader_tool actions=read_inbox,read_sent,search,latest_search conditional=query=search|latest_search alternatives=query=sender provider=com.omnidev.workspace.data.tools.SmsReaderTool
 social_media_video actions=get_info,get_captions,download,play,search_youtube,summarize,setup provider=com.omnidev.workspace.data.tools.SocialMediaTool
 symlink_manager actions=create,inspect,remove conditional=target_path=create provider=com.omnidev.workspace.data.tools.AdvancedFileTools
-sync_service needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
+sync_service actions=start,stop,status needs=declared inline in app/src/advanced/java/com/omnidev/workspace/data/tools/CompositeToolManager.kt; walking it needs the composite manager, which requires a Context
 system_launcher_tool actions=go_home,open_drawer,close_drawer,launch_app,open_widgets conditional=package_name=launch_app provider=com.omnidev.workspace.data.tools.LauncherControlTool
 system_power actions=reboot,shutdown,recovery,bootloader,soft_reboot provider=com.omnidev.workspace.data.tools.SystemPowerTool
 system_settings_tool actions=get,put provider=com.omnidev.workspace.data.tools.SystemSettingsTool
