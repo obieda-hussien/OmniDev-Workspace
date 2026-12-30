@@ -54,7 +54,18 @@ def literals(text: str) -> list[str]:
     return re.findall(r'"((?:[^"\\]|\\.)*)"', text)
 
 
-def contract(body: str) -> dict | None:
+def resolve_expression(source: str, expression: str) -> list[str] | None:
+    """A same-file `val <name> = listOf(...)` behind an expression such as `allowedValues = accountActions`."""
+    for name in re.findall(r'[A-Za-z_][\w]*', expression):
+        match = re.search(r'\bval\s+' + re.escape(name) + r'\s*(?::[^=]+)?=\s*(?:listOf|setOf)\(([^)]*)\)', source)
+        if match:
+            found = literals(match.group(1))
+            if found:
+                return found
+    return None
+
+
+def contract(body: str, source: str = "") -> dict | None:
     parameters = []
     for call in parameter_calls(body):
         name = literals(call)
@@ -70,12 +81,33 @@ def contract(body: str) -> dict | None:
             'required': True if required is None else required.group(1) == 'true',
         })
     action = next((p for p in parameters if p['name'] == 'action'), None)
-    if action is None or not action['allowed']:
+    if action is None:
         return None
+    if not action['allowed']:
+        expression = re.search(r'allowedValues\s*=\s*([^,)]+(?:\([^)]*\))?)', body)
+        resolved = resolve_expression(source, expression.group(1)) if expression else None
+        if not resolved:
+            # The list is an expression this parser cannot read. Recording nothing would let the check pass while
+            # those actions stay untested, so the tool is recorded as needing that expression resolved instead.
+            return {'actions': [], 'conditional': {}, 'unresolved': (expression.group(1).strip() if expression else 'an expression')}
+        action['allowed'] = resolved
+
     return {
         'actions': action['allowed'],
         'conditional': {p['name']: p['actions'] for p in parameters if p['name'] != 'action' and p['actions']},
     }
+
+
+def owner(source: str, offset: int) -> str:
+    """The object that declares the tool: the last `object` opened before its definition."""
+    owners = [(m.start(), m.group(1)) for m in re.finditer(r'\bobject\s+(\w+)', source) if m.start() < offset]
+    return owners[-1][1] if owners else 'inline' 
+
+
+def flavor(path: Path) -> str:
+    """The source set that owns the provider, so a flavor test walks what it can actually load."""
+    parts = path.relative_to(ROOT).parts
+    return parts[2] if len(parts) > 3 and parts[0] == 'app' and parts[1] == 'src' else 'main'
 
 
 def inventory() -> dict[str, dict]:
@@ -83,8 +115,8 @@ def inventory() -> dict[str, dict]:
     tools: dict[str, dict] = {}
     for path in sorted({ROOT / value for value in catalog.values()}):
         source = path.read_text()
-        for name, body in tool_catalog.definition_calls(path):
-            found = contract(body)
+        for name, body, offset in tool_catalog.definition_calls(path):
+            found = contract(body, source)
             if found is not None:
                 tools[name] = found
     return dict(sorted(tools.items()))
@@ -93,6 +125,9 @@ def inventory() -> dict[str, dict]:
 def render(tools: dict[str, dict], needs: dict[str, str]) -> str:
     lines = [HEADER]
     for name, found in tools.items():
+        if 'unresolved' in found:
+            lines.append(f'{name} actions= needs=resolve {found["unresolved"]} so the walk can see its actions')
+            continue
         parts = [f'actions={",".join(found["actions"])}']
         if found['conditional']:
             parts.append('conditional=' + ';'.join(f'{param}={"|".join(actions)}' for param, actions in found['conditional'].items()))

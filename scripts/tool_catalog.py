@@ -18,8 +18,8 @@ def tokens(text: str):
     return [m for m in pattern.finditer(text) if not m.group().startswith(('//', '/*'))]
 
 
-def definition_calls(path: Path) -> list[tuple[str, str]]:
-    """Each `ToolDefinition(...)` in a registered provider: its literal name and the call's own text."""
+def definition_calls(path: Path) -> list[tuple[str, str, int]]:
+    """Each `ToolDefinition(...)` in a registered provider: its literal name, the call's own text, its offset."""
     source = path.read_text()
     ts = tokens(source)
     calls = []
@@ -44,12 +44,12 @@ def definition_calls(path: Path) -> list[tuple[str, str]]:
             raise ValueError(f'Nonliteral tool name in registered provider {path}')
         if ARABIC.search(call):
             raise ValueError(f'Non-English tool metadata in {path}: {match[1]}')
-        calls.append((match[1], call))
+        calls.append((match[1], call, ts[i].start()))
     return calls
 
 
 def definitions(path: Path) -> list[str]:
-    return [name for name, _ in definition_calls(path)]
+    return [name for name, _, _ in definition_calls(path)]
 
 
 def inventory() -> dict:
