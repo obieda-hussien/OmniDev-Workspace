@@ -31,7 +31,7 @@ object TelegramBotTool {
                 "forward_message, get_updates, get_bot_info, get_chat_info, delete_message, " +
                 "pin_message, set_commands, react, send_photo, send_document, send_location, " +
                 "send_live_location, send_contact, get_file. In a paired Telegram Agent session: " +
-                "upload_photo, upload_video, upload_document, upload_screenshot, send_sticker deliver to the current owner chat. " +
+                "send_sticker delivers to the current owner chat. " +
                 "Requires Telegram Bot Token in Settings → Integrations.",
             parameters = listOf(
                 ToolParameter(
@@ -39,31 +39,41 @@ object TelegramBotTool {
                     "One of: send_message, reply_to, forward_message, get_updates, get_bot_info, " +
                         "get_chat_info, delete_message, pin_message, set_commands, react, send_photo, " +
                         "send_document, send_location, send_live_location, send_contact, get_file, " +
-                        "upload_photo, upload_video, upload_document, upload_screenshot, send_sticker.",
-                    required = true
+                        "send_sticker.",
+                    required = true,
+                    // The dispatch below is this list. upload_photo, upload_video, upload_document and
+                    // upload_screenshot were named here and in the description but reachable only from the
+                    // paired chat's own commands, never through this tool: a call with them answered
+                    // "Unknown action". They are out until the tool routes them.
+                    allowedValues = listOf(
+                        "send_message", "reply_to", "forward_message", "get_updates", "get_bot_info",
+                        "get_chat_info", "delete_message", "pin_message", "set_commands", "react",
+                        "send_photo", "send_document", "send_location", "send_live_location",
+                        "send_contact", "get_file", "send_sticker"
+                    )
                 ),
-                ToolParameter("chat_id", "string", "Target chat / group / channel ID or @username.", required = false),
-                ToolParameter("from_chat_id", "string", "Source chat ID for forward_message.", required = false),
-                ToolParameter("message", "string", "Text to send (send_message / reply_to).", required = false),
-                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/forward/get_file).", required = false),
+                ToolParameter("chat_id", "string", "Target chat / group / channel ID or @username.", required = false, requiredForActions = listOf("send_message", "reply_to", "forward_message", "get_chat_info", "delete_message", "pin_message", "react", "send_photo", "send_document", "send_location", "send_live_location", "send_contact")),
+                ToolParameter("from_chat_id", "string", "Source chat ID for forward_message.", required = false, requiredForActions = listOf("forward_message")),
+                ToolParameter("message", "string", "Text to send (send_message / reply_to).", required = false, requiredForActions = listOf("send_message", "reply_to")),
+                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/forward/get_file).", required = false, requiredForActions = listOf("forward_message", "delete_message", "pin_message", "react")),
                 ToolParameter("parse_mode", "string", "Markdown (default) or HTML.", required = false),
                 ToolParameter("offset", "string", "Offset for get_updates (last update_id + 1).", required = false),
                 ToolParameter("limit", "string", "Max updates to fetch (1-100, default 20).", required = false),
                 ToolParameter("timeout", "string", "Long-poll timeout seconds for get_updates (default 0).", required = false),
-                ToolParameter("commands", "string", "JSON array of {command,description} for set_commands.", required = false),
+                ToolParameter("commands", "string", "JSON array of {command,description} for set_commands.", required = false, requiredForActions = listOf("set_commands")),
                 ToolParameter("emoji", "string", "Reaction emoji for react (e.g. '👍','❤️','🔥','😂').", required = false),
-                ToolParameter("photo", "string", "Photo URL or file_id for send_photo.", required = false),
-                ToolParameter("document", "string", "Document URL or file_id for send_document.", required = false),
-                ToolParameter("file_path", "string", "Workspace file path for upload_photo, upload_video, or upload_document.", required = false),
+                ToolParameter("photo", "string", "Photo URL or file_id for send_photo.", required = false, requiredForActions = listOf("send_photo")),
+                ToolParameter("document", "string", "Document URL or file_id for send_document.", required = false, requiredForActions = listOf("send_document")),
                 ToolParameter("caption", "string", "Caption text for send_photo / send_document.", required = false),
-                ToolParameter("latitude", "string", "Latitude for send_location / send_live_location.", required = false),
-                ToolParameter("longitude", "string", "Longitude for send_location / send_live_location.", required = false),
+                ToolParameter("latitude", "string", "Latitude for send_location / send_live_location.", required = false, requiredForActions = listOf("send_location", "send_live_location")),
+                ToolParameter("longitude", "string", "Longitude for send_location / send_live_location.", required = false, requiredForActions = listOf("send_location", "send_live_location")),
                 ToolParameter("live_period", "string", "Live period seconds for send_live_location (60-86400).", required = false),
-                ToolParameter("phone_number", "string", "Phone number for send_contact.", required = false),
-                ToolParameter("first_name", "string", "First name for send_contact.", required = false),
+                ToolParameter("phone_number", "string", "Phone number for send_contact.", required = false, requiredForActions = listOf("send_contact")),
+                ToolParameter("first_name", "string", "First name for send_contact.", required = false, requiredForActions = listOf("send_contact")),
                 ToolParameter("last_name", "string", "Last name (optional) for send_contact.", required = false),
                 ToolParameter("file_id", "string", "Telegram file ID for get_file or send_sticker (omit chat_id for stickers). No URLs.", required = false,
-                    requiredForActions = listOf("send_sticker"))
+                    requiredForActions = listOf("get_file", "send_sticker"),
+                    satisfiedBy = listOf("message_id"))
             )
         )
     )
