@@ -326,9 +326,15 @@ object SmsReaderTool {
                     "(for example sender=OrangeCash, query=current balance). " +
                     "Uses READ_SMS when available and automatically falls back to authorized Shizuku.",
             parameters = listOf(
-                ToolParameter("action", "string", "Action: read_inbox, read_sent, search, latest_search.", required = true),
-                ToolParameter("query", "string", "Optional body-text filter for search/latest_search.", required = false),
-                ToolParameter("sender", "string", "Optional sender/address filter, e.g. OrangeCash. Combines with query using AND.", required = false),
+                ToolParameter("action", "string", "Action: read_inbox, read_sent, search, latest_search.", required = true,
+                    // The execute() guard is this list; it lowercases the action before matching.
+                    allowedValues = listOf("read_inbox", "read_sent", "search", "latest_search")),
+                // search and latest_search refuse a call that has neither filter, and either one alone is enough,
+                // so query is required for them and satisfied by sender when the caller supplies that instead.
+                ToolParameter("query", "string", "Body-text filter for search/latest_search.", required = false,
+                    requiredForActions = listOf("search", "latest_search"),
+                    satisfiedBy = listOf("sender")),
+                ToolParameter("sender", "string", "Sender/address filter, e.g. OrangeCash. Combines with query using AND.", required = false),
                 ToolParameter("limit", "string", "Max entries, 1-30 (default 10; latest_search always returns 1).", required = false)
             )
         )
