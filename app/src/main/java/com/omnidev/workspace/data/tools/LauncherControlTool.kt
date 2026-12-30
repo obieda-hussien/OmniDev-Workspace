@@ -36,13 +36,16 @@ object LauncherControlTool {
                     name = "action",
                     type = "string",
                     description = "One of: go_home, open_drawer, close_drawer, launch_app, open_widgets",
-                    required = true
+                    required = true,
+                    // The when-branch in execute is this list; it trims and lowercases before matching.
+                    allowedValues = listOf("go_home", "open_drawer", "close_drawer", "launch_app", "open_widgets")
                 ),
                 ToolParameter(
                     name = "package_name",
                     type = "string",
                     description = "Target package name — required only when action=launch_app",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("launch_app")
                 )
             )
         )
