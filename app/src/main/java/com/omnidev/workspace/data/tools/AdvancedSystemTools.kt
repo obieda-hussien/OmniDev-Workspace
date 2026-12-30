@@ -123,8 +123,12 @@ object CallLogTool {
             name = "call_log_tool",
             description = "Read device call logs (Requires READ_CALL_LOG). Actions: 'read_recent', 'search', 'count'.",
             parameters = listOf(
-                ToolParameter("action", "string", "Action: read_recent, search, count.", required = true),
-                ToolParameter("query", "string", "Search filter (number/name).", required = false),
+                ToolParameter("action", "string", "Action: read_recent, search, count.", required = true,
+                    // The when-branch in execute() is this list; it lowercases the action before matching.
+                    allowedValues = listOf("read_recent", "search", "count")),
+                // search refuses a call without it ("Missing 'query' parameter."); the other two ignore it.
+                ToolParameter("query", "string", "Search filter (number/name).", required = false,
+                    requiredForActions = listOf("search")),
                 ToolParameter("limit", "string", "Max entries (default 50).", required = false)
             )
         )

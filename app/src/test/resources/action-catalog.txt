@@ -15,7 +15,7 @@ app_manager_tool actions=list_installed,app_info,launch_app,force_stop,clear_dat
 archive_tool actions=create,extract provider=com.omnidev.workspace.data.tools.AdvancedFileTools
 autofill_assist needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
 autopilot_control actions=arm,disarm provider=com.omnidev.workspace.data.autopilot.AutopilotArmTool
-call_log_tool needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
+call_log_tool actions=read_recent,search,count conditional=query=search provider=com.omnidev.workspace.data.tools.CallLogTool
 clipboard needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
 copy_move actions=copy,move provider=com.omnidev.workspace.data.tools.AdvancedFileTools
 desktop_link actions=status,trust_peer,ping,request,remove_peer provider=com.omnidev.workspace.data.tools.DesktopLinkTool
