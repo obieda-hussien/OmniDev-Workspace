@@ -35,26 +35,35 @@ object SlackTool {
                 "search_messages (query, limit). " +
                 "Requires Slack Bot Token in Settings → Integrations.",
             parameters = listOf(
+                // Each action asks only for what it reads: the dispatch below is the list, and the
+                // parameters say which of them each action needs, so an action is not refused for a
+                // parameter another action uses.
                 ToolParameter(
                     "action", "string",
                     "One of: send_message, send_reply, update_message, delete_message, " +
                         "get_messages, get_thread_replies, get_channels, get_users, " +
                         "create_channel, invite_user, pin_message, upload_file, " +
                         "get_user_info, set_channel_topic, search_messages.",
-                    required = true
+                    required = true,
+                    allowedValues = listOf(
+                        "send_message", "send_reply", "update_message", "delete_message",
+                        "get_messages", "get_thread_replies", "get_channels", "get_users",
+                        "create_channel", "invite_user", "pin_message", "upload_file",
+                        "get_user_info", "set_channel_topic", "search_messages"
+                    )
                 ),
-                ToolParameter("channel", "string", "Channel ID or name (e.g. C1234567 or #general).", required = false),
-                ToolParameter("message", "string", "Message text to send or updated text.", required = false),
+                ToolParameter("channel", "string", "Channel ID or name (e.g. C1234567 or #general).", required = false, requiredForActions = listOf("send_message", "send_reply", "update_message", "delete_message", "get_messages", "get_thread_replies", "invite_user", "pin_message", "upload_file", "set_channel_topic")),
+                ToolParameter("message", "string", "Message text to send or updated text.", required = false, requiredForActions = listOf("send_message", "send_reply", "update_message"), satisfiedBy = listOf("text")),
                 ToolParameter("text", "string", "Alias for message — message text to send.", required = false),
-                ToolParameter("thread_ts", "string", "Thread timestamp for send_reply / get_thread_replies.", required = false),
-                ToolParameter("ts", "string", "Message timestamp for update_message, delete_message, pin_message.", required = false),
-                ToolParameter("user_id", "string", "Slack user ID for invite_user or get_user_info.", required = false),
-                ToolParameter("channel_name", "string", "New channel name for create_channel (lowercase, no spaces).", required = false),
-                ToolParameter("query", "string", "Search query string for search_messages.", required = false),
+                ToolParameter("thread_ts", "string", "Thread timestamp for send_reply / get_thread_replies.", required = false, requiredForActions = listOf("send_reply", "get_thread_replies")),
+                ToolParameter("ts", "string", "Message timestamp for update_message, delete_message, pin_message.", required = false, requiredForActions = listOf("update_message", "delete_message", "pin_message")),
+                ToolParameter("user_id", "string", "Slack user ID for invite_user or get_user_info.", required = false, requiredForActions = listOf("invite_user", "get_user_info")),
+                ToolParameter("channel_name", "string", "New channel name for create_channel (lowercase, no spaces).", required = false, requiredForActions = listOf("create_channel")),
+                ToolParameter("query", "string", "Search query string for search_messages.", required = false, requiredForActions = listOf("search_messages")),
                 ToolParameter("limit", "string", "Max results to return (default 20).", required = false),
-                ToolParameter("content", "string", "File/snippet content text for upload_file.", required = false),
+                ToolParameter("content", "string", "File/snippet content text for upload_file.", required = false, requiredForActions = listOf("upload_file")),
                 ToolParameter("filename", "string", "Filename for upload_file (e.g. snippet.txt).", required = false),
-                ToolParameter("topic", "string", "Channel topic text for set_channel_topic.", required = false),
+                ToolParameter("topic", "string", "Channel topic text for set_channel_topic.", required = false, requiredForActions = listOf("set_channel_topic")),
                 ToolParameter("is_private", "string", "true/false — whether create_channel is private (default false).", required = false)
             )
         )

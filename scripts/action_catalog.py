@@ -21,7 +21,7 @@ ROOT = tool_catalog.ROOT
 INVENTORY = ROOT / 'app/src/test/resources/action-catalog.txt'
 HEADER = '''# Every registered tool that declares actions, derived from the source by scripts/action_catalog.py.
 #
-# tool actions=<declared actions> conditional=<parameter>=<action|action>;... provider=<fully qualified object>
+# tool actions=<declared actions> conditional=<parameter>=<action|action>;... alternatives=<parameter>~<alias>~... provider=<fully qualified object>
 # or needs=<what walking it would take> when the JVM test cannot build it
 #
 # The JVM test builds each tool from its own provider list and walks every action below through ToolCallPreflight. A
@@ -227,28 +227,31 @@ def contract(body: str, source: str = "", scope: str | None = None) -> dict | No
             raise ValueError('ToolParameter without a literal name')
         allowed_raw = argument(call, 'allowedValues')
         for_actions = re.search(r'requiredForActions\s*=\s*listOf\(([^)]*)\)', call)
+        aliases = re.search(r'satisfiedBy\s*=\s*listOf\(([^)]*)\)', call)
         required = re.search(r'required\s*=\s*(true|false)', call)
         parameters.append({
             'name': name[0],
             'allowed_raw': allowed_raw,
             'actions': literals(for_actions.group(1)) if for_actions else [],
             'required': True if required is None else required.group(1) == 'true',
+            'aliases': literals(aliases.group(1)) if aliases else [],
         })
     action = next((p for p in parameters if p['name'] == 'action'), None)
     if action is None:
         return None
     expression = action['allowed_raw']
     if not expression:
-        return {'actions': [], 'conditional': {}, 'unresolved': ''}
+        return {'actions': [], 'conditional': {}, 'alternatives': {}, 'unresolved': ''}
     resolved = resolve_expression(expression, scope)
     if not resolved:
         # The list is an expression this parser cannot read. Recording nothing would let the check pass while
         # those actions stay untested, so the tool is recorded as needing that expression resolved instead.
-        return {'actions': [], 'conditional': {}, 'unresolved': expression.strip()}
+        return {'actions': [], 'conditional': {}, 'alternatives': {}, 'unresolved': expression.strip()}
 
     return {
         'actions': resolved,
         'conditional': {p['name']: p['actions'] for p in parameters if p['name'] != 'action' and p['actions']},
+        'alternatives': {p['name']: p['aliases'] for p in parameters if p['name'] != 'action' and p['aliases']},
     }
 
 
@@ -316,6 +319,9 @@ def render(tools: dict[str, dict]) -> str:
             if found['conditional']:
                 parts.append('conditional=' + ';'.join(
                     f'{param}={"|".join(actions)}' for param, actions in found['conditional'].items()))
+            if found['alternatives']:
+                parts.append('alternatives=' + ';'.join(
+                    f'{param}={"~".join(names)}' for param, names in found['alternatives'].items()))
         if found.get('unresolved'):
             parts.append(f'needs=resolve {found["unresolved"]} so the walk can see its actions')
         elif found.get('unresolved') == '':

@@ -24,6 +24,7 @@ class ActionCatalogContractTest {
         val tool: String,
         val actions: List<String>,
         val conditional: Map<String, List<String>>,
+        val alternatives: Map<String, List<String>>,
         val provider: String?,
         val needs: String?,
     )
@@ -45,6 +46,9 @@ class ActionCatalogContractTest {
                     conditional = fields["conditional"].orEmpty()
                         .split(';').filter { it.isNotEmpty() }
                         .associate { it.substringBefore('=') to it.substringAfter('=').split('|').filter { a -> a.isNotEmpty() } },
+                    alternatives = fields["alternatives"].orEmpty()
+                        .split(';').filter { it.isNotEmpty() }
+                        .associate { it.substringBefore('=') to it.substringAfter('=').split('~').filter { a -> a.isNotEmpty() } },
                     provider = fields["provider"],
                     needs = fields["needs"],
                 )
@@ -161,6 +165,28 @@ class ActionCatalogContractTest {
                 }
             }
         }
+        report(problems)
+    }
+
+    @Test fun `a parameter is satisfied by the name the tool also reads`() {
+        val (entries, definitions) = walked()
+        val problems = mutableListOf<String>()
+        var checked = 0
+        for (entry in entries) {
+            val definition = definitions[entry.tool] ?: continue
+            val guard = ToolCallPreflight(listOf(definition))
+            for ((parameter, aliases) in entry.alternatives) {
+                for (action in entry.conditional[parameter].orEmpty().filter { it in entry.actions }) {
+                    for (alias in aliases) {
+                        checked += 1
+                        val without = own(definition, action) - parameter + (alias to "x")
+                        val refused = guard.check(call(entry.tool, action, shared(definition) + without))
+                        if (refused != null) problems += "${entry.tool} refuses $action supplied as $alias: ${refused.output}"
+                    }
+                }
+            }
+        }
+        assertTrue("no alternatives were walked", checked > 0)
         report(problems)
     }
 
