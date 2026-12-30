@@ -51,6 +51,13 @@ class ToolCallPreflightTest {
         assertNull(guard.check(call(read + ("action" to " read "))))
         assertNotNull(guard.check(call(read + ("action" to "delete"))))
     }
+    @Test fun `a case variant of an action still needs that action's parameters`() {
+        // Otherwise "WRITE" would skip the requirement that "write" carries, which is the worse half of the bug.
+        val refused = guard.check(call(read + ("action" to "WRITE")))
+        assertNotNull(refused)
+        assertTrue(refused!!.output.contains("content"))
+        assertNull(guard.check(call(read + mapOf("action" to "WRITE", "content" to "x"))))
+    }
     @Test fun `action dependent parameters are required but empty file content remains valid`() {
         assertNotNull(guard.check(call(read + ("action" to "write"))))
         assertNull(guard.check(call(read + mapOf("action" to "write", "content" to ""))))

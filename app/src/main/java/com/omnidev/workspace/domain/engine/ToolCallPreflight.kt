@@ -158,8 +158,12 @@ class ToolCallPreflight(definitions: List<ToolDefinition>) {
             }
             append("Expected: ").append(parameters.keys.joinToString()).append(".")
         }, call)
+        // The action a tool will dispatch is the one it reads: lowercased and trimmed. Both the required-parameter
+        // list and the declared-action list are matched against that, so a call written "SEND_EMAIL" needs exactly
+        // what "send_email" needs, and a case variant cannot slip past the requirement check.
+        val action = (call.arguments["action"] ?: call.arguments["operation"])?.trim()?.lowercase()
         val missing = definition.parameters
-            .filter { it.required || call.arguments["action"] in it.requiredForActions }
+            .filter { it.required || action in it.requiredForActions }
             .filter { parameter -> parameter.name !in call.arguments && parameter.satisfiedBy.none { it in call.arguments } }
             .map { it.name }
         if (missing.isNotEmpty()) return denied("INVALID_TOOL_ARGUMENTS", "Missing required parameter(s): ${missing.joinToString()}.", call)
