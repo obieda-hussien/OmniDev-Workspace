@@ -63,30 +63,51 @@ object WhatsAppTool {
                 name = "whatsapp",
                 description = description,
                 parameters = listOf(
+                    // Each action asks only for what it uses: the dispatch below reads exactly these keys, so a
+                    // schema that demanded them all would refuse an action for a parameter it does not read.
                     ToolParameter(
                         "action", "string",
-                        "One of: send_message, send_image, send_document, send_location, " +
+                        "One of: send_message, send_file, send_image, send_document, send_location, " +
                             "send_contact, send_template, send_reaction, mark_read, get_profile.",
-                        required = true
+                        required = true,
+                        allowedValues = listOf(
+                            "send_message", "send_file", "send_image", "send_document", "send_location",
+                            "send_contact", "send_template", "send_reaction", "mark_read", "get_profile"
+                        )
                     ),
-                    ToolParameter("file_path", "string", "Local workspace photo, video, or document for send_file.", required = false),
+                    ToolParameter("file_path", "string", "Local workspace photo, video, or document for send_file.", required = false,
+                        requiredForActions = listOf("send_file")),
                     ToolParameter("transport", "string", "auto, cloud or bridge. Bridge supports own-chat send_message only.", required = false),
-                    ToolParameter("to", "string", "Recipient's WhatsApp number in international format e.g. 201012345678.", required = false),
-                    ToolParameter("message", "string", "Text body for send_message.", required = false),
-                    ToolParameter("message_id", "string", "Message ID for mark_read / send_reaction.", required = false),
-                    ToolParameter("emoji", "string", "Reaction emoji for send_reaction e.g. '❤️'.", required = false),
-                    ToolParameter("image_url", "string", "Public image URL for send_image.", required = false),
+                    ToolParameter("to", "string", "Recipient's WhatsApp number in international format e.g. 201012345678.", required = false,
+                        requiredForActions = listOf(
+                            "send_message", "send_file", "send_image", "send_document", "send_location",
+                            "send_contact", "send_template", "send_reaction"
+                        )),
+                    ToolParameter("message", "string", "Text body for send_message.", required = false,
+                        requiredForActions = listOf("send_message")),
+                    ToolParameter("message_id", "string", "Message ID for mark_read / send_reaction.", required = false,
+                        requiredForActions = listOf("mark_read", "send_reaction")),
+                    ToolParameter("emoji", "string", "Reaction emoji for send_reaction e.g. '❤️'.", required = false,
+                        requiredForActions = listOf("send_reaction")),
+                    ToolParameter("image_url", "string", "Public image URL for send_image.", required = false,
+                        requiredForActions = listOf("send_image")),
                     ToolParameter("image_caption", "string", "Caption for send_image.", required = false),
-                    ToolParameter("document_url", "string", "Public document URL for send_document.", required = false),
+                    ToolParameter("document_url", "string", "Public document URL for send_document.", required = false,
+                        requiredForActions = listOf("send_document")),
                     ToolParameter("document_name", "string", "Filename for send_document.", required = false),
                     ToolParameter("document_caption", "string", "Caption for send_document.", required = false),
-                    ToolParameter("latitude", "string", "Latitude for send_location.", required = false),
-                    ToolParameter("longitude", "string", "Longitude for send_location.", required = false),
+                    ToolParameter("latitude", "string", "Latitude for send_location.", required = false,
+                        requiredForActions = listOf("send_location")),
+                    ToolParameter("longitude", "string", "Longitude for send_location.", required = false,
+                        requiredForActions = listOf("send_location")),
                     ToolParameter("location_name", "string", "Location name for send_location.", required = false),
                     ToolParameter("location_address", "string", "Location address for send_location.", required = false),
-                    ToolParameter("contact_name", "string", "Contact display name for send_contact.", required = false),
-                    ToolParameter("contact_phone", "string", "Contact phone for send_contact.", required = false),
-                    ToolParameter("template_name", "string", "Template name for send_template.", required = false),
+                    ToolParameter("contact_name", "string", "Contact display name for send_contact.", required = false,
+                        requiredForActions = listOf("send_contact")),
+                    ToolParameter("contact_phone", "string", "Contact phone for send_contact.", required = false,
+                        requiredForActions = listOf("send_contact")),
+                    ToolParameter("template_name", "string", "Template name for send_template.", required = false,
+                        requiredForActions = listOf("send_template")),
                     ToolParameter("template_lang", "string", "Template language code e.g. 'en_US' (default 'en').", required = false),
                     ToolParameter("template_params", "string", "JSON array of template variable values e.g. '[\"John\",\"order123\"]'.", required = false)
                 )
