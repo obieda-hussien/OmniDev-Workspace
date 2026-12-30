@@ -16,8 +16,16 @@ object DeviceAdminTool {
             "wake_screen wakes only; request_unlock waits for verified Android authentication and prefers an authorized saved local PIN, otherwise private offline voice when configured or a local private code dialog; " +
             "Device Admin and Shizuku cannot replace a fingerprint/device code. unlock_with_saved_pin uses one locally authorized PIN attempt " +
             "on a recognized SystemUI keypad (Admin only). Open consent_settings for user setup. Android protected screens remain protected.",
-        listOf(ToolParameter("action", "string", "status, consent_settings, wake_screen, request_unlock, unlock_with_saved_pin, lock_screen, audit_log, security_report, set_password_min_length, set_lock_timeout, request_activation", true),
-            ToolParameter("value", "string", "Non-secret numeric policy value only", required = false)))
+        listOf(ToolParameter("action", "string", "status, consent_settings, wake_screen, request_unlock, unlock_with_saved_pin, lock_screen, audit_log, security_report, set_password_min_length, set_lock_timeout, request_activation", true,
+                // The when-branch below is this list, and it lowercases the action before matching.
+                allowedValues = listOf(
+                    "status", "consent_settings", "wake_screen", "request_unlock", "unlock_with_saved_pin",
+                    "lock_screen", "audit_log", "security_report", "set_password_min_length",
+                    "set_lock_timeout", "request_activation"
+                )),
+            ToolParameter("value", "string", "Non-secret numeric policy value only", required = false,
+                // Only the two policy setters read it; the unlock actions refuse every extra argument by design.
+                requiredForActions = listOf("set_password_min_length", "set_lock_timeout"))))
 
     suspend fun execute(context: Context, args: Map<String, String>): ToolExecutionResult = withContext(Dispatchers.Main.immediate) {
         val action = args["action"]?.trim()?.lowercase() ?: "status"
