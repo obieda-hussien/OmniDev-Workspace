@@ -1,26 +1,7 @@
 package com.omnidev.workspace.domain.engine
 
-import com.omnidev.workspace.data.autopilot.AutopilotArmTool
-import com.omnidev.workspace.data.ipc.OmniCoreAgentTool
 import com.omnidev.workspace.data.model.ToolCall
-import com.omnidev.workspace.data.tools.AdvancedFileTools
-import com.omnidev.workspace.data.tools.AgentRuntimeTool
-import com.omnidev.workspace.data.tools.AppManagerTool
-import com.omnidev.workspace.data.tools.DesktopLinkTool
-import com.omnidev.workspace.data.tools.MediaGenerationTool
-import com.omnidev.workspace.data.tools.NetworkMonitorTool
-import com.omnidev.workspace.data.tools.OmniExecutionDiagnostics
-import com.omnidev.workspace.data.tools.OmniLinkTool
-import com.omnidev.workspace.data.tools.PackageInstallerTool
-import com.omnidev.workspace.data.tools.PlannerTool
-import com.omnidev.workspace.data.tools.PythonRuntimeManager
-import com.omnidev.workspace.data.tools.QualitySecurityTool
-import com.omnidev.workspace.data.tools.SocialMediaTool
-import com.omnidev.workspace.data.tools.SystemPowerTool
-import com.omnidev.workspace.data.tools.SystemSettingsTool
-import com.omnidev.workspace.data.tools.TaskSchedulerTool
 import com.omnidev.workspace.data.tools.ToolDefinition
-import com.omnidev.workspace.data.tools.UIReplicaPipelineTool
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,15 +15,17 @@ import org.junit.Test
  * only for the actions that use it. The model must be able to make the call the runtime's own guidance tells it to
  * make, so every declared action is walked through [ToolCallPreflight] with the parameters that action needs.
  *
- * `scripts/action_catalog.py` derives the inventory from the same enumeration `tool_catalog.py` uses, and Run
- * Quality fails when the source moves away from it, so a new action tool cannot join the catalog without being
- * walked. A tool this test cannot build carries `needs=` in the inventory saying what walking it would take.
+ * The inventory is derived from the source by `scripts/action_catalog.py`, from the same enumeration
+ * `tool_catalog.py` uses, and Run Quality fails when the source moves away from it. It names the provider for each
+ * tool, so this test keeps no list of its own: a tool joining the catalog is walked or explained by construction. A
+ * tool it cannot build carries `needs=` saying what walking it would take.
  */
 class ActionCatalogContractTest {
     private data class Entry(
         val tool: String,
         val actions: List<String>,
         val conditional: Map<String, List<String>>,
+        val provider: String?,
         val needs: String?,
     )
 
@@ -63,36 +46,44 @@ class ActionCatalogContractTest {
                     conditional = fields["conditional"].orEmpty()
                         .split(';').filter { it.isNotEmpty() }
                         .associate { it.substringBefore('=') to it.substringAfter('=').split('|').filter { a -> a.isNotEmpty() } },
+                    provider = fields["provider"],
                     needs = fields["needs"],
                 )
             }
             .toList()
     }
 
-    /** Every action-taking provider this source set can build; the rest carry `needs=` in the inventory. */
-    private fun definitions(): Map<String, ToolDefinition> {
-        val sources: List<() -> List<ToolDefinition>> = listOf(
-            { AgentRuntimeTool.getToolDefinitions() },
-            { AdvancedFileTools.getToolDefinitions() },
-            { AppManagerTool.getToolDefinitions() },
-            { AutopilotArmTool.definitions() },
-            { DesktopLinkTool.getToolDefinitions() },
-            { MediaGenerationTool.definition().let { listOf(it) } },
-            { NetworkMonitorTool.getToolDefinitions() },
-            { OmniCoreAgentTool.getToolDefinitions() },
-            { OmniExecutionDiagnostics.getToolDefinitions() },
-            { OmniLinkTool.getToolDefinitions() },
-            { PackageInstallerTool.getToolDefinitions() },
-            { PlannerTool.getToolDefinitions() },
-            { PythonRuntimeManager.getToolDefinitions() },
-            { QualitySecurityTool.getToolDefinitions() },
-            { SocialMediaTool.getToolDefinitions() },
-            { SystemPowerTool.getToolDefinitions() },
-            { SystemSettingsTool.getToolDefinitions() },
-            { TaskSchedulerTool.getToolDefinitions() },
-            { UIReplicaPipelineTool.getToolDefinitions() },
-        )
-        return sources.flatMap { it() }.associateBy { it.name }
+    /**
+     * The definitions a provider object declares, loaded by name so this test needs no list of providers and no
+     * compile-time dependency on a flavor it is not built for. A provider from another flavor is simply not here.
+     */
+    private fun definitionsOf(provider: String): List<ToolDefinition>? {
+        val type = try {
+            Class.forName(provider)
+        } catch (_: ClassNotFoundException) {
+            return null
+        }
+        val instance = type.declaredFields.firstOrNull { it.name == "INSTANCE" }
+            ?.apply { isAccessible = true }?.get(null)
+        for (name in listOf("getToolDefinitions", "getDefinitions", "getToolDefs", "definitions", "definition")) {
+            val method = type.methods.firstOrNull { it.name == name } ?: continue
+            val result = runCatching { method.invoke(instance) }.getOrNull() ?: continue
+            return when (result) {
+                is ToolDefinition -> listOf(result)
+                is List<*> -> result.filterIsInstance<ToolDefinition>()
+                else -> continue
+            }
+        }
+        error("$provider declares no tool definitions")
+    }
+
+    private fun definitions(entries: List<Entry>): Map<String, ToolDefinition> {
+        val built = linkedMapOf<String, ToolDefinition>()
+        for (entry in entries) {
+            val provider = entry.provider ?: continue
+            definitionsOf(provider)?.forEach { built[it.name] = it }
+        }
+        return built
     }
 
     /** The parameters every action of this tool needs, which are part of the call shape rather than of an action. */
@@ -110,11 +101,15 @@ class ActionCatalogContractTest {
     private fun call(tool: String, action: String, arguments: Map<String, String>) =
         ToolCall("walk", tool, mapOf("action" to action) + arguments)
 
+    private fun walked(): Pair<List<Entry>, Map<String, ToolDefinition>> {
+        val entries = inventory().filter { it.needs == null }
+        return entries to definitions(entries)
+    }
+
     @Test fun `every declared action is callable with the parameters that action needs`() {
-        val definitions = definitions()
-        for (entry in inventory()) {
-            if (entry.needs != null) continue
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but no provider declares it")
+        val (entries, definitions) = walked()
+        for (entry in entries) {
+            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
             val guard = ToolCallPreflight(listOf(definition))
             for (action in entry.actions) {
                 val refused = guard.check(call(entry.tool, action, shared(definition) + own(definition, action)))
@@ -124,10 +119,9 @@ class ActionCatalogContractTest {
     }
 
     @Test fun `an action-specific parameter is required only for its own actions`() {
-        val definitions = definitions()
-        for (entry in inventory()) {
-            if (entry.needs != null) continue
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but no provider declares it")
+        val (entries, definitions) = walked()
+        for (entry in entries) {
+            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
             val guard = ToolCallPreflight(listOf(definition))
             for ((parameter, actions) in entry.conditional) {
                 for (action in actions.filter { it in entry.actions }) {
@@ -149,10 +143,9 @@ class ActionCatalogContractTest {
     }
 
     @Test fun `an action outside the list is refused by name`() {
-        val definitions = definitions()
-        for (entry in inventory()) {
-            if (entry.needs != null) continue
-            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but no provider declares it")
+        val (entries, definitions) = walked()
+        for (entry in entries) {
+            val definition = definitions[entry.tool] ?: error("${entry.tool} is in the inventory but ${entry.provider} does not declare it")
             val refused = ToolCallPreflight(listOf(definition))
                 .check(call(entry.tool, "not_an_action", shared(definition)))
             assertNotNull("${entry.tool} accepts an action it does not declare", refused)

@@ -21,7 +21,8 @@ ROOT = tool_catalog.ROOT
 INVENTORY = ROOT / 'app/src/test/resources/action-catalog.txt'
 HEADER = '''# Every registered tool that declares actions, derived from the source by scripts/action_catalog.py.
 #
-# tool actions=<declared actions> conditional=<parameter>=<action|action>;... needs=<what walking it would take>
+# tool actions=<declared actions> conditional=<parameter>=<action|action>;... provider=<fully qualified object>
+# or needs=<what walking it would take> when the JVM test cannot build it
 #
 # The JVM test builds each tool from its own provider list and walks every action below through ToolCallPreflight. A
 # tool the test cannot build carries `needs=`, saying what walking it would take
@@ -110,6 +111,15 @@ def flavor(path: Path) -> str:
     return parts[2] if len(parts) > 3 and parts[0] == 'app' and parts[1] == 'src' else 'main'
 
 
+def provider(source: str, offset: int) -> str:
+    """The object that declares this tool, fully qualified, so the test needs no list of its own."""
+    package = re.search(r'^package\s+([\w.]+)', source, re.M)
+    if not package:
+        raise ValueError('A provider file without a package')
+    owners = [(m.start(), m.group(1)) for m in re.finditer(r'\bobject\s+(\w+)', source) if m.start() < offset]
+    return f'{package.group(1)}.{owners[-1][1]}' if owners else None
+
+
 def inventory() -> dict[str, dict]:
     catalog = tool_catalog.inventory()['tools']
     tools: dict[str, dict] = {}
@@ -118,7 +128,7 @@ def inventory() -> dict[str, dict]:
         for name, body, offset in tool_catalog.definition_calls(path):
             found = contract(body, source)
             if found is not None:
-                tools[name] = found
+                tools[name] = dict(found, provider=provider(source, offset), source=str(path.relative_to(ROOT)))
     return dict(sorted(tools.items()))
 
 
@@ -133,6 +143,10 @@ def render(tools: dict[str, dict], needs: dict[str, str]) -> str:
             parts.append('conditional=' + ';'.join(f'{param}={"|".join(actions)}' for param, actions in found['conditional'].items()))
         if name in needs:
             parts.append('needs=' + needs[name])
+        elif found['provider'] is None:
+            parts.append('needs=declared inline in ' + found['source'] + '; walking it needs the composite manager, which requires a Context')
+        else:
+            parts.append('provider=' + found['provider'])
         lines.append(f'{name} ' + ' '.join(parts))
     return '\n'.join(lines) + '\n'
 
