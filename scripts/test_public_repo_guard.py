@@ -74,20 +74,18 @@ class AdminDeliveryWorkflowGuardTest(unittest.TestCase):
 
     def test_a_weakened_condition_is_refused(self):
         text = self.text().replace(
-            "    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}",
+            "    if: ${{ github.event.workflow_run.head_branch == 'main' }}",
             "    if: ${{ true }}",
             1,
         )
         self.assertFalse(self.trusted(text))
 
-    def test_a_condition_that_fires_for_cancelled_builds_is_refused(self):
-        # A cancelled build kept no APK, and firing for it made every push to main leave a red
-        # delivery run behind - noise that says nothing the build's own status does not.
-        text = self.text().replace(
-            " && github.event.workflow_run.conclusion != 'cancelled'",
-            "",
-            1,
-        )
+    def test_a_send_that_is_not_gated_on_the_kept_apk_is_refused(self):
+        # The manifest step ends a delivery with nothing to send, and the send step has to honour
+        # that: without its gate it runs with an empty path and fails a delivery that was correctly
+        # skipped. On 7c33ea81 the opposite mistake happened - a kept APK was never delivered
+        # because the run's conclusion, not the artifact, decided.
+        text = self.text().replace("        if: steps.manifest.outputs.apk != ''\n", "", 1)
         self.assertFalse(self.trusted(text))
 
 
