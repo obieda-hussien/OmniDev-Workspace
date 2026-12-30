@@ -41,13 +41,16 @@ class ClipboardTool(private val context: Context) {
                     name = "action",
                     type = "string",
                     description = "One of: read, write, clear, has_content, get_all_items",
-                    required = true
+                    required = true,
+                    // execute() lowercases and trims the action, and these five are every branch it dispatches.
+                    allowedValues = listOf("read", "write", "clear", "has_content", "get_all_items")
                 ),
                 ToolParameter(
                     name = "text",
                     type = "string",
                     description = "Text to write to the clipboard. Required only for the 'write' action.",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("write")
                 )
             )
         )
