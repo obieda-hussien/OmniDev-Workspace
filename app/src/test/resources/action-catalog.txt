@@ -23,7 +23,7 @@ discord_bot actions= needs=resolve an expression so the walk can see its actions
 enhanced_intent_resolver actions= needs=resolve an expression so the walk can see its actions
 execution_diagnostics actions=full_check,fix_shizuku,fix_rish,fix_termux,fix_python,fix_git,install_termux,test_command,repair_all
 file_permissions actions=chmod,chown
-git_manager actions=status,diff,log,add,commit,branch,checkout,stash,remote_status,fetch,pull,push conditional=commitMessage=commit;branch=checkout
+git_manager actions=status,diff,log,add,commit,branch,checkout,stash,remote_status,fetch,pull,push conditional=commitMessage=commit;branch=checkout needs=a walk in the advanced flavor tests; its provider lives in app/src/advanced
 github_manager actions= needs=resolve GitHubRequestContract.actions so the walk can see its actions
 gmail actions= needs=resolve an expression so the walk can see its actions
 google_calendar actions= needs=resolve listOf(CalendarReadPolicy.ACTION so the walk can see its actions

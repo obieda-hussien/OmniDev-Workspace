@@ -7,12 +7,15 @@ import com.omnidev.workspace.data.tools.AdvancedFileTools
 import com.omnidev.workspace.data.tools.AgentRuntimeTool
 import com.omnidev.workspace.data.tools.AppManagerTool
 import com.omnidev.workspace.data.tools.DesktopLinkTool
+import com.omnidev.workspace.data.tools.MediaGenerationTool
+import com.omnidev.workspace.data.tools.NetworkMonitorTool
 import com.omnidev.workspace.data.tools.OmniExecutionDiagnostics
 import com.omnidev.workspace.data.tools.OmniLinkTool
 import com.omnidev.workspace.data.tools.PackageInstallerTool
 import com.omnidev.workspace.data.tools.PlannerTool
 import com.omnidev.workspace.data.tools.PythonRuntimeManager
 import com.omnidev.workspace.data.tools.QualitySecurityTool
+import com.omnidev.workspace.data.tools.SocialMediaTool
 import com.omnidev.workspace.data.tools.SystemPowerTool
 import com.omnidev.workspace.data.tools.SystemSettingsTool
 import com.omnidev.workspace.data.tools.TaskSchedulerTool
@@ -74,6 +77,8 @@ class ActionCatalogContractTest {
             { AppManagerTool.getToolDefinitions() },
             { AutopilotArmTool.definitions() },
             { DesktopLinkTool.getToolDefinitions() },
+            { MediaGenerationTool.definition().let { listOf(it) } },
+            { NetworkMonitorTool.getToolDefinitions() },
             { OmniCoreAgentTool.getToolDefinitions() },
             { OmniExecutionDiagnostics.getToolDefinitions() },
             { OmniLinkTool.getToolDefinitions() },
@@ -81,6 +86,7 @@ class ActionCatalogContractTest {
             { PlannerTool.getToolDefinitions() },
             { PythonRuntimeManager.getToolDefinitions() },
             { QualitySecurityTool.getToolDefinitions() },
+            { SocialMediaTool.getToolDefinitions() },
             { SystemPowerTool.getToolDefinitions() },
             { SystemSettingsTool.getToolDefinitions() },
             { TaskSchedulerTool.getToolDefinitions() },
