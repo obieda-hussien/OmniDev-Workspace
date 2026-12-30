@@ -58,7 +58,7 @@ sms_reader_tool actions=read_inbox,read_sent,search,latest_search conditional=qu
 social_media_video actions=get_info,get_captions,download,play,search_youtube,summarize,setup provider=com.omnidev.workspace.data.tools.SocialMediaTool
 symlink_manager actions=create,inspect,remove conditional=target_path=create provider=com.omnidev.workspace.data.tools.AdvancedFileTools
 sync_service needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
-system_launcher_tool needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
+system_launcher_tool actions=go_home,open_drawer,close_drawer,launch_app,open_widgets conditional=package_name=launch_app provider=com.omnidev.workspace.data.tools.LauncherControlTool
 system_power actions=reboot,shutdown,recovery,bootloader,soft_reboot provider=com.omnidev.workspace.data.tools.SystemPowerTool
 system_settings_tool actions=get,put provider=com.omnidev.workspace.data.tools.SystemSettingsTool
 task_manager actions=create,list,update,complete,delete,search,stats conditional=id=update|complete|delete;title=create;query=search provider=com.omnidev.workspace.data.tools.TaskManagerTool
