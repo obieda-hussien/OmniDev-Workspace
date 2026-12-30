@@ -55,7 +55,7 @@ object TelegramBotTool {
                 ToolParameter("chat_id", "string", "Target chat / group / channel ID or @username.", required = false, requiredForActions = listOf("send_message", "reply_to", "forward_message", "get_chat_info", "delete_message", "pin_message", "react", "send_photo", "send_document", "send_location", "send_live_location", "send_contact")),
                 ToolParameter("from_chat_id", "string", "Source chat ID for forward_message.", required = false, requiredForActions = listOf("forward_message")),
                 ToolParameter("message", "string", "Text to send (send_message / reply_to).", required = false, requiredForActions = listOf("send_message", "reply_to")),
-                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/forward/get_file).", required = false, requiredForActions = listOf("forward_message", "delete_message", "pin_message", "react")),
+                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/forward/get_file).", required = false, requiredForActions = listOf("reply_to", "forward_message", "delete_message", "pin_message", "react")),
                 ToolParameter("parse_mode", "string", "Markdown (default) or HTML.", required = false),
                 ToolParameter("offset", "string", "Offset for get_updates (last update_id + 1).", required = false),
                 ToolParameter("limit", "string", "Max updates to fetch (1-100, default 20).", required = false),
