@@ -1,0 +1,37 @@
+# Every registered tool that declares actions, derived from the source by scripts/action_catalog.py.
+#
+# tool actions=<declared actions> conditional=<parameter>=<action|action>;... needs=<what walking it would take>
+#
+# The JVM test builds each tool from its own provider list and walks every action below through ToolCallPreflight. A
+# tool the test cannot build carries `needs=`, saying what walking it would take
+# - an instrumented test, a fake provider, a seam that does not exist yet. That line is work, not an excuse: a tool
+# skipped here is exactly where a schema defect would survive unnoticed, and a list longer than a couple of entries
+# is itself the finding.
+
+agent_runtime actions=env_check,termux_check,env_probe,bootstrap,bootstrap_status,tool_which,install_python,install_node,install_git,shell_script,termux_run,python_run,node_run,run_script,script_run,pipe_exec,job_submit,job_status,job_list,job_cancel,job_purge,pip_install,pip_list,npm_install,pkg_install,pkg_update,pkg_upgrade,file_read,file_write,file_list,file_delete,file_copy,file_move,file_stat,file_find,file_grep,file_chmod,file_mkdir,git_clone,git_pull,git_push,git_status,git_log,git_diff,git_commit,git_checkout,git_stash,git_reset,git_branch,git_init,git_remote,git_tag,proc_list,proc_kill,proc_top,proc_find,script_save,script_list,script_get,script_delete,env_set,env_get,env_list,env_delete,env_delete_profile,env_list_profiles,download_file,download_exec,download_verify,install_tool,tools_status,tools_list
+app_manager_tool actions=list_installed,app_info,launch_app,force_stop,clear_data
+archive_tool actions=create,extract
+autopilot_control actions=arm,disarm
+copy_move actions=copy,move
+desktop_link actions=status,trust_peer,ping,request,remove_peer
+execution_diagnostics actions=full_check,fix_shizuku,fix_rish,fix_termux,fix_python,fix_git,install_termux,test_command,repair_all
+file_permissions actions=chmod,chown
+git_manager actions=status,diff,log,add,commit,branch,checkout,stash,remote_status,fetch,pull,push conditional=commitMessage=commit;branch=checkout
+google_drive actions=list_accounts,search_files,read_text,list_trash conditional=account=search_files|read_text|list_trash;filename=search_files;file_id=read_text;title=create_folder|rename;recipient=share;role=share
+google_editors actions=list_accounts conditional=range=read_cells
+install_tool actions=install,reinstall_launcher,status,list,verify
+media_generation actions=image,video,music,status,cancel,attach conditional=prompt=image|video|music;job_id=status|cancel;path=attach
+network_monitor actions=start,stop,status,get_traffic_log,get_app_stats,block_domain,unblock_domain,get_blocked_domains,clear_log,block_ads
+oem_system actions=status,settings_read,settings_write,volume_read,volume_set,wifi_read,wifi_set conditional=key=settings_read|settings_write;value=settings_write|volume_set;stream=volume_read|volume_set;enabled=wifi_set
+omni_link actions=discover,list_extensions,discover_capabilities,find_capability,get_manifest,execute_action,execute_capability,get_events,receive_payload conditional=extension_id=get_manifest|execute_action|get_events|receive_payload;action_name=find_capability|execute_action|execute_capability;json_payload=receive_payload
+package_installer_tool actions=install,uninstall,list_packages conditional=target=install|uninstall
+planner_tool actions=alarm,next_alarm,show_alarms,calendar
+privileged_tool actions=status,shell,dumpsys,getprop,setprop,meminfo,cpuinfo,ps,netstat,settings_get,settings_put,settings_list,pkg_list,pkg_install,pkg_uninstall,pkg_grant,pkg_revoke,pkg_info,app_stop,app_launch,app_broadcast,input_tap,input_swipe,input_text,input_keyevent,screencap,wm,svc,termux_hints,termux_install,rish_setup,rish_exec,rish_script,rish_session
+python_runtime actions=health_check,find_interpreter,install_python,version,run_code,run_file,run_module,pip_install,pip_uninstall,pip_list,pip_show,pip_search,which_pip,venv_create,venv_list,venv_delete,venv_run,self_heal
+quality_security_tool actions=code_review,scan_web_vulnerabilities,scan_app_vulnerabilities,run_http_test
+semantic_ui actions=dump_tree,get_summary,click,long_click,type,scroll,find_element,wait_for,scroll_to,smart_fill,get_text,describe,verify,chain,back,home,recents,swipe,tap_xy,tap_image,force_click,force_long_click,force_type,record_start,record_stop,macro_play,macro_list,auto_enable,routine_wait,routine_click,routine_long_click,routine_type,routine_scroll conditional=postcondition=click|force_click|tap_xy|tap_image;frame=tap_image
+symlink_manager actions=create,inspect,remove conditional=target_path=create
+system_power actions=reboot,shutdown,recovery,bootloader,soft_reboot
+system_settings_tool actions=get,put
+task_scheduler actions=schedule,list,cancel,status,pause,resume,run_now,retry,update,clear_completed,list_by_tag,list_by_priority,set_priority,add_tags,remove_tags,chain,get_summary
+ui_replica_pipeline actions=capture_reference,validate_code,orchestrate_replica,analyze_components,get_interactive_map,detect_patterns,compare_iterations,get_metrics,clear_cache
