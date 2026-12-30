@@ -173,7 +173,7 @@ class ActionCatalogContractTest {
     /** Every problem in one failure, printed first: a CI log has to say which tool and why, not just a line number. */
     private fun report(problems: List<String>) {
         problems.forEach { println("action contract: $it") }
-        assertTrue("${problems.size} action-contract problems:
-" + problems.joinToString("\n"), problems.isEmpty())
+        val summary = problems.joinToString(separator = "\n", prefix = "${problems.size} action-contract problems:\n")
+        assertTrue(summary, problems.isEmpty())
     }
 }
