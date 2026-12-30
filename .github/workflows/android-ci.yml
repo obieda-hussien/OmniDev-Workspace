@@ -45,6 +45,8 @@ jobs:
 
       - name: Validate English project text and tool/skill catalog
         run: python3 scripts/check_project_language.py
+      - name: Check the action catalog
+        run: python3 scripts/action_catalog.py --check
 
       - name: Verify documentation-only product knowledge
         run: |
