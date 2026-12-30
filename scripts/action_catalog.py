@@ -111,13 +111,34 @@ def flavor(path: Path) -> str:
     return parts[2] if len(parts) > 3 and parts[0] == 'app' and parts[1] == 'src' else 'main'
 
 
-def provider(source: str, offset: int) -> str:
-    """The object that declares this tool, fully qualified, so the test needs no list of its own."""
+def provider(source: str, offset: int) -> str | None:
+    """The innermost object whose body declares this tool, fully qualified, so the test needs no list of its own."""
     package = re.search(r'^package\s+([\w.]+)', source, re.M)
     if not package:
         raise ValueError('A provider file without a package')
-    owners = [(m.start(), m.group(1)) for m in re.finditer(r'\bobject\s+(\w+)', source) if m.start() < offset]
-    return f'{package.group(1)}.{owners[-1][1]}' if owners else None
+    candidates = []
+    for match in re.finditer(r'\bobject\s+(\w+)', source):
+        opening = source.find('{', match.end())
+        if opening < 0:
+            continue
+        depth = 0
+        for index in range(opening, len(source)):
+            if source[index] == '{':
+                depth += 1
+            elif source[index] == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+        if opening < offset < index:
+            body = source[opening:index]
+            declares = bool(re.search(r'fun\s+(getToolDefinitions|getDefinitions|getToolDefs|definitions|definition)\s*\(', body))
+            candidates.append((index - opening, declares, match.group(1)))
+    if not candidates:
+        return None
+    # Innermost block that declares definitions; a nested helper without them is not the provider.
+    declaring = [c for c in candidates if c[1]]
+    chosen = min(declaring or candidates, key=lambda c: c[0])
+    return f'{package.group(1)}.{chosen[2]}'
 
 
 def inventory() -> dict[str, dict]:
