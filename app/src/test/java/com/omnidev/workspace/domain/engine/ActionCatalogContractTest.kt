@@ -2,6 +2,7 @@ package com.omnidev.workspace.domain.engine
 
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.tools.ToolDefinition
+import com.omnidev.workspace.data.tools.ToolParameter
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -89,17 +90,27 @@ class ActionCatalogContractTest {
         return built
     }
 
+    /** A value the parameter's own schema accepts, so a refusal is about the action and not about this placeholder. */
+    private fun value(parameter: ToolParameter): String = when {
+        parameter.allowedValues.isNotEmpty() -> parameter.allowedValues.first()
+        parameter.type.lowercase() in setOf("integer", "number") -> "1"
+        parameter.type.lowercase() == "boolean" -> "true"
+        parameter.type.lowercase() == "object" -> "{}"
+        parameter.type.lowercase() == "array" -> "[]"
+        else -> "x"
+    }
+
     /** The parameters every action of this tool needs, which are part of the call shape rather than of an action. */
     private fun shared(definition: ToolDefinition): Map<String, String> =
         definition.parameters
             .filter { it.required && it.requiredForActions.isEmpty() && it.name != "action" }
-            .associate { it.name to "x" }
+            .associate { it.name to value(it) }
 
     /** The parameters this action needs, so a valid call for it can be built and a control call can leave one out. */
     private fun own(definition: ToolDefinition, action: String): Map<String, String> =
         definition.parameters
             .filter { it.name != "action" && it.requiredForActions.contains(action) }
-            .associate { it.name to "x" }
+            .associate { it.name to value(it) }
 
     private fun call(tool: String, action: String, arguments: Map<String, String>) =
         ToolCall("walk", tool, mapOf("action" to action) + arguments)
