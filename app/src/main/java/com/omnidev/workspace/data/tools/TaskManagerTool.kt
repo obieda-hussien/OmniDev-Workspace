@@ -64,19 +64,23 @@ object TaskManagerTool {
                     type = "string",
                     description = "Action: 'create' | 'list' | 'update' | 'complete' | " +
                         "'delete' | 'search' | 'stats'",
-                    required = true
+                    required = true,
+                    // The when-branch in executeTool is this list; it lowercases the action before matching.
+                    allowedValues = listOf("create", "list", "update", "complete", "delete", "search", "stats")
                 ),
                 ToolParameter(
                     name = "id",
                     type = "string",
                     description = "Task ID (required for update, complete, delete)",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("update", "complete", "delete")
                 ),
                 ToolParameter(
                     name = "title",
                     type = "string",
                     description = "Task title (required for create; optional for update)",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("create")
                 ),
                 ToolParameter(
                     name = "description",
@@ -112,7 +116,8 @@ object TaskManagerTool {
                     name = "query",
                     type = "string",
                     description = "Search query (for 'search' action)",
-                    required = false
+                    required = false,
+                    requiredForActions = listOf("search")
                 ),
                 ToolParameter(
                     name = "filter_status",
