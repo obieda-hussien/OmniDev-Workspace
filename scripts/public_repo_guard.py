@@ -226,6 +226,12 @@ def trusted_admin_delivery_workflow(rel: str, text: str) -> bool:
     the copilot environment, it may declare only the two Telegram secrets, and anything else in
     the file that reaches for a secret makes the whole workflow untrusted.
 
+    The condition is main-only, without the cancelled-build exclusion it used to carry: a
+    cancellation that lands after the Admin job finished leaves a built APK behind (0.1.2750), so
+    what decides a delivery is the artifact, not the run's conclusion. The send step must stay
+    gated on the kept APK, so a delivery with nothing to send ends as a warning instead of running
+    on an empty path.
+
     The environment name is required as a shape constraint, not as a protection: `copilot` has no
     protection rules, so it stops nothing on its own. It is here so that a second delivery path
     cannot appear without this function changing and being read.
@@ -238,7 +244,8 @@ def trusted_admin_delivery_workflow(rel: str, text: str) -> bool:
         "    types: [completed]",
         "    branches: [main]",
         "    environment: copilot",
-        "    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}",
+        "    if: ${{ github.event.workflow_run.head_branch == 'main' }}",
+        "        if: steps.manifest.outputs.apk != ''",
     )
     lines = text.splitlines()
     if not all(line in lines for line in required_lines):

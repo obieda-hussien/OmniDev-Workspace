@@ -35,10 +35,14 @@ jobs:
     # there undelivered. Whether the APK exists is what decides a delivery, and the download below
     # is where that is answered, in its own words.
     #
-    # Cancelled builds are the exception: a push to main cancels the build in flight, and that build
-    # never had an APK to keep. Firing for it produced a red delivery run per push, which says
-    # nothing the build's own status does not and buries a real delivery failure.
-    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled' }}
+    # Cancelled builds used to be excluded here on the premise that a cancelled build never had an
+    # APK to keep. That premise is false: on 7c33ea81 the Admin job finalized omni-admin-0.1.2750-2750
+    # two seconds before the push of 5be7b198 cancelled the run, so a built, verified, kept APK was
+    # never delivered because of the run's conclusion rather than because of anything about the APK.
+    # The conclusion is not the signal that answers this - the artifact is, and the download below
+    # answers it. A build that kept nothing ends as a warning naming its own conclusion, not as a red
+    # delivery run per push, which is what the exclusion was protecting against.
+    if: ${{ github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # A shape constraint, not a protection: `copilot` carries no protection rules, so this name
@@ -47,6 +51,11 @@ jobs:
     environment: copilot
     steps:
       - name: Download the Admin APK the build kept
+        id: download
+        # Not fatal: a build that kept nothing is the expected case for a cancellation that landed
+        # before the Admin job ran, and the step below turns that into one warning that names the
+        # build's conclusion. A successful build that kept nothing is still an error there.
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: omni-admin-*
@@ -60,15 +69,16 @@ jobs:
         shell: bash
         env:
           BUILD_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
         run: |
           set -euo pipefail
-          manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit)"
+          manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit 2>/dev/null || true)"
           if [[ -z "$manifest" ]]; then
             if [[ "$BUILD_CONCLUSION" == "success" ]]; then
               echo "::error::The build succeeded and kept no delivery manifest. Its artifacts say whether the Admin APK job ran at all."
               exit 1
             fi
-            echo "::warning::The build finished as $BUILD_CONCLUSION and kept no Admin APK, so there is nothing to deliver. The build run carries the reason."
+            echo "::warning::The build finished as $BUILD_CONCLUSION and kept no Admin APK (artifact download: ${DOWNLOAD_OUTCOME:-unknown}), so there is nothing to deliver. The build run carries the reason."
             exit 0
           fi
           apk="$(find "$RUNNER_TEMP/admin" -name '*.apk' -print -quit)"
@@ -93,6 +103,9 @@ jobs:
           echo "Kept APK verified: $local_size bytes, SHA-256 $sha"
 
       - name: Send the Admin APK to the configured Telegram chat
+        # The manifest step ends a delivery that has nothing to send; without this the send step
+        # would still run, with an empty path, and fail on a delivery that was correctly skipped.
+        if: steps.manifest.outputs.apk != ''
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
