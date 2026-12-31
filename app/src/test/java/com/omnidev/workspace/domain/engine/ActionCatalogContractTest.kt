@@ -238,6 +238,30 @@ class ActionCatalogContractTest {
         report(problems)
     }
 
+    /**
+     * The contradiction that makes every other check in this file quiet: `required` defaults to true, so a parameter
+     * declared with `requiredForActions` and no `required = false` is required for every action, and the conditional
+     * list beside it says nothing. Preflight then refuses each action for the other actions' parameters, so the tool
+     * refuses the calls it accepted before the conversion - and this file's own walks only see it as a wall of
+     * refusals. Read every definition the catalog names a provider for, including the entries its `needs=` line keeps
+     * out of the walk, so the check reaches a tool before it is converted rather than after. A tool declared inline in
+     * a manager class has no provider to name and stays out of reach; its `needs=` line is where that is written.
+     */
+    @Test fun `a parameter required for every action does not also name the actions it is for`() {
+        val definitions = definitions(inventory())
+        val problems = mutableListOf<String>()
+        for ((tool, definition) in definitions) {
+            for (parameter in definition.parameters) {
+                if (parameter.required && parameter.requiredForActions.isNotEmpty()) {
+                    problems += "$tool declares ${parameter.name} required for every action and also limits it to " +
+                        "${parameter.requiredForActions.joinToString()}; add required = false so the limit means something"
+                }
+            }
+        }
+        assertTrue("no definitions were read", definitions.isNotEmpty())
+        report(problems)
+    }
+
     /** Every problem in one failure, printed first: a CI log has to say which tool and why, not just a line number. */
     private fun report(problems: List<String>) {
         problems.forEach { println("action contract: $it") }
