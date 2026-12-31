@@ -88,9 +88,6 @@ jobs:
                 candidate="$run"
                 candidate_sha="$(jq -r --arg id "$run" \
                   '.workflow_runs[] | select((.id|tostring) == $id) | .head_sha' <<<"$runs")"
-                # When this artifact appeared, not when its run was created: the artifact is what a
-                # delivery sends, and it can appear long after the run started.
-                artifact_at="$(jq -r '[.artifacts[] | select(.name | startswith("omni-admin-"))] | map(.created_at) | max' <<<"$artifacts")"
                 break
               fi
             done
@@ -108,14 +105,16 @@ jobs:
             exit 1
           fi
 
-          # Already sent? Two read-only facts answer it, and neither is a delivery run's own
-          # head_sha - a workflow_run execution is labelled with the default branch at trigger time,
-          # not with the build it followed, so matching on that can both miss a send and skip one.
-          #
-          #  1. The marker a delivery leaves, named for the build run whose APK it sent.
-          #  2. For APKs kept before markers existed: whether this artifact appeared after the last
-          #     successful delivery started. An artifact that appeared later has not been sent; one
-          #     that appeared earlier was covered by that delivery.
+          # Already sent? Only the marker answers that, and it names the build run whose APK was
+          # sent. Two earlier attempts at a compatibility rule for APKs kept before markers existed
+          # were both wrong, and wrong in the direction that loses an APK:
+          #   - a delivery run's own head_sha is the default branch at trigger time, not the build it
+          #     followed, so it can miss a send and it can skip one;
+          #   - an artifact kept before some successful delivery started proves nothing about which
+          #     build that delivery sent, so it can mark an unsent APK as sent for good.
+          # So there is no compatibility rule. The cost is that an APK delivered before markers
+          # existed can be sent one more time, at most once, and only until the first build under
+          # this workflow delivers. A duplicate is recoverable; an APK that is never sent is not.
           marker="delivered-build-$candidate"
           marker_hit="$(curl --silent --show-error --fail "${auth[@]}" \
             "$api/actions/artifacts?name=$marker&per_page=1" | jq -r '.total_count')" || {
@@ -124,17 +123,6 @@ jobs:
             }
           if [[ "$marker_hit" -gt 0 ]]; then
             echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and it has already been delivered. Nothing to send."
-            exit 0
-          fi
-
-          last_delivery="$(curl --silent --show-error --fail "${auth[@]}" \
-            "$api/actions/workflows/admin-delivery.yml/runs?per_page=50" \
-            | jq -r '[.workflow_runs[] | select(.conclusion == "success")] | map(.run_started_at) | max // ""')" || {
-              echo "::error::Could not read the delivery history, so whether this APK was already sent is unknown. Nothing was delivered."
-              exit 1
-            }
-          if [[ -n "$last_delivery" && "$artifact_at" < "$last_delivery" ]]; then
-            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate), kept at $artifact_at, before the last successful delivery started at $last_delivery. It has already been sent; nothing to send."
             exit 0
           fi
 
