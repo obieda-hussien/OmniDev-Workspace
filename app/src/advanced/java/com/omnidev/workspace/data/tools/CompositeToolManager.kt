@@ -463,9 +463,14 @@ class CompositeToolManager(
             parameters = listOf(
                 ToolParameter(name = "action", type = "string",
                     description = "One of: execute_workflow, list_workflows, get_statistics, get_patterns",
-                    required = true),
+                    required = true,
+                    // These four are every branch the dispatch has.
+                    allowedValues = listOf(
+                        "execute_workflow", "list_workflows", "get_statistics", "get_patterns"
+                    )),
                 ToolParameter(name = "workflow_id", type = "string",
-                    description = "Workflow ID to execute (required for execute_workflow)", required = false)
+                    description = "Workflow ID to execute (required for execute_workflow)", required = false,
+                    requiredForActions = listOf("execute_workflow"))
             )
         ))
 
@@ -1427,7 +1432,10 @@ class CompositeToolManager(
             // ── Intelligent Automation tool ──
             "intelligent_automation" -> {
                 val action = arguments["action"] ?: return missingArg("action")
-                when (action) {
+                // Lowercased and trimmed so the dispatch accepts what the declared list accepts:
+                // preflight normalises the action before checking it, and every other tool dispatches
+                // on the same form.
+                when (action.lowercase().trim()) {
                     "execute_workflow" -> {
                         val wfId = arguments["workflow_id"] ?: return missingArg("workflow_id")
                         val result = IntelligentAutomationEngine.executeWorkflow(wfId)
