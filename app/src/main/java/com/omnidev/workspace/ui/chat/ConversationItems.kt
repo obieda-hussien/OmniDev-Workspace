@@ -83,8 +83,10 @@ internal fun LazyListScope.conversationItems(
 private fun AgentWorkingStatus(statusFlow: StateFlow<String?>?, fallback: String?) {
     val flow = statusFlow ?: remember(fallback) { MutableStateFlow(fallback) }
     val liveLabel = flow.collectAsStateWithLifecycle().value
-    val fallbackBase = fallback?.substringBefore(" · step ")
-    val liveBase = liveLabel?.substringBefore(" · step ")
+    // Compared on the label, not on the whole line: the counter changes every tick, so a whole-line
+    // comparison would call every live line stale and freeze the clock at the fallback snapshot.
+    val fallbackBase = fallback?.let(AgentStatusText::base)
+    val liveBase = liveLabel?.let(AgentStatusText::base)
     // Ignore a stale agent clock when another run path owns the current UI status.
     val label = if (liveLabel != null && liveBase == fallbackBase) liveLabel
         else fallback ?: "Omni is thinking…"
