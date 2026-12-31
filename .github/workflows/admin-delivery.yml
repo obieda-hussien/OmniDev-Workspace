@@ -282,6 +282,11 @@ jobs:
           echo "Admin APK delivered privately via Telegram in ${mode} mode; verified ${remote_size} bytes; built from ${sha} (build run ${SOURCE_RUN}); the build run keeps a copy as its artifact."
 
       - name: Record that this build was delivered
+        # Only when there is a build to record. A wake that resolves nothing - the newest APK is
+        # already delivered, or no build kept one - leaves the resolve outputs empty, and this step
+        # used to run anyway and upload a marker named exactly "delivered-build-". It matched
+        # nothing, so it was harmless, but it is junk that reads like a real record.
+        if: steps.resolve.outputs.run != ''
         # The marker the next delivery reads, so a wake that resolves this same build does not send
         # it twice. It names the build run, not the commit: two builds of one commit are two APKs.
         shell: bash
@@ -297,6 +302,8 @@ jobs:
           cat "$RUNNER_TEMP/marker/delivered.json"
 
       - name: Keep the delivery marker
+        # The same condition, so the artifact this uploads always names a real build run.
+        if: steps.resolve.outputs.run != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: delivered-build-${{ steps.resolve.outputs.run }}
