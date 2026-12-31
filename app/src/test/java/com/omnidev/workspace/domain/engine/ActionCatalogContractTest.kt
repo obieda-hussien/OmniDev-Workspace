@@ -275,9 +275,13 @@ class ActionCatalogContractTest {
             val declared = definition.parameters
                 .firstOrNull { it.name == "action" || it.name == "operation" }?.allowedValues.orEmpty()
             if (declared.isEmpty()) continue
+            // Compared the way preflight compares them: the action a call carries is trimmed and lowercased before
+            // it is matched against `requiredForActions`, and `allowedValues` is matched ignoring case. A tool that
+            // writes `READ` in one list and `read` in the other works at runtime, so it must not fail here.
+            val runtimeForm = declared.map { it.trim().lowercase() }.toSet()
             for (parameter in definition.parameters) {
                 for (action in parameter.requiredForActions) {
-                    if (action !in declared) {
+                    if (action.trim().lowercase() !in runtimeForm) {
                         problems += "$tool requires ${parameter.name} for '$action', which it never declares; " +
                             "declared: ${declared.joinToString()}"
                     }
