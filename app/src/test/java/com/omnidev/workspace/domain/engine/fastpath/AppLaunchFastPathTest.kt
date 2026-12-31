@@ -50,7 +50,8 @@ class AppLaunchFastPathTest {
             InstalledApp("com.example.youtube", "YouTube")
         )
         assertNull(AppLaunchFastPath.resolve("open YouTube", twoYouTubes))
-        assertNull(AppLaunchFastPath.resolve("open You", installed + InstalledApp("com.you.other", "You")))
+        val twoYous = listOf(InstalledApp("com.you.one", "You"), InstalledApp("com.you.two", "You"))
+        assertNull(AppLaunchFastPath.resolve("open You", twoYous))
     }
 
     @Test

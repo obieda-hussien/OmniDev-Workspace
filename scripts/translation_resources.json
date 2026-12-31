@@ -1,10 +1,10 @@
 {
-  "app/src/main/res/values-ar/strings_runtime_copy.xml": {
-    "sha256": "8e6ce3ad3d738aefa842f27aabec0a86b034009d313f4d7a058b696f2004af41",
-    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops."
-  },
   "app/src/main/res/values-ar/strings_run_status.xml": {
-    "sha256": "ba13548c96ef84a00517c3ad33c66f4f01ad242cdd9c10328c99f9a17d400f14",
-    "purpose": "Arabic labels for the run ending shown beside a conversation title in the history drawer and the thread header."
+    "purpose": "Arabic labels for the run ending shown beside a conversation title in the history drawer and the thread header.",
+    "sha256": "ba13548c96ef84a00517c3ad33c66f4f01ad242cdd9c10328c99f9a17d400f14"
+  },
+  "app/src/main/res/values-ar/strings_runtime_copy.xml": {
+    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops.",
+    "sha256": "263310e3112f9cd94091bd0bdc30727e837ace38443d1de61426689abdf8bb50"
   }
 }

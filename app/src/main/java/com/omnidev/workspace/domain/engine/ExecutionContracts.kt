@@ -152,6 +152,11 @@ sealed class AgentEvent {
          */
         val factCheckSkipped: Boolean = false,
         /**
+         * The runtime resolved this turn and performed it without a model call, so the run's row says
+         * "no model call" instead of counting zero of something it never asked for.
+         */
+        val localOnly: Boolean = false,
+        /**
          * Set when the task ledger could not record what this run did. The answer still stands, but the
          * run is not clean and the conversation has to say so where he reads the counts.
          */

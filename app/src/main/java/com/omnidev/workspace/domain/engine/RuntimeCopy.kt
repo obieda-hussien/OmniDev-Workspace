@@ -101,6 +101,7 @@ object RuntimeCopy {
         }
         is RuntimeNotice.CeilingReached -> ceilingEnglish(notice.used, notice.phase, notice.reason)
         is RuntimeNotice.PlanningFailed -> planningEnglish(notice.cause, notice.detail)
+        is RuntimeNotice.AppOpened -> "Opened ${notice.app}."
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.DraftKept -> DRAFT_KEPT
         RuntimeNotice.UserAction -> USER_ACTION
@@ -130,6 +131,7 @@ object RuntimeCopy {
         is RuntimeNotice.ToolFailure ->
             listOfNotNull(notice.subject, notice.detail).joinToString(": ").ifBlank { "a step failed" }
         is RuntimeNotice.Exhausted -> notice.lastFailure?.let(::stepEnglish) ?: "the recovery budget was spent"
+        is RuntimeNotice.AppOpened -> notice.app
         RuntimeNotice.UserAction -> "Android is waiting for the user"
         RuntimeNotice.Authentication -> "a connected account needs a sign-in"
         RuntimeNotice.Unavailable -> "a remote service answered with a temporary error"

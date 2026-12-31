@@ -69,6 +69,12 @@ sealed class RuntimeNotice {
         }
     }
 
+    /**
+     * The runtime opened an app on a bare "open X" command, without a model call. [app] is the
+     * label the person sees in their app drawer, which is the name they used.
+     */
+    data class AppOpened(val app: String) : RuntimeNotice()
+
     /** A mutation may or may not have happened. */
     data object Uncertain : RuntimeNotice()
 

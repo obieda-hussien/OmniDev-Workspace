@@ -13,6 +13,8 @@ import com.omnidev.workspace.data.model.MessageRole
 import com.omnidev.workspace.data.model.ModelTier
 import com.omnidev.workspace.data.model.ToolCall
 import com.omnidev.workspace.data.model.ToolCallResult
+import com.omnidev.workspace.domain.engine.fastpath.AppLaunchFastPath
+import com.omnidev.workspace.domain.engine.fastpath.InstalledLauncherApps
 import com.omnidev.workspace.data.tools.SearchFallbackRun
 import com.omnidev.workspace.data.tools.ToolDefinition
 import com.omnidev.workspace.data.tools.TOOL_IMAGE_UNSUPPORTED
@@ -577,6 +579,62 @@ When improving: keep every other sentence, the structure, the language and the l
             send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
                 CeilingReason.of(evidenceLedger.fin.planningFailure(), null, null)))
             return@channelFlow
+        }
+
+        // A bare "open X" names one action and one target, so it needs no provider request. The call
+        // goes through the same batch boundary a model's call goes through, which is what keeps the
+        // confirmation gate, the refusal ledger, the invocation row and the finish gate in the path.
+        // Anything else - a compound request, a question, an app that is not installed, a name that
+        // fits more than one app - falls through untouched and costs exactly what it cost before.
+        if (workerPersona == null && steering == null && !mentionFocus.active && userAttachments.isEmpty() &&
+            runIdentity?.resume == null && runIdentity?.forceFinishProtocol != true && toolAccessMode != "DISABLED" &&
+            "app_manager_tool" !in disabledToolNames && runCatalog.isPermitted("app_manager_tool") &&
+            AppLaunchFastPath.bareAppName(userMessage) != null
+        ) {
+            val installed = InstalledLauncherApps.read(com.omnidev.workspace.OmniDevApp.instance.applicationContext)
+            val packageName = AppLaunchFastPath.resolve(userMessage, installed)
+            if (packageName != null) {
+                val label = installed.firstOrNull { it.packageName == packageName }?.label ?: packageName
+                val call = ToolCall(
+                    id = "fastpath-launch",
+                    name = "app_manager_tool",
+                    arguments = mapOf("action" to "launch_app", "packageName" to packageName)
+                )
+                val batch = executeToolBatch(
+                    calls = listOf(call),
+                    beforeAutoToolDispatch = null,
+                    scopePath = scopePath,
+                    allowParallel = false,
+                    definitions = toolDefs,
+                    runCatalog = runCatalog,
+                    invocationMessage = userMessage,
+                    launcherEvidence = LauncherExecutionLedger(routingObjective, routingContext),
+                    runtimeBackends = RuntimeBackendLedger(),
+                    recorder = evidenceLedger.fin.recorder
+                )
+                val result = batch.results.firstOrNull()
+                send(AgentEvent.ToolExecution(call.name, call.arguments, 0))
+                send(AgentEvent.ToolResult(call.name, result?.output.orEmpty(), result?.isError != false, 0,
+                    classification = result?.classification, successfulCallMayHaveSideEffects = result?.isError == false))
+                val language = ConversationLanguage.of(userMessage)
+                // A launch that did not happen is reported as the failure it was, in the same
+                // language and from the same resources, rather than as a success sentence.
+                val reply = if (result != null && !result.isError) {
+                    RuntimeCopy.text(RuntimeNotice.AppOpened(label), language)
+                } else {
+                    RuntimeCopy.text(RuntimeNotice.ToolFailure(label, null, transient = false), language)
+                }
+                phase(AgentExecutionPhase.REPORT, "App launch · no model call")
+                send(AgentEvent.FinalAnswer(
+                    content = reply,
+                    totalIterations = 0,
+                    totalTokensUsed = 0,
+                    conversationHistory = conversationHistory +
+                        ChatMessage(MessageRole.USER, userMessage) + ChatMessage(MessageRole.ASSISTANT, reply),
+                    localOnly = true
+                ))
+                return@channelFlow
+            }
         }
 
         val systemPrompt = AgentPromptCompiler.compile(

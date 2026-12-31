@@ -214,6 +214,11 @@ class RuntimeCopyTest {
     }
 
     @Test
+    fun `an app the runtime opened is named in the sentence`() {
+        assertEquals("Opened YouTube.", RuntimeCopy.english(RuntimeNotice.AppOpened("YouTube")))
+    }
+
+    @Test
     fun `a tool failure sentence is English only when no resources are installed`() {
         val sentence = ToolFailureNotice.sentence("social_media_video", "TOOL_TRANSIENT_FAILURE", "HTTP 503", action = "search_youtube")
 

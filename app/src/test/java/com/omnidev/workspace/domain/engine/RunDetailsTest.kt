@@ -51,6 +51,12 @@ class RunDetailsTest {
         assertEquals("6 model requests · 10 in / 5 out", details.render())
     }
 
+    @Test fun aRunTheRuntimeAnsweredItselfSaysNoModelCall() {
+        // Zero here is the design, not a run that kept no count, so the row says it in words.
+        assertEquals("no model call · 38s", RunDetails(calls = 0, elapsedMs = 38_000, localOnly = true).render())
+        assertEquals("no model call", RunDetails(localOnly = true).render())
+    }
+
     @Test fun aRunWithoutARequestCountFallsBackToCalls() {
         assertEquals("4 model calls", RunDetails(calls = 4).render())
     }
