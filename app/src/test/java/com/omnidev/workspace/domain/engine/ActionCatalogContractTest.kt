@@ -262,6 +262,32 @@ class ActionCatalogContractTest {
         report(problems)
     }
 
+    /**
+     * The same lie in the other direction: a requirement naming an action the tool never declares is a requirement
+     * that can never fire, so the parameter it was meant to guard stays optional for every real action. The declared
+     * list is read from the definition, not from the catalog's text, because five tools build it from an expression
+     * (`listOf(...) + mutations`, an action map's keys) and a literal reading would miss what they resolve to.
+     */
+    @Test fun `an action requirement names only actions the tool declares`() {
+        val definitions = definitions(inventory())
+        val problems = mutableListOf<String>()
+        for ((tool, definition) in definitions) {
+            val declared = definition.parameters
+                .firstOrNull { it.name == "action" || it.name == "operation" }?.allowedValues.orEmpty()
+            if (declared.isEmpty()) continue
+            for (parameter in definition.parameters) {
+                for (action in parameter.requiredForActions) {
+                    if (action !in declared) {
+                        problems += "$tool requires ${parameter.name} for '$action', which it never declares; " +
+                            "declared: ${declared.joinToString()}"
+                    }
+                }
+            }
+        }
+        assertTrue("no definitions were read", definitions.isNotEmpty())
+        report(problems)
+    }
+
     /** Every problem in one failure, printed first: a CI log has to say which tool and why, not just a line number. */
     private fun report(problems: List<String>) {
         problems.forEach { println("action contract: $it") }
