@@ -25,9 +25,9 @@ class PlanDeferralTest {
     }
 
     @Test
-    fun `a reason to plan that is not the list still counts`() {
-        val identity = RunIdentity(acceptance = parts, acceptanceIsPlan = true)
-        // An ordered workflow in the objective is its own reason to plan, whatever the list says.
-        assertTrue(FinishRuntime.defersPlan("first open the settings then turn off wifi then take a screenshot", identity))
+    fun `a resumed run never defers its plan`() {
+        // A resume restores the plan it already had; nothing here decides a new one.
+        val identity = RunIdentity(acceptance = parts, resume = emptyList())
+        assertFalse(FinishRuntime.defersPlan("do the thing", identity))
     }
 }
