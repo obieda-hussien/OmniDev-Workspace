@@ -1344,14 +1344,14 @@ class ChatViewModel(
                         _uiState.update { it.copy(agentStatus = "🧠 Auto-routed → ${resolved.label}") }
                         when (resolved) {
                             OmniMode.CHAT, OmniMode.AUTO -> executeChatMode(executionInput, imageAttachments, sessionId, runId)
-                            OmniMode.AGENT -> if (scope.isNotBlank()) executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId)
+                            OmniMode.AGENT -> if (scope.isNotBlank()) executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId, stepSource = input)
                                 else executeChatMode(executionInput, imageAttachments, sessionId, runId)
                             OmniMode.SWARM -> if (scope.isNotBlank()) executeSwarmMode(executionInput, sessionId, scope, runId)
                                 else executeChatMode(executionInput, imageAttachments, sessionId, runId)
                         }
                     }
                     OmniMode.CHAT -> executeChatMode(executionInput, imageAttachments, sessionId, runId)
-                    OmniMode.AGENT -> executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId)
+                    OmniMode.AGENT -> executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId, stepSource = input)
                     OmniMode.SWARM -> executeSwarmMode(executionInput, sessionId, scope, runId)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -1812,7 +1812,10 @@ class ChatViewModel(
                 }
                 when (target) {
                     OmniMode.CHAT -> executeChatMode(handoffInput, attachments, sessionId, runId)
-                    OmniMode.AGENT -> executeAgentMode(handoffInput, attachments, sessionId, scopePath ?: "/", runId = runId)
+                    // The handoff text carries a checkpoint and a continuation line; the request's own
+                    // list lives in the original message only, so that is what the parts come from.
+                    OmniMode.AGENT -> executeAgentMode(handoffInput, attachments, sessionId, scopePath ?: "/", runId = runId,
+                        stepSource = original.content)
                     OmniMode.SWARM -> executeSwarmMode(handoffInput, sessionId, scopePath ?: "/", runId)
                     OmniMode.AUTO -> Unit
                 }
@@ -1837,7 +1840,9 @@ class ChatViewModel(
         modelRole: com.omnidev.workspace.data.model.ModelRole = com.omnidev.workspace.data.model.ModelRole.AGENT,
         runId: Long,
         enableSteering: Boolean = true,
-        runIdentity: RunIdentity? = null
+        runIdentity: RunIdentity? = null,
+        /** What he typed, before the attachment block was appended: the request's own list lives here. */
+        stepSource: String = input
     ) {
         beginAgentStatusClock(runId)
         runResumed = runIdentity?.resume != null
@@ -1903,7 +1908,11 @@ class ChatViewModel(
                 else if (isLearnedTaskRequest(input)) setOf(IntentClassifier.ToolDomain.DEVICE_CONTROL) else emptySet(),
             preferredToolNames = if (assistantWorkspace == null) emptySet() else flavor.preferredToolNames,
             steering = control,
-            runIdentity = runIdentity ?: RunIdentity(sessionId = sessionId)
+            // The step list is the run's own promise about what it will do. A request that names
+            // its parts gets a step per part; anything else keeps the single generic step.
+            runIdentity = runIdentity ?: com.omnidev.workspace.domain.engine.RequestSteps.of(stepSource).let { parts ->
+                RunIdentity(sessionId = sessionId, acceptance = parts, acceptanceIsPlan = parts.isNotEmpty())
+            }
         ).collect { event ->
             handleAgentEvent(event, sessionId, runId)
             if (event is AgentEvent.Error) {

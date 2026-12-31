@@ -76,7 +76,7 @@ class RunEndingTest {
             "Stopped at the call ceiling: this run used all 3 provider requests it was allowed. " +
                 "The request it could not make was the one for the turn. " +
                 "What is above is what it finished; nothing after this point was attempted.",
-            RunEnding.ceilingReport(3, "the turn", CeilingReason.of(null, null, "   "))
+            RunEnding.ceilingReport(3, "the turn", CeilingReason.of(null, null, null))
         )
     }
 

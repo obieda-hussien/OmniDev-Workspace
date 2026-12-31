@@ -75,6 +75,12 @@ sealed class RuntimeNotice {
      */
     data class AppOpened(val app: String) : RuntimeNotice()
 
+    /**
+     * The run stopped on one part of the request. [part] is that part in the person's own words when
+     * the request named it, and null when the runtime has no honest name for it.
+     */
+    data class UnfinishedStep(val part: String?) : RuntimeNotice()
+
     /** A mutation may or may not have happened. */
     data object Uncertain : RuntimeNotice()
 

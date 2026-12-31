@@ -23,16 +23,22 @@ sealed interface CeilingReason {
     /** The last step's failure, as the notice it already is, so it words itself in each language. */
     data class LastStep(val notice: RuntimeNotice) : CeilingReason
 
+    /** The step the run was on when it stopped moving, as the notice that words itself per language. */
+    data class UnfinishedStep(val notice: RuntimeNotice.UnfinishedStep) : CeilingReason
+
     /** The last thing the run refused to accept from the model. */
     data class AnswerRefused(val subject: String) : CeilingReason
 
     companion object {
-        fun of(planningDiagnostic: String?, stepNotice: RuntimeNotice?, lastRejection: String?): CeilingReason? =
-            listOfNotNull(
-                text(planningDiagnostic)?.let(::Planning),
-                stepNotice?.let(::LastStep),
-                text(lastRejection)?.let(::AnswerRefused),
-            ).firstOrNull()
+        fun of(
+            planningDiagnostic: String?,
+            stepNotice: RuntimeNotice?,
+            refusal: CeilingReason?,
+        ): CeilingReason? = listOfNotNull(
+            text(planningDiagnostic)?.let(::Planning),
+            stepNotice?.let(::LastStep),
+            refusal,
+        ).firstOrNull()
 
         private fun text(value: String?): String? =
             value?.trim()?.takeIf { it.isNotEmpty() }?.take(200)

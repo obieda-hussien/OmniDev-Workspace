@@ -720,9 +720,9 @@ When improving: keep every other sentence, the structure, the language and the l
             send(AgentEvent.SteeringApplied(revision))
         }
 
-        // The last thing the finish gate refused to accept. It is the run's own reason when a turn keeps
-        // producing answers it will not publish, and the ceiling ending needs it if the budget runs out.
-        var lastRejection: String? = null
+        // The last thing the finish gate refused to accept, as a kind and its knowledge rather than a
+        // sentence: the ceiling ending words it in the conversation's own language.
+        var lastRefusal: CeilingReason? = null
         // A repeat of the same failing call is not a second attempt, and it must not buy another turn.
         val repeatFailures = RepeatFailureGuard()
         while (iteration < config.maxIterations) {
@@ -822,7 +822,7 @@ When improving: keep every other sentence, the structure, the language and the l
             } catch (cap: ProviderRequestCeilingReached) {
                 evidenceLedger.fin.releaseTask()
                 send(AgentEvent.CeilingReached(cap.ceiling, cap.used, cap.phase,
-                    CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection)))
+                    CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRefusal)))
                 return@channelFlow
             }
             requestPhase = "the turn"
@@ -880,7 +880,7 @@ When improving: keep every other sentence, the structure, the language and the l
                     requestBegan = requestBegan, observedOutputChars = observedOutputChars,
                     steering = steering, revision = revision, brain = brain,
                     onEvent = { send(it) },
-                    reason = { CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRejection) },
+                    reason = { CeilingReason.of(evidenceLedger.fin.planningFailure(), stepOutcome.notice, lastRefusal) },
                     onCeiling = { evidenceLedger.fin.releaseTask() }
                 )
             } catch (redirected: RunRedirected) {
@@ -923,7 +923,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 stepOutcome.notice, stepOutcome.earlierWorkKept, ConversationLanguage.of(userMessage)
             )
             if (stepRecovery != null) {
-                lastRejection = stepRecovery.guidance
+                lastRefusal = stepRecovery.reason
                 val terminal = stepRecovery.outcome
                 if (terminal != null) {
                     endStepRecovery(terminal, brain)
@@ -946,7 +946,7 @@ When improving: keep every other sentence, the structure, the language and the l
             // Stable ids + runtime decision on finish_task (never executed as an ordinary tool).
             val modelStep = evidenceLedger.fin.afterModel(response)
             if (modelStep.rejected) {
-                lastRejection = modelStep.append.joinToString(" ") { it.content }
+                lastRefusal = CeilingReason.AnswerRefused(modelStep.append.joinToString(" ") { it.content })
                 messages += modelStep.append
                 continue
             }
@@ -1033,7 +1033,7 @@ When improving: keep every other sentence, the structure, the language and the l
                 }
                 val finalStep = evidenceLedger.fin.beforePublish(response, runtimeBackends.hasBlocks())
                 if (finalStep.rejected) {
-                    lastRejection = finalStep.append.joinToString(" ") { it.content }
+                    lastRefusal = CeilingReason.AnswerRefused(finalStep.append.joinToString(" ") { it.content })
                     messages += finalStep.append
                     if (planProgress.onTurn(evidenceLedger.fin.openPlanStep())) {
                         val step = planProgress.step() ?: "the open plan step"

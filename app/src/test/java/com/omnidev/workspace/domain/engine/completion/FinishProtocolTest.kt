@@ -316,6 +316,8 @@ class FinishProtocolTest {
         val partial = r.finish("status" to "completed", "summary" to "done", "criteria" to "A1 => c1")
         assertTrue(partial is GateResult.Reject)
         assertTrue((partial as GateResult.Reject).feedback.contains("A2"))
+        // The part is named, not just numbered: "A2 has no evidence" sends the reader looking up which part A2 was.
+        assertTrue((partial as GateResult.Reject).feedback.contains("unit test added"))
         r.run("c2", "run_terminal", mapOf("action" to "exec"), "tests passed")
         val full = r.finish("status" to "completed", "summary" to "done", "criteria" to "A1 => c1\nA2 => c2")
         assertTrue(full is GateResult.Publish && full.report.verified)

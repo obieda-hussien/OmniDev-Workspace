@@ -214,6 +214,16 @@ class RuntimeCopyTest {
     }
 
     @Test
+    fun `a step the run did not finish is named, in his words and with no counters`() {
+        val named = RuntimeCopy.english(RuntimeNotice.UnfinishedStep("take a screenshot"))
+        assertEquals("I stopped at: take a screenshot. What came before it is kept.", named)
+        assertFalse(named.contains("Recovery"))
+        assertFalse(named.contains("step 2"))
+        val unnamed = RuntimeCopy.english(RuntimeNotice.UnfinishedStep(null))
+        assertEquals("I stopped before finishing that step. What already finished is kept.", unnamed)
+    }
+
+    @Test
     fun `an app the runtime opened is named in the sentence`() {
         assertEquals("Opened YouTube.", RuntimeCopy.english(RuntimeNotice.AppOpened("YouTube")))
     }

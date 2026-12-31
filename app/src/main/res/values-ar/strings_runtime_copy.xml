@@ -55,4 +55,8 @@
     <string name="runtime_planning_unknown_effect">نتيجة خطوة سابقة لسه مش معروفة، فالخطة ما تتبنيش</string>
     <string name="runtime_planning_other">التخطيط خلص من غير خطة تتنفذ</string>
     <string name="runtime_app_opened">فتحت %1$s.</string>
+    <string name="runtime_unfinished_step">وقفت قبل ما أخلّص الخطوة دي. اللي خلص محفوظ.</string>
+    <string name="runtime_unfinished_step_named">وقفت عند: %1$s. اللي قبله محفوظ.</string>
+    <string name="runtime_ceiling_reason_unfinished">وقف عند: %1$s</string>
+    <string name="runtime_ceiling_reason_unfinished_part">الخطوة اللي كان فيها</string>
 </resources>

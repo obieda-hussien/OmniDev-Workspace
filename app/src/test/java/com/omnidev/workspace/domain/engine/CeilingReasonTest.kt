@@ -15,26 +15,33 @@ class CeilingReasonTest {
     @Test fun `planning's own diagnostic comes first`() {
         assertEquals(
             CeilingReason.Planning("MALFORMED_JSON"),
-            CeilingReason.of("MALFORMED_JSON", RuntimeNotice.ToolFailure("open_app", "not installed", false), "a draft")
+            CeilingReason.of("MALFORMED_JSON", RuntimeNotice.ToolFailure("open_app", "not installed", false), CeilingReason.AnswerRefused("a draft"))
         )
     }
 
     @Test fun `a step failure is the reason when planning had none`() {
         assertEquals(
             CeilingReason.LastStep(RuntimeNotice.ToolFailure("open_app", "not installed", false)),
-            CeilingReason.of(null, RuntimeNotice.ToolFailure("open_app", "not installed", false), "a draft")
+            CeilingReason.of(null, RuntimeNotice.ToolFailure("open_app", "not installed", false), CeilingReason.AnswerRefused("a draft"))
         )
     }
 
     @Test fun `the last refused answer is the reason when nothing else is set`() {
         assertEquals(
             CeilingReason.AnswerRefused("the finish gate wanted evidence"),
-            CeilingReason.of("  ", null, "the finish gate wanted evidence")
+            CeilingReason.of("  ", null, CeilingReason.AnswerRefused("the finish gate wanted evidence"))
         )
     }
 
     @Test fun `a run that knows nothing says nothing`() {
-        assertNull(CeilingReason.of(null, null, "   "))
+        assertNull(CeilingReason.of(null, null, null))
+    }
+
+    @Test fun `a stalled step is the reason, and it carries the part in the person's words`() {
+        val stalled = CeilingReason.UnfinishedStep(RuntimeNotice.UnfinishedStep("take a screenshot"))
+        assertEquals(stalled, CeilingReason.of(null, null, stalled))
+        // The ending words it in the conversation's language; the reason itself carries no sentence.
+        assertEquals("it stopped at: take a screenshot", RuntimeCopy.ceilingReasonEnglish(stalled))
     }
 
     @Test fun `a spent recovery budget still names the tool that failed`() {

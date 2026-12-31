@@ -35,6 +35,11 @@ internal object AndroidRuntimeText {
             context.getString(R.string.runtime_ceiling_reason_planning, reason.detail.take(DETAIL_LIMIT))
         is CeilingReason.AnswerRefused ->
             context.getString(R.string.runtime_ceiling_reason_refused_answer, reason.subject.take(DETAIL_LIMIT))
+        is CeilingReason.UnfinishedStep ->
+            context.getString(
+                R.string.runtime_ceiling_reason_unfinished,
+                reason.notice.part ?: context.getString(R.string.runtime_ceiling_reason_unfinished_part)
+            )
         is CeilingReason.LastStep ->
             context.getString(R.string.runtime_ceiling_reason_step, stepText(context, reason.notice))
     }
@@ -123,6 +128,9 @@ internal object AndroidRuntimeText {
                 }
             )
             is RuntimeNotice.AppOpened -> localized.getString(R.string.runtime_app_opened, notice.app)
+            is RuntimeNotice.UnfinishedStep -> notice.part?.takeIf { it.isNotBlank() }?.let {
+                localized.getString(R.string.runtime_unfinished_step_named, it)
+            } ?: localized.getString(R.string.runtime_unfinished_step)
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
             RuntimeNotice.DraftKept -> localized.getString(R.string.runtime_draft_kept)
             RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)

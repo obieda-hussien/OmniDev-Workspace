@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine.completion
 
+import com.omnidev.workspace.domain.engine.CeilingReason
 import com.omnidev.workspace.domain.engine.DeviceWorkflow
 import com.omnidev.workspace.data.brain.EpisodeOutcome
 import com.omnidev.workspace.data.model.ChatMessage
@@ -78,6 +79,11 @@ class FinishRuntime private constructor(
         val guidance: String,
         /** Set when the step cannot be recovered: the run ends on this typed reason. */
         val outcome: TerminalOutcome? = null,
+        /**
+         * The stalled step as a kind and its knowledge, so an ending can name the part that did not
+         * happen in the conversation's own language. Null when this recovery was not about a step.
+         */
+        val reason: CeilingReason? = null,
     )
 
     internal fun recoverStalledStep(
@@ -113,7 +119,12 @@ class FinishRuntime private constructor(
                 return StepRecovery(sentence, outcome = TerminalOutcome.exhausted(lastFailure, sentence))
             }
         }
-        return StepRecovery("Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.")
+        // The model gets the precise English guidance. The person gets the part, in their words.
+        val part = state.unprovenCriteria().firstOrNull() ?: state.taskCriteria.firstOrNull()
+        return StepRecovery(
+            "Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.",
+            reason = CeilingReason.UnfinishedStep(RuntimeNotice.UnfinishedStep(part))
+        )
     }
 
     fun toolSurfaceFocus() = planner?.toolSurfaceFocus()
@@ -288,6 +299,17 @@ class FinishRuntime private constructor(
     }
 
     companion object {
+        /**
+         * Whether this run's plan is deferred to the planner.
+         *
+         * A list the person wrote is already a plan, so its parts must not buy a planning call on
+         * top of the work itself. Every other reason to plan - an ordered workflow in the objective,
+         * a long complex objective - still applies.
+         */
+        internal fun defersPlan(goal: String, identity: RunIdentity): Boolean =
+            identity.resume == null &&
+                PlanningTrigger.complex(goal, identity.acceptance, enumeratedPlan = identity.acceptanceIsPlan)
+
         fun create(
             runIdentity: RunIdentity?, goal: String, signals: IntentClassifier.TaskSignals, isWorker: Boolean,
             toolsAvailable: Boolean, modelId: String, enableModelProfiles: Boolean,
@@ -315,7 +337,7 @@ class FinishRuntime private constructor(
                     redact = SensitiveObservationRedactor::redact,
                     constraintsJson = TaskResumeMetadata.encode(identity, policy, workspaceScope),
                     resumeClaimed = identity.resumeClaimed,
-                    deferInitialPlan = identity.resume == null && PlanningTrigger.complex(goal, identity.acceptance)).also { it.start(goal) }
+                    deferInitialPlan = defersPlan(goal, identity)).also { it.start(goal) }
             } else null
             val runtime = FinishRuntime(identity, profile, policy, contract, contractFor, ledger, state,
                 FinishGate(ledger, state, policy, identity, profile.maxFinishRejections, contract), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)

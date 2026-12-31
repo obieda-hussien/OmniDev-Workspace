@@ -42,6 +42,11 @@ data class RunIdentity(
     val workerId: String? = null,
     /** Checkable acceptance criteria for this run, usually from the coordinator's task. */
     val acceptance: List<String> = emptyList(),
+    /**
+     * True when [acceptance] was read from the request's own enumeration. Those parts are the plan
+     * the person wrote, so the run does not spend a planning call deciding what the plan is.
+     */
+    val acceptanceIsPlan: Boolean = false,
     /** null = decide from task signals. */
     val requireExecution: Boolean? = null,
     /** null = decide from this turn's intent. A resume restores the run's original decision. */
