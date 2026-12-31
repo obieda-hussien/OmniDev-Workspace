@@ -161,7 +161,6 @@ class ToolCatalogContractTest {
          * conversion work, and none may be joined by a new tool.
          */
         val PINNED = listOf(
-            "google_forms_write",
             "termux_bridge"
         )
     }

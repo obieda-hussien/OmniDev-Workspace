@@ -15,16 +15,23 @@ internal object FormsDraftTool {
         description = "Create an unpublished Google Forms draft or delete one exact standalone text question after owner review. No publication, sharing or responses.",
         parameters = listOf(
             ToolParameter("account", "string", "Exact account with Forms draft permission enabled.", required = true),
-            ToolParameter("action", "string", "create_draft (default), or delete_question."),
-            ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters."),
-            ToolParameter("form_id", "string", "Exact form ID for delete_question."),
-            ToolParameter("item_id", "string", "Exact form item ID for delete_question; not the questionId.")
+            // Both actions the dispatch has; absent still means create_draft.
+            ToolParameter("action", "string", "create_draft (default), or delete_question.",
+                allowedValues = listOf("create_draft", "delete_question")),
+            ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters.",
+                requiredForActions = listOf("create_draft")),
+            ToolParameter("form_id", "string", "Exact form ID for delete_question.",
+                requiredForActions = listOf("delete_question")),
+            ToolParameter("item_id", "string", "Exact form item ID for delete_question; not the questionId.",
+                requiredForActions = listOf("delete_question"))
         )
     ))
 
     suspend fun execute(context: Context, args: Map<String, String>, gate: ConfirmationGate?): ToolExecutionResult {
         val account = args["account"]?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        when (args["action"]) {
+        // Normalised once here, so the branch compares the value the declared list accepts.
+        val action = args["action"]?.lowercase(Locale.ROOT)?.trim()
+        when (action) {
             "delete_question" -> return deleteQuestion(context, account, args, gate)
             null, "create_draft" -> Unit
             else -> return ToolExecutionResult("Unknown Forms action.", true, classification = "INVALID_TOOL_ARGUMENTS")
