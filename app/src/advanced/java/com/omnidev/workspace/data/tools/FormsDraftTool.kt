@@ -15,8 +15,10 @@ internal object FormsDraftTool {
         description = "Create an unpublished Google Forms draft or delete one exact standalone text question after owner review. No publication, sharing or responses.",
         parameters = listOf(
             ToolParameter("account", "string", "Exact account with Forms draft permission enabled.", required = true),
-            // Both actions the dispatch has; absent still means create_draft.
-            ToolParameter("action", "string", "create_draft (default), or delete_question.",
+            // Both actions the dispatch has. The schema requires it: the executor's null branch is a
+            // defensive default for internal callers, not something the model may rely on, because
+            // preflight refuses a call without it before the default could apply.
+            ToolParameter("action", "string", "create_draft, or delete_question.",
                 allowedValues = listOf("create_draft", "delete_question")),
             ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters.",
                 required = false, requiredForActions = listOf("create_draft")),
