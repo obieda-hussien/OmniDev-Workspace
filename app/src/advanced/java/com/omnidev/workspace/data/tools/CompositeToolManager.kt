@@ -426,7 +426,9 @@ class CompositeToolManager(
                     "Requires a series_id loaded via the engine.",
             parameters = listOf(
                 ToolParameter(name = "action", type = "string",
-                    description = "One of: forecast, detect_anomalies, analyze_trend", required = true),
+                    description = "One of: forecast, detect_anomalies, analyze_trend", required = true,
+                    // The engine dispatches exactly these three.
+                    allowedValues = listOf("forecast", "detect_anomalies", "analyze_trend")),
                 ToolParameter(name = "series_id", type = "string",
                     description = "ID of the time-series to analyse", required = true),
                 ToolParameter(name = "steps", type = "string",
@@ -1341,7 +1343,9 @@ class CompositeToolManager(
             // ── Predictive Analytics tool ──
             "predictive_analytics" -> {
                 val action = arguments["action"] ?: return missingArg("action")
-                PredictiveAnalyticsEngine.execute(action, arguments)
+                // Normalised like every other tool: the engine matches the raw string, so an
+                // unnormalised "Forecast" would pass the schema and fail inside the engine.
+                PredictiveAnalyticsEngine.execute(action.lowercase().trim(), arguments)
             }
 
             // ── Security Analyzer tool ──
