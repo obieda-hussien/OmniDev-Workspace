@@ -1812,7 +1812,10 @@ class ChatViewModel(
                 }
                 when (target) {
                     OmniMode.CHAT -> executeChatMode(handoffInput, attachments, sessionId, runId)
-                    OmniMode.AGENT -> executeAgentMode(handoffInput, attachments, sessionId, scopePath ?: "/", runId = runId)
+                    // The handoff text carries a checkpoint and a continuation line; the request's own
+                    // list lives in the original message only, so that is what the parts come from.
+                    OmniMode.AGENT -> executeAgentMode(handoffInput, attachments, sessionId, scopePath ?: "/", runId = runId,
+                        stepSource = original.content)
                     OmniMode.SWARM -> executeSwarmMode(handoffInput, sessionId, scopePath ?: "/", runId)
                     OmniMode.AUTO -> Unit
                 }
