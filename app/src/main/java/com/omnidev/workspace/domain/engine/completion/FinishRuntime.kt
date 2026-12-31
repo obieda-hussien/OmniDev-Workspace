@@ -1,5 +1,6 @@
 package com.omnidev.workspace.domain.engine.completion
 
+import com.omnidev.workspace.domain.engine.CeilingReason
 import com.omnidev.workspace.domain.engine.DeviceWorkflow
 import com.omnidev.workspace.data.brain.EpisodeOutcome
 import com.omnidev.workspace.data.model.ChatMessage

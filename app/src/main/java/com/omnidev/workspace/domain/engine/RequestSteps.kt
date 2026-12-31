@@ -51,12 +51,24 @@ object RequestSteps {
         return if (items.size == lines.size) items else emptyList()
     }
 
-    /** One sentence that names its own order: "first X, then Y". */
+    /** One sentence that names its own order: "first X, then Y, then Z". */
     private fun ordered(text: String): List<String> {
         if (text.contains('\n')) return emptyList()
         val opens = OPENS.firstNotNullOfOrNull { it.find(text) } ?: return emptyList()
         val rest = text.substring(opens.range.last + 1)
-        val continues = CONTINUES.firstNotNullOfOrNull { it.find(rest) } ?: return emptyList()
-        return listOf(rest.substring(0, continues.range.first), rest.substring(continues.range.last + 1))
+        // Every continuation marker starts a part: a chain of three must become three steps, not two
+        // with the third buried in the second.
+        val breaks = CONTINUES.flatMap { marker -> marker.findAll(rest).toList() }
+            .sortedBy { it.range.first }
+            .filterIndexed { index, match -> index == 0 || match.range.first > 0 }
+        if (breaks.isEmpty()) return emptyList()
+        val parts = ArrayList<String>()
+        var start = 0
+        breaks.forEach { match ->
+            parts += rest.substring(start, match.range.first)
+            start = match.range.last + 1
+        }
+        parts += rest.substring(start)
+        return parts
     }
 }

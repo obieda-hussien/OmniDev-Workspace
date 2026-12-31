@@ -39,6 +39,11 @@ class RequestStepsTest {
             listOf("افتح الإعدادات", "اقفل الواي فاي"),
             RequestSteps.of("أولاً افتح الإعدادات ثم اقفل الواي فاي")
         )
+        // Every part of the chain, not the first two with the third buried in the second.
+        assertEquals(
+            listOf("open the settings", "turn off wifi", "take a screenshot"),
+            RequestSteps.of("first open the settings, then turn off wifi, then take a screenshot")
+        )
     }
 
     @Test

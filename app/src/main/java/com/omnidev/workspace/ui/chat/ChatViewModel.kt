@@ -1344,14 +1344,14 @@ class ChatViewModel(
                         _uiState.update { it.copy(agentStatus = "🧠 Auto-routed → ${resolved.label}") }
                         when (resolved) {
                             OmniMode.CHAT, OmniMode.AUTO -> executeChatMode(executionInput, imageAttachments, sessionId, runId)
-                            OmniMode.AGENT -> if (scope.isNotBlank()) executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId)
+                            OmniMode.AGENT -> if (scope.isNotBlank()) executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId, stepSource = input)
                                 else executeChatMode(executionInput, imageAttachments, sessionId, runId)
                             OmniMode.SWARM -> if (scope.isNotBlank()) executeSwarmMode(executionInput, sessionId, scope, runId)
                                 else executeChatMode(executionInput, imageAttachments, sessionId, runId)
                         }
                     }
                     OmniMode.CHAT -> executeChatMode(executionInput, imageAttachments, sessionId, runId)
-                    OmniMode.AGENT -> executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId)
+                    OmniMode.AGENT -> executeAgentMode(executionInput, imageAttachments, sessionId, scope, runId = runId, stepSource = input)
                     OmniMode.SWARM -> executeSwarmMode(executionInput, sessionId, scope, runId)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -1837,7 +1837,9 @@ class ChatViewModel(
         modelRole: com.omnidev.workspace.data.model.ModelRole = com.omnidev.workspace.data.model.ModelRole.AGENT,
         runId: Long,
         enableSteering: Boolean = true,
-        runIdentity: RunIdentity? = null
+        runIdentity: RunIdentity? = null,
+        /** What he typed, before the attachment block was appended: the request's own list lives here. */
+        stepSource: String = input
     ) {
         beginAgentStatusClock(runId)
         runResumed = runIdentity?.resume != null
@@ -1905,7 +1907,7 @@ class ChatViewModel(
             steering = control,
             // The step list is the run's own promise about what it will do. A request that names
             // its parts gets a step per part; anything else keeps the single generic step.
-            runIdentity = runIdentity ?: com.omnidev.workspace.domain.engine.RequestSteps.of(input).let { parts ->
+            runIdentity = runIdentity ?: com.omnidev.workspace.domain.engine.RequestSteps.of(stepSource).let { parts ->
                 RunIdentity(sessionId = sessionId, acceptance = parts, acceptanceIsPlan = parts.isNotEmpty())
             }
         ).collect { event ->
