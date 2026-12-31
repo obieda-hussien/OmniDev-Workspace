@@ -1358,9 +1358,10 @@ class CompositeToolManager(
             // ── Security Analyzer tool ──
             "security_analyzer" -> {
                 val ctx = context ?: return missingContext()
-                val action = arguments["action"] ?: return missingArg("action")
-                // Normalised so the dispatch accepts what the declared list accepts.
-                when (action.lowercase().trim()) {
+                // Normalised at the binding, so every branch that compares the action compares the
+                // same value the `when` matched: analyze-vs-quick_scan below is decided by it.
+                val action = arguments["action"]?.lowercase()?.trim() ?: return missingArg("action")
+                when (action) {
                     "analyze", "quick_scan" -> {
                         val pkg = arguments["package_name"] ?: return missingArg("package_name")
                         val report = AdvancedSecurityAnalyzer.analyzePackage(
