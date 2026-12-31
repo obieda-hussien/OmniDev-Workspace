@@ -301,7 +301,7 @@ class ChatViewModel(
                 val runElapsed = (tick - statusRunStartedAtMs).coerceAtLeast(0L)
                 val rendered = buildString {
                     append(AgentStatusText.line(statusBaseLabel, agentStatusReducer.currentStep, runElapsed))
-                    if (statusWaitingForModel && stepElapsed >= 60_000L) append(" · Still waiting on model")
+                    if (statusWaitingForModel && stepElapsed >= 60_000L) append(" · ").append(AgentStatusText.WAITING_NOTE)
                 }
                 if (runId == activeRunId.get()) _agentStatusLabel.value = rendered
                 delay(1_000L)

@@ -28,8 +28,16 @@ internal object AgentStatusText {
      * whatever remains is the label. A label that carries neither is returned unchanged.
      */
     fun base(line: String): String = line
-        .replace(Regex(" · step \\d+ · \\d{2}:\\d{2}$"), "")
-        .replace(Regex(" · \\d{2}:\\d{2}$"), "")
+        .removeSuffix(" · $WAITING_NOTE")
+        .replace(Regex(" · step \\d+ · \\d{2,}:\\d{2}$"), "")
+        .replace(Regex(" · \\d{2,}:\\d{2}$"), "")
+
+    /**
+     * The note a run appends while a model has been pending for a minute. It lives here because the
+     * line and its base both have to know it: a base that cannot strip it stops matching the
+     * fallback, and the screen freezes on the snapshot the moment the note appears.
+     */
+    const val WAITING_NOTE = "Still waiting on model"
 
     fun line(label: String, stepIndex: Int, runElapsedMs: Long): String = buildString {
         append(label)

@@ -62,6 +62,16 @@ class AgentStatusTextTest {
     }
 
     @Test
+    fun `the wait note does not hide the base, and a long timer still strips`() {
+        // The note is appended after the timer once a model has been pending for a minute. A base
+        // that cannot see past it stops matching the fallback, and the live line freezes.
+        val waiting = AgentStatusText.line("Thinking", 2, 74_000L) + " · " + AgentStatusText.WAITING_NOTE
+        assertEquals("Thinking", AgentStatusText.base(waiting))
+        assertEquals("Thinking", AgentStatusText.base("Thinking · 100:12"))
+        assertEquals("Thinking", AgentStatusText.base("Thinking · step 3 · 100:12"))
+    }
+
+    @Test
     fun `a live line and its fallback snapshot share a base`() {
         val fallback = AgentStatusText.line("Thinking", 1, 0L)
         val live = AgentStatusText.line("Thinking", 1, 4_000L)
