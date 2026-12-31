@@ -5,6 +5,15 @@ name: Admin delivery
 # the delivery shared Android CI's concurrency group, a five-minute upload timeout kept main
 # from building at all. This workflow runs after the build completes, reads the APK the build
 # kept, and sends it. Nothing here builds anything.
+#
+# It sends the newest Admin APK main has kept, not the APK of the run that woke it. The two are
+# usually the same run. They differ when a build is cancelled: Android CI cancels a superseded
+# build, and a run cancelled while it was finalising can lose its own completion event entirely -
+# on 5e25092a every job succeeded, the Admin APK was built and kept, the next push cancelled the
+# run nine seconds after the last job finished, and no delivery run was ever created for it. Main
+# is linear, so the newest kept artifact carries every earlier merge; resolving the artifact from
+# main's build history rather than from this event's run means a lost event costs a versionCode at
+# most, never a change.
 
 on:
   workflow_run:
@@ -13,7 +22,10 @@ on:
     branches: [main]
 
 concurrency:
-  group: admin-delivery-${{ github.event.workflow_run.head_sha }}
+  # One delivery at a time on main, so two wakes cannot resolve the same artifact and both send it.
+  # A newer wake replaces a queued one: each wake resolves the newest artifact, so the newest wake
+  # does the work the dropped one would have done.
+  group: admin-delivery-main
   cancel-in-progress: false
 
 permissions:
@@ -29,19 +41,8 @@ jobs:
     name: Send the Admin APK to Telegram
     # Main only: that is where the secrets and the environment exist.
     #
-    # Not gated on the whole run's conclusion. The first run of this workflow was skipped because
-    # the build failed a gate that has nothing to do with the APK - the notification wake proof -
-    # while the Admin APK had been built, verified and kept: artifact omni-admin-0.1.2617-2617 sat
-    # there undelivered. Whether the APK exists is what decides a delivery, and the download below
-    # is where that is answered, in its own words.
-    #
-    # Cancelled builds used to be excluded here on the premise that a cancelled build never had an
-    # APK to keep. That premise is false: on 7c33ea81 the Admin job finalized omni-admin-0.1.2750-2750
-    # two seconds before the push of 5be7b198 cancelled the run, so a built, verified, kept APK was
-    # never delivered because of the run's conclusion rather than because of anything about the APK.
-    # The conclusion is not the signal that answers this - the artifact is, and the download below
-    # answers it. A build that kept nothing ends as a warning naming its own conclusion, not as a red
-    # delivery run per push, which is what the exclusion was protecting against.
+    # Not gated on the waking run's conclusion. Whether the APK exists is what decides a delivery,
+    # and the resolution below is where that is answered, in its own words.
     if: ${{ github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -50,56 +51,101 @@ jobs:
     # without the public-repo guard being changed and read.
     environment: copilot
     steps:
-      - name: Download the Admin APK the build kept
+      - name: Resolve the newest Admin APK main has kept
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAKE_RUN_ID: ${{ github.event.workflow_run.id }}
+          THIS_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+
+          # Newest first. A read that fails is not "there is nothing": an unreadable artifact list
+          # must go red, never end the run green with an APK undelivered.
+          runs="$(curl --silent --show-error --fail "${auth[@]}" \
+            "$api/actions/runs?branch=main&per_page=40")" || {
+              echo "::error::Could not list main's build runs, so whether an Admin APK exists is unknown. Nothing was delivered."
+              exit 1
+            }
+
+          candidate=""
+          for run in $(jq -r '[.workflow_runs[] | select(.name == "Android CI")] | .[].id' <<<"$runs"); do
+            artifacts="$(curl --silent --show-error --fail "${auth[@]}" \
+              "$api/actions/runs/$run/artifacts?per_page=100")" || {
+                echo "::error::Could not read the artifacts of build run $run, so whether an Admin APK exists is unknown. Nothing was delivered."
+                exit 1
+              }
+            if jq -e '[.artifacts[] | select(.name | startswith("omni-admin-"))] | length > 0' <<<"$artifacts" >/dev/null; then
+              candidate="$run"
+              break
+            fi
+          done
+
+          if [[ -z "$candidate" ]]; then
+            echo "::warning::None of the last 40 main build runs kept an Admin APK, so there is nothing to deliver."
+            exit 0
+          fi
+
+          head_sha="$(jq -r --arg id "$candidate" \
+            '.workflow_runs[] | select((.id|tostring) == $id) | .head_sha' <<<"$runs")"
+          if [[ -z "$head_sha" || "$head_sha" == "null" ]]; then
+            echo "::error::Could not read the commit of build run $candidate, so what the kept APK contains is unknown. Nothing was delivered."
+            exit 1
+          fi
+
+          # Already sent? A previous delivery run that succeeded carries the same head commit. A
+          # wake for a cancelled build that kept nothing resolves to an older build that was already
+          # delivered, and this is what stops that from being sent twice.
+          delivered="$(curl --silent --show-error --fail "${auth[@]}" \
+            "$api/actions/workflows/admin-delivery.yml/runs?per_page=50" \
+            | jq -r --arg sha "$head_sha" --arg me "$THIS_RUN_ID" \
+                '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and (.id|tostring) != $me)] | length')" || {
+              echo "::error::Could not read the delivery history, so whether this APK was already sent is unknown. Nothing was delivered."
+              exit 1
+            }
+          if [[ "$delivered" -gt 0 ]]; then
+            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and a delivery for that commit already succeeded. Nothing to send."
+            exit 0
+          fi
+
+          echo "Newest kept Admin APK is from ${head_sha:0:12} (build run $candidate); the run that woke this delivery is $WAKE_RUN_ID."
+          echo "run=$candidate" >> "$GITHUB_OUTPUT"
+          echo "sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Download the Admin APK that build kept
+        if: steps.resolve.outputs.run != ''
         id: download
-        # Not fatal: a build that kept nothing is the expected case for a cancellation that landed
-        # before the Admin job ran, and the step below turns that into one warning that names the
-        # build's conclusion. A successful build that kept nothing is still an error there.
+        # Not fatal on its own: the step after this one tells a download failure apart from a build
+        # that kept nothing, and only the first of those is an error.
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: omni-admin-*
           path: ${{ runner.temp }}/admin
           merge-multiple: true
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.resolve.outputs.run }}
           github-token: ${{ github.token }}
 
       - name: Read the build's delivery manifest
         id: manifest
         shell: bash
         env:
-          BUILD_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
           DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+          SOURCE_RUN: ${{ steps.resolve.outputs.run }}
+          SOURCE_SHA: ${{ steps.resolve.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ -z "$SOURCE_RUN" ]] && exit 0
           manifest="$(find "$RUNNER_TEMP/admin" -name 'admin-delivery.json' -print -quit 2>/dev/null || true)"
           if [[ -z "$manifest" ]]; then
-            # Nothing landed. That is two different facts, and only one of them is nothing to do:
-            # the build kept no Admin APK, or it kept one and the download failed. Asking the run
-            # for its artifact list answers it, so a transient download failure on a cancelled
-            # build cannot pass as "the build kept nothing" and end the delivery run green with an
-            # APK undelivered.
-            kept="$(curl --silent --show-error --fail \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN_ID/artifacts?per_page=100" \
-              | jq -r '[.artifacts[] | select(.name | startswith("omni-admin-"))] | length')" || kept=unknown
-            if [[ "$kept" == "unknown" ]]; then
-              echo "::error::Nothing was downloaded and the build run's artifact list could not be read, so whether an Admin APK exists is unknown. Nothing was delivered."
-              exit 1
-            fi
-            if [[ "$kept" -gt 0 ]]; then
-              echo "::error::The build run keeps $kept Admin artifact(s) but none were downloaded (download outcome: ${DOWNLOAD_OUTCOME:-unknown}). That is a download failure, not a build that kept nothing; nothing was delivered."
-              exit 1
-            fi
-            if [[ "$BUILD_CONCLUSION" == "success" ]]; then
-              echo "::error::The build succeeded and kept no delivery manifest. Its artifacts say whether the Admin APK job ran at all."
-              exit 1
-            fi
-            echo "::warning::The build finished as $BUILD_CONCLUSION and kept no Admin APK (artifact download: ${DOWNLOAD_OUTCOME:-unknown}), so there is nothing to deliver. The build run carries the reason."
-            exit 0
+            # The resolution step said this run keeps an Admin artifact, so a missing download is a
+            # download failure, not a build that kept nothing.
+            echo "::error::Build run $SOURCE_RUN keeps an Admin artifact but none were downloaded (download outcome: ${DOWNLOAD_OUTCOME:-unknown}). That is a download failure; nothing was delivered."
+            exit 1
           fi
           apk="$(find "$RUNNER_TEMP/admin" -name '*.apk' -print -quit)"
           if [[ -z "$apk" ]]; then
@@ -121,6 +167,7 @@ jobs:
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
           echo "Kept APK verified: $local_size bytes, SHA-256 $sha"
+          echo "Built from ${SOURCE_SHA:0:12} (build run $SOURCE_RUN); manifest says ${SOURCE_SHA:0:12} / run $(jq -r '.runNumber' "$manifest")."
 
       - name: Send the Admin APK to the configured Telegram chat
         # The manifest step ends a delivery that has nothing to send; without this the send step
@@ -132,6 +179,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           APK_PATH: ${{ steps.manifest.outputs.apk }}
           MANIFEST_PATH: ${{ steps.manifest.outputs.manifest }}
+          SOURCE_RUN: ${{ steps.resolve.outputs.run }}
+          SOURCE_SHA: ${{ steps.resolve.outputs.sha }}
         run: |
           set -euo pipefail
           for required in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
@@ -155,6 +204,13 @@ jobs:
           apk_sha="$(jq -r '.apkSha256' "$MANIFEST_PATH")"
           local_size="$(stat -c '%s' "$APK_PATH")"
 
+          # The APK's own commit, as resolved from main's build history - the thing that makes "this
+          # APK contains every merge up to here" checkable rather than asserted.
+          echo "Delivering ${label} built from ${sha} (build run #${run_number}, run id ${SOURCE_RUN})."
+          if [[ "${SOURCE_SHA:0:12}" != "$sha" ]]; then
+            echo "::warning::The resolved build commit ${SOURCE_SHA:0:12} differs from the manifest's ${sha}; the artifact was kept by a run whose head is not the commit it reports."
+          fi
+
           if [[ "$tests" != "success" ]]; then
             echo "::warning::The Admin APK is a TEST-ONLY build: unit tests finished with ${tests}."
           fi
@@ -174,7 +230,7 @@ jobs:
               --output "$response" \
               --form-string "chat_id=$TELEGRAM_CHAT_ID" \
               --form "document=@${APK_PATH};filename=${filename};type=${mime}" \
-              --form-string "caption=OmniDev Admin • ${label} • run #${run_number} • branch ${branch} • tests: ${tests} • ${note} • ${format} • ${sha} • APK SHA-256: ${apk_sha}" \
+              --form-string "caption=OmniDev Admin • ${label} • built from ${sha} • run #${run_number} • branch ${branch} • tests: ${tests} • ${note} • ${format} • APK SHA-256: ${apk_sha}" \
               "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
           }
 
@@ -192,7 +248,7 @@ jobs:
             fi
           done
           if [[ "$uploaded" != 1 ]]; then
-            echo "::error::Telegram document upload failed on both attempts; the Admin APK is kept as the artifact of build run ${run_number}."
+            echo "::error::Telegram document upload failed on both attempts; the Admin APK is kept as the artifact of build run $SOURCE_RUN."
             exit 1
           fi
 
@@ -208,4 +264,4 @@ jobs:
             exit 1
           fi
 
-          echo "Admin APK delivered privately via Telegram in ${mode} mode; verified ${remote_size} bytes; the build run keeps a copy as its artifact."
+          echo "Admin APK delivered privately via Telegram in ${mode} mode; verified ${remote_size} bytes; built from ${sha} (build run ${SOURCE_RUN}); the build run keeps a copy as its artifact."
