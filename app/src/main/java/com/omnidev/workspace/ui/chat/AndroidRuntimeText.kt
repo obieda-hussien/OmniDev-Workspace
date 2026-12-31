@@ -45,6 +45,7 @@ internal object AndroidRuntimeText {
             .joinToString(": ").ifBlank { context.getString(R.string.runtime_ceiling_step_failed) }
         is RuntimeNotice.Exhausted -> notice.lastFailure?.let { stepText(context, it) }
             ?: context.getString(R.string.runtime_ceiling_step_budget)
+        is RuntimeNotice.AppOpened -> notice.app
         RuntimeNotice.UserAction -> context.getString(R.string.runtime_ceiling_step_user_action)
         RuntimeNotice.Authentication -> context.getString(R.string.runtime_ceiling_step_auth)
         RuntimeNotice.Unavailable -> context.getString(R.string.runtime_ceiling_step_unavailable)
@@ -121,6 +122,7 @@ internal object AndroidRuntimeText {
                     RuntimeNotice.BackendUnavailable.Backend.OTHER -> R.string.runtime_backend_other
                 }
             )
+            is RuntimeNotice.AppOpened -> localized.getString(R.string.runtime_app_opened, notice.app)
             RuntimeNotice.Uncertain -> localized.getString(R.string.runtime_uncertain)
             RuntimeNotice.DraftKept -> localized.getString(R.string.runtime_draft_kept)
             RuntimeNotice.UserAction -> localized.getString(R.string.runtime_user_action)

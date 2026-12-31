@@ -34,6 +34,11 @@ data class RunDetails(
     val ending: String = "",
     val estimated: Boolean = false,
     val resumed: Boolean = false,
+    /**
+     * The runtime answered this turn itself: it resolved the command and performed it without asking
+     * a model. Zero calls here is a design, not a run that kept no count.
+     */
+    val localOnly: Boolean = false,
     /** The answer was published without its fact-check because the ceiling refused the critic. */
     val factCheckSkipped: Boolean = false,
     /**
@@ -49,9 +54,11 @@ data class RunDetails(
             if (isNotEmpty()) append(" · ")
             append(text)
         }
-        // A run that made no model call says nothing about calls. "0 model calls" would read as a
+        // A run the runtime answered itself says so in words: "0 model calls" would read as a
         // measured fact about a run that had none to make, which is not the same thing.
-        if (requests > 0) {
+        if (localOnly) {
+            part("no model call")
+        } else if (requests > 0) {
             // Requests are what the ceiling counts and what the ceiling sentence says, so the row
             // counts the same thing. A row that showed returned calls beside a sentence about requests
             // gave two numbers for one run.
@@ -154,7 +161,7 @@ class RunTotals {
         countsIncomplete = countsIncomplete || incomplete
     }
 
-    fun details(elapsedMs: Long, ending: String, resumed: Boolean): RunDetails = RunDetails(
+    fun details(elapsedMs: Long, ending: String, resumed: Boolean, localOnly: Boolean = false): RunDetails = RunDetails(
         calls = calls,
         requests = requests,
         inputTokens = input,
@@ -164,6 +171,7 @@ class RunTotals {
         ending = ending,
         estimated = estimated,
         resumed = resumed,
+        localOnly = localOnly,
         factCheckSkipped = factCheckSkipped,
         countsIncomplete = countsIncomplete
     )

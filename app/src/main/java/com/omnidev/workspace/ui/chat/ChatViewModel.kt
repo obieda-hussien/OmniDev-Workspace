@@ -2129,7 +2129,8 @@ class ChatViewModel(
                 val runDetails = runTotals.details(
                     elapsedMs = System.currentTimeMillis() - statusRunStartedAtMs,
                     ending = com.omnidev.workspace.domain.engine.RunDetails.endingOf(event.completion, protocolOnly),
-                    resumed = event.resumed
+                    resumed = event.resumed,
+                    localOnly = event.localOnly
                 )
                 // A run that produced no answer still cost something, and that is the run whose cost
                 // is most worth seeing: its row travels with the sentence that says why it stopped.

@@ -54,4 +54,5 @@
     <string name="runtime_planning_not_saved">الخطة ما اتحفظتش</string>
     <string name="runtime_planning_unknown_effect">نتيجة خطوة سابقة لسه مش معروفة، فالخطة ما تتبنيش</string>
     <string name="runtime_planning_other">التخطيط خلص من غير خطة تتنفذ</string>
+    <string name="runtime_app_opened">فتحت %1$s.</string>
 </resources>

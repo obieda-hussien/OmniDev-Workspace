@@ -22,6 +22,13 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
         </intent>
+        <!-- The local app-launch path asks which apps have a launcher entry. Package visibility on
+             API 30+ hides them all without this query, and the path would silently fall through on
+             every app name. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
     <uses-permission android:name="com.omnilink.sdk.permission.BIND_EXTENSION" />
     <uses-permission android:name="android.permission.INTERNET" />
