@@ -67,8 +67,9 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
                         "open_autofill_settings", "request_user_handoff", "request_vault_card_field"
                     )
                 ),
+                // Optional on purpose: fill_focused defaults it to profile, and requiring it would
+                // reject a call that worked before the actions were declared.
                 ToolParameter("source", "string", "fill_focused: profile | clipboard | custom", false,
-                    requiredForActions = listOf("fill_focused"),
                     allowedValues = listOf("profile", "clipboard", "custom")),
                 ToolParameter("field", "string", "Profile field: full_name | email | phone | address. Vault handoff field: card_number | cardholder | expiry | cvv.", false,
                     requiredForActions = listOf("request_vault_card_field")),
