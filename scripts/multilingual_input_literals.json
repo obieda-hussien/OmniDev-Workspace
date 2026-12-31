@@ -128,8 +128,8 @@
     "sha256": "7295b57e4bd6aa2b018603b8e312efa5a10a3b22927ba55764e8e4d5bdbedbaf"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/DeviceWorkflow.kt": {
-    "purpose": "Multilingual input matching for ordered device requests.",
-    "sha256": "6118490f8e7bdad6d68e9b7032ab3b0cb8ea3963dcbc67b8815457fb09678a12"
+    "sha256": "6118490f8e7bdad6d68e9b7032ab3b0cb8ea3963dcbc67b8815457fb09678a12",
+    "purpose": "Multilingual input matching for ordered device requests."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/ExecutionEnvironmentContext.kt": {
     "purpose": "Functional GitHub repository input matching; never display prose.",
@@ -144,8 +144,8 @@
     "sha256": "597239bab7900592383e5d3b06890962ab167d6adfd64b471c114c5832b3a569"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/GroundedContinuation.kt": {
-    "purpose": "Functional multilingual input matching and localized fixed responses.",
-    "sha256": "4ff9902ed413df4b57e0522773629e6785fefdd56f05d9665487c2abbcf51044"
+    "sha256": "4ff9902ed413df4b57e0522773629e6785fefdd56f05d9665487c2abbcf51044",
+    "purpose": "Functional multilingual input matching and localized fixed responses."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/IntentClassifier.kt": {
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose.",
@@ -160,8 +160,8 @@
     "sha256": "0b364b81f6001440b4c41981a994421f476a457831464edbc2ece425e5abe9d5"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/OmniIdentityReply.kt": {
-    "purpose": "Functional multilingual input matching and localized fixed responses.",
-    "sha256": "8be92692ac294739c8d1ed45737b8adb82fc9aa706cf4320e65e5366b5547d71"
+    "sha256": "8be92692ac294739c8d1ed45737b8adb82fc9aa706cf4320e65e5366b5547d71",
+    "purpose": "Functional multilingual input matching and localized fixed responses."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/ResumeCommand.kt": {
     "purpose": "Recognize bare Arabic resume commands, never display prose.",
@@ -176,8 +176,8 @@
     "sha256": "a66ed08d3f6bbc3d2988e0d1c4ae7aebeaaa802f6636098965b8574f829fcde5"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/SpotifyPlayback.kt": {
-    "purpose": "Functional multilingual input matching and localized fixed responses.",
-    "sha256": "3181787e55977aa9b4cda380daa6b5c38f4459fe1087b38329643db9f1060fb9"
+    "sha256": "3181787e55977aa9b4cda380daa6b5c38f4459fe1087b38329643db9f1060fb9",
+    "purpose": "Functional multilingual input matching and localized fixed responses."
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/TeamExecutionPolicy.kt": {
     "purpose": "Functional multilingual input matching, normalization, search keywords or credential parsing; never display prose.",
@@ -208,8 +208,8 @@
     "sha256": "fee1bf737f4b5dc30f5c03862d5b3334e0c2455cab180b4d1d2ae4ebc51514e7"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/teamcompletion/TeamCompletionProtocol.kt": {
-    "purpose": "Functional execution-directive input matching; never display prose.",
-    "sha256": "a1a22046efbdb44dd1c79cef74ee47a32685bf5a5f0996f3a5323b39ada6d76a"
+    "sha256": "a1a22046efbdb44dd1c79cef74ee47a32685bf5a5f0996f3a5323b39ada6d76a",
+    "purpose": "Functional execution-directive input matching; never display prose."
   },
   "app/src/main/java/com/omnidev/workspace/domain/planning/StructuredPlan.kt": {
     "purpose": "Recognize explicit Arabic user constraints during planning; never display prose.",

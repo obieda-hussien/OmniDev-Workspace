@@ -1905,10 +1905,9 @@ class ChatViewModel(
             steering = control,
             // The step list is the run's own promise about what it will do. A request that names
             // its parts gets a step per part; anything else keeps the single generic step.
-            runIdentity = runIdentity ?: RunIdentity(
-                sessionId = sessionId,
-                acceptance = com.omnidev.workspace.domain.engine.RequestSteps.of(input)
-            )
+            runIdentity = runIdentity ?: com.omnidev.workspace.domain.engine.RequestSteps.of(input).let { parts ->
+                RunIdentity(sessionId = sessionId, acceptance = parts, acceptanceIsPlan = parts.isNotEmpty())
+            }
         ).collect { event ->
             handleAgentEvent(event, sessionId, runId)
             if (event is AgentEvent.Error) {

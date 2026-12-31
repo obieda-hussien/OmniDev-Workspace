@@ -288,6 +288,17 @@ class FinishRuntime private constructor(
     }
 
     companion object {
+        /**
+         * Whether this run's plan is deferred to the planner.
+         *
+         * A list the person wrote is already a plan, so its parts must not buy a planning call on
+         * top of the work itself. Every other reason to plan - an ordered workflow in the objective,
+         * a long complex objective - still applies.
+         */
+        internal fun defersPlan(goal: String, identity: RunIdentity): Boolean =
+            identity.resume == null &&
+                PlanningTrigger.complex(goal, if (identity.acceptanceIsPlan) emptyList() else identity.acceptance)
+
         fun create(
             runIdentity: RunIdentity?, goal: String, signals: IntentClassifier.TaskSignals, isWorker: Boolean,
             toolsAvailable: Boolean, modelId: String, enableModelProfiles: Boolean,
@@ -315,7 +326,7 @@ class FinishRuntime private constructor(
                     redact = SensitiveObservationRedactor::redact,
                     constraintsJson = TaskResumeMetadata.encode(identity, policy, workspaceScope),
                     resumeClaimed = identity.resumeClaimed,
-                    deferInitialPlan = identity.resume == null && PlanningTrigger.complex(goal, identity.acceptance)).also { it.start(goal) }
+                    deferInitialPlan = defersPlan(goal, identity)).also { it.start(goal) }
             } else null
             val runtime = FinishRuntime(identity, profile, policy, contract, contractFor, ledger, state,
                 FinishGate(ledger, state, policy, identity, profile.maxFinishRejections, contract), ToolCallIdentity(identity.runId, identity.resume.orEmpty().map { it.callId }), recorder)

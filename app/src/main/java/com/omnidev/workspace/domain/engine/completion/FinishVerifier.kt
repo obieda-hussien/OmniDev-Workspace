@@ -176,7 +176,9 @@ object FinishVerifier {
             results += CriterionResult(AcceptanceCriterion(key, text, AcceptanceCriterion.Source.TASK), met, validIds,
                 if (met) null else if (claim == null) "not claimed" else if (requiredPath != null)
                     "no successful read evidence for the requested file and required content" else "no valid evidence")
-            if (!met) problems += "acceptance item $key has no valid evidence"
+            // Name the part that did not happen: "A2 has no evidence" makes the reader go and look
+            // up which part A2 was.
+            if (!met) problems += "acceptance item $key (${text.take(120)}) has no valid evidence"
         }
 
         // 4. Extra criteria the model declared must be backed too.
