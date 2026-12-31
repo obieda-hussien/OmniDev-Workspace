@@ -27,17 +27,27 @@ class LearnedRoutineTool(
             "Never run a recipe just because its name or trigger appears in conversation. Match the latest user's intent, " +
             "bound values and constraints; inspect candidates first. Non-exact run/resume proposals require user review. " +
             "Resume advances only when expected selector is present. Never claim an imported video is fully understood from sparse samples.",
-        listOf(ToolParameter("action", "string", "Action", true),
-            ToolParameter("routine_id", "string", "Saved recipe ID", false),
-            ToolParameter("run_id", "string", "Paused run ID", false),
-            ToolParameter("recipe", "string", "LearnedRoutine JSON for save_draft (forced disabled)", false),
+        listOf(ToolParameter("action", "string", "Action", true,
+                allowedValues = listOf(
+                    "list", "inspect", "save_draft", "run", "status", "resume", "pause",
+                    "teach_start", "teach_decision", "teach_stop", "video_frame"
+                )),
+            ToolParameter("routine_id", "string", "Saved recipe ID", false,
+                requiredForActions = listOf("inspect", "run", "video_frame")),
+            ToolParameter("run_id", "string", "Paused run ID", false,
+                requiredForActions = listOf("resume")),
+            ToolParameter("recipe", "string", "LearnedRoutine JSON for save_draft (forced disabled)", false,
+                requiredForActions = listOf("save_draft")),
             ToolParameter("parameters", "string", "JSON map of runtime parameters, never stored on disk", false),
-            ToolParameter("name", "string", "Name for a teaching session", false),
+            ToolParameter("name", "string", "Name for a teaching session", false,
+                requiredForActions = listOf("teach_start")),
             ToolParameter("index", "string", "Video sample index 0..7", false))))
     suspend fun execute(args: Map<String, String>, scopePath: String?): ToolExecutionResult = try {
         val id = args["routine_id"].orEmpty()
         val parameters = args["parameters"]?.let { json.decodeFromString<Map<String, String>>(it) }.orEmpty()
-        when (args["action"]) {
+        // Lowercased and trimmed so the dispatch accepts what the declared list accepts: preflight
+        // normalises the action before checking it, and every other tool dispatches on the same form.
+        when (args["action"]?.lowercase()?.trim()) {
             "list" -> ToolExecutionResult(json.encodeToString(hub.store.list().map { it.copy(steps = emptyList()) }))
             "inspect" -> ToolExecutionResult(json.encodeToString(hub.store.get(id) ?: error("Routine not found")))
             "save_draft" -> {

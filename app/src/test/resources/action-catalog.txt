@@ -37,7 +37,7 @@ headless_browser actions=new_session,new_incognito_session,list_sessions,switch_
 ime_tool actions=commit_text,delete,get_selected,get_before_cursor,status,switch_back conditional=text=commit_text needs=declared inline in app/src/advanced/java/com/omnidev/workspace/data/tools/CompositeToolManager.kt; walking it needs the composite manager, which requires a Context
 install_tool actions=install,reinstall_launcher,status,list,verify provider=com.omnidev.workspace.data.tools.ToolDownloaderEngine
 intelligent_automation needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
-learned_routine needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
+learned_routine actions=list,inspect,save_draft,run,status,resume,pause,teach_start,teach_decision,teach_stop,video_frame conditional=routine_id=inspect|run|video_frame;run_id=resume;recipe=save_draft;name=teach_start needs=declared inline in app/src/main/java/com/omnidev/workspace/data/routines/LearnedRoutineTool.kt; walking it needs the composite manager, which requires a Context
 media_control actions=play,pause,stop,next,skip,previous,prev,toggle,info needs=declared inline in app/src/advanced/java/com/omnidev/workspace/data/tools/CompositeToolManager.kt; walking it needs the composite manager, which requires a Context
 media_generation actions=image,video,music,status,cancel,attach conditional=prompt=image|video|music;job_id=status|cancel;path=attach provider=com.omnidev.workspace.data.tools.MediaGenerationTool
 n8n_automation needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today
