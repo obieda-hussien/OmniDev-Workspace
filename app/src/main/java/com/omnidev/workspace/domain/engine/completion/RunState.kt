@@ -52,6 +52,8 @@ class RunState(
     fun userWords(): String = listOf(originalUserRequest, goal).plus(followUps)
         .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
     @Volatile private var declared: List<CriterionClaim> = emptyList()
+    /** Criteria the verifier refused on the last attempt, which a claim alone cannot tell us. */
+    @Volatile private var unconfirmed: List<String> = emptyList()
     @Volatile private var lastRejection: String? = null
 
     val taskCriteria: List<String> get() = acceptance
@@ -61,9 +63,12 @@ class RunState(
      * ending names when it says which part did not happen: a key like "A2" sends the reader looking
      * up which part that was.
      */
-    fun unprovenCriteria(): List<String> = acceptance.filterIndexed { index, _ ->
-        declared.none { it.key == "A" + (index + 1) }
-    }
+    fun unprovenCriteria(): List<String> =
+        // What the verifier refused is the truth when it has spoken: a key can be claimed and still
+        // not be proven, and then the first unclaimed item is the wrong part to name.
+        unconfirmed.ifEmpty {
+            acceptance.filterIndexed { index, _ -> declared.none { it.key == "A" + (index + 1) } }
+        }
     private fun normalizedGoalText(): String = goal.trim().replace(Regex("\\s+"), " ")
 
     /** The original request is always present, independent of steering and goal truncation. */
@@ -71,9 +76,10 @@ class RunState(
         get() = originalUserRequest.trim().length
 
     /** Remembers what the model claimed so the next turn can show which claims are still unproven. */
-    fun noteFinishAttempt(claims: List<CriterionClaim>, rejection: String?) {
+    fun noteFinishAttempt(claims: List<CriterionClaim>, rejection: String?, unmet: List<String> = emptyList()) {
         declared = claims
         lastRejection = rejection
+        unconfirmed = unmet.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
     fun render(): String {

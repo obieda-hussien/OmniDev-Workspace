@@ -28,7 +28,8 @@ object RequestSteps {
     )
     private val CONTINUES = listOf(
         Regex("(?i)\\bthen\\b\\s*"),
-        Regex("\\s*\u062B\\u0645\\s*")
+        // Its own word only: the letters inside a longer word are not a continuation marker.
+        Regex("(?<!\\p{L})\\u062B\\u0645(?!\\p{L})\\s*")
     )
 
     fun of(request: String): List<String> {

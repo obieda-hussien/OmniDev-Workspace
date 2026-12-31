@@ -47,6 +47,15 @@ class RequestStepsTest {
     }
 
     @Test
+    fun `the letters of a word are not a continuation marker`() {
+        // "ثمرة" contains the letters of "ثم"; only the standalone word starts a part.
+        assertEquals(
+            listOf("اكتب كلمة ثمرة،", "ترجمها"),
+            RequestSteps.of("أولاً اكتب كلمة ثمرة، ثم ترجمها").map { it.trimEnd('\u060C') }
+        )
+    }
+
+    @Test
     fun `one request stays one step`() {
         assertTrue(RequestSteps.of("open YouTube").isEmpty())
         assertTrue(RequestSteps.of("what is the weather").isEmpty())

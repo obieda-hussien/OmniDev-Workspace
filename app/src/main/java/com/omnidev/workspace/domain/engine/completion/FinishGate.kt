@@ -148,7 +148,12 @@ class FinishGate(
 
     private fun reject(reason: String, claims: List<CriterionClaim>, request: FinishRequest? = null, eval: Evaluation? = null): GateResult {
         rejections += 1
-        state.noteFinishAttempt(claims, reason)
+        state.noteFinishAttempt(
+            claims, reason,
+            eval?.results.orEmpty()
+                .filter { !it.met && it.criterion.source == AcceptanceCriterion.Source.TASK }
+                .map { it.criterion.text }
+        )
         if (rejections > maxRejections) {
             // Never silent success: downgrade and say why, using the model's own text as the body.
             val body = request?.summary.orEmpty().ifBlank { "The run stopped without a verifiable result." }
