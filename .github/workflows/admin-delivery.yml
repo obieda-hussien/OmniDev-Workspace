@@ -57,7 +57,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WAKE_RUN_ID: ${{ github.event.workflow_run.id }}
-          THIS_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
@@ -96,18 +95,33 @@ jobs:
             exit 1
           fi
 
-          # Already sent? A previous delivery run that succeeded carries the same head commit. A
-          # wake for a cancelled build that kept nothing resolves to an older build that was already
-          # delivered, and this is what stops that from being sent twice.
-          delivered="$(curl --silent --show-error --fail "${auth[@]}" \
+          # Already sent? The build run that kept this APK is the identity: a delivery that sent it
+          # leaves a marker artifact named for that run. Keying on the commit instead would be
+          # wrong twice - two builds of the same commit are different APKs, and a wake for a
+          # cancelled build that kept nothing resolves to an older build that was already sent.
+          # Two checks, both keyed on this build run rather than on its commit:
+          #  1. the marker a delivery leaves when it sends that run's APK;
+          #  2. delivery history, for the builds that were delivered before markers existed - a
+          #     successful delivery of this commit that started after this build was created. The
+          #     timestamp is what keeps a second build of the same commit deliverable: its own
+          #     delivery starts later than this build was created, but an earlier build's does not.
+          marker="delivered-build-$candidate"
+          marker_hit="$(curl --silent --show-error --fail "${auth[@]}" \
+            "$api/actions/artifacts?name=$marker&per_page=1" | jq -r '.total_count')" || {
+              echo "::error::Could not read the delivery markers, so whether this APK was already sent is unknown. Nothing was delivered."
+              exit 1
+            }
+          created="$(jq -r --arg id "$candidate" \
+            '.workflow_runs[] | select((.id|tostring) == $id) | .created_at' <<<"$runs")"
+          history_hit="$(curl --silent --show-error --fail "${auth[@]}" \
             "$api/actions/workflows/admin-delivery.yml/runs?per_page=50" \
-            | jq -r --arg sha "$head_sha" --arg me "$THIS_RUN_ID" \
-                '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and (.id|tostring) != $me)] | length')" || {
+            | jq -r --arg sha "$head_sha" --arg created "$created" \
+                '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and .run_started_at > $created)] | length')" || {
               echo "::error::Could not read the delivery history, so whether this APK was already sent is unknown. Nothing was delivered."
               exit 1
             }
-          if [[ "$delivered" -gt 0 ]]; then
-            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and a delivery for that commit already succeeded. Nothing to send."
+          if [[ "$marker_hit" -gt 0 || "$history_hit" -gt 0 ]]; then
+            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and it has already been delivered. Nothing to send."
             exit 0
           fi
 
@@ -265,3 +279,26 @@ jobs:
           fi
 
           echo "Admin APK delivered privately via Telegram in ${mode} mode; verified ${remote_size} bytes; built from ${sha} (build run ${SOURCE_RUN}); the build run keeps a copy as its artifact."
+
+      - name: Record that this build was delivered
+        # The marker the next delivery reads, so a wake that resolves this same build does not send
+        # it twice. It names the build run, not the commit: two builds of one commit are two APKs.
+        shell: bash
+        env:
+          SOURCE_RUN: ${{ steps.resolve.outputs.run }}
+          SOURCE_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/marker"
+          printf 'build_run=%s\ncommit=%s\ndelivered_at=%s\n' \
+            "$SOURCE_RUN" "$SOURCE_SHA" "$(date -u +%FT%TZ)" \
+            > "$RUNNER_TEMP/marker/delivered.json"
+          cat "$RUNNER_TEMP/marker/delivered.json"
+
+      - name: Keep the delivery marker
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: delivered-build-${{ steps.resolve.outputs.run }}
+          path: ${{ runner.temp }}/marker/delivered.json
+          retention-days: 30
+          if-no-files-found: error
