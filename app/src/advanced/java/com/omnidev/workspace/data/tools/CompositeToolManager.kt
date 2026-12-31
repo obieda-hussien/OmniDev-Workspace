@@ -447,9 +447,16 @@ class CompositeToolManager(
                         "infer_exploitation_paths (hypothesized abuse paths + safe validation checks + remediation priority).",
                 parameters = listOf(
                     ToolParameter(name = "action", type = "string",
-                        description = "One of: analyze, scan_all, quick_scan, verify_findings, infer_exploitation_paths", required = true),
+                        description = "One of: analyze, scan_all, quick_scan, verify_findings, infer_exploitation_paths", required = true,
+                        // The dispatch lowercases the action; these five are every branch it has.
+                        allowedValues = listOf(
+                            "analyze", "scan_all", "quick_scan", "verify_findings", "infer_exploitation_paths"
+                        )),
                     ToolParameter(name = "package_name", type = "string",
-                        description = "Target package name (required for analyze/quick_scan/verify_findings/infer_exploitation_paths)", required = false),
+                        description = "Target package name (required for analyze/quick_scan/verify_findings/infer_exploitation_paths)", required = false,
+                        requiredForActions = listOf(
+                            "analyze", "quick_scan", "verify_findings", "infer_exploitation_paths"
+                        )),
                     ToolParameter(name = "vulnerability_id", type = "string",
                         description = "Optional vulnerability id to focus a single finding for verify_findings/infer_exploitation_paths", required = false)
                 )
@@ -1352,7 +1359,8 @@ class CompositeToolManager(
             "security_analyzer" -> {
                 val ctx = context ?: return missingContext()
                 val action = arguments["action"] ?: return missingArg("action")
-                when (action) {
+                // Normalised so the dispatch accepts what the declared list accepts.
+                when (action.lowercase().trim()) {
                     "analyze", "quick_scan" -> {
                         val pkg = arguments["package_name"] ?: return missingArg("package_name")
                         val report = AdvancedSecurityAnalyzer.analyzePackage(
