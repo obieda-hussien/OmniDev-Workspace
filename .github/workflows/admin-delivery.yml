@@ -66,65 +66,75 @@ jobs:
           # must go red, never end the run green with an APK undelivered.
           # Android CI's own run list, not the repository's: filtering a repository-wide page by
           # name truncates first and filters second, so a burst of other workflows on main could
-          # push every Android CI run off the page and read as "no build kept an APK".
-          runs="$(curl --silent --show-error --fail "${auth[@]}" \
-            "$api/actions/workflows/android-ci.yml/runs?branch=main&per_page=40")" || {
-              echo "::error::Could not list main's build runs, so whether an Admin APK exists is unknown. Nothing was delivered."
-              exit 1
-            }
-
+          # push every Android CI run off the page and read as "no build kept an APK". Pages are
+          # walked until a kept APK is found, so a long run of cancellations that never reached the
+          # Admin job cannot hide the newest build that did.
           candidate=""
-          for run in $(jq -r '.workflow_runs[].id' <<<"$runs"); do
-            artifacts="$(curl --silent --show-error --fail "${auth[@]}" \
-              "$api/actions/runs/$run/artifacts?per_page=100")" || {
-                echo "::error::Could not read the artifacts of build run $run, so whether an Admin APK exists is unknown. Nothing was delivered."
+          candidate_sha=""
+          for page in 1 2 3; do
+            runs="$(curl --silent --show-error --fail "${auth[@]}" \
+              "$api/actions/workflows/android-ci.yml/runs?branch=main&per_page=100&page=$page")" || {
+                echo "::error::Could not list main's build runs, so whether an Admin APK exists is unknown. Nothing was delivered."
                 exit 1
               }
-            if jq -e '[.artifacts[] | select(.name | startswith("omni-admin-"))] | length > 0' <<<"$artifacts" >/dev/null; then
-              candidate="$run"
-              break
-            fi
+            [[ "$(jq -r '.workflow_runs | length' <<<"$runs")" -eq 0 ]] && break
+            for run in $(jq -r '.workflow_runs[].id' <<<"$runs"); do
+              artifacts="$(curl --silent --show-error --fail "${auth[@]}" \
+                "$api/actions/runs/$run/artifacts?per_page=100")" || {
+                  echo "::error::Could not read the artifacts of build run $run, so whether an Admin APK exists is unknown. Nothing was delivered."
+                  exit 1
+                }
+              if jq -e '[.artifacts[] | select(.name | startswith("omni-admin-"))] | length > 0' <<<"$artifacts" >/dev/null; then
+                candidate="$run"
+                candidate_sha="$(jq -r --arg id "$run" \
+                  '.workflow_runs[] | select((.id|tostring) == $id) | .head_sha' <<<"$runs")"
+                # When this artifact appeared, not when its run was created: the artifact is what a
+                # delivery sends, and it can appear long after the run started.
+                artifact_at="$(jq -r '[.artifacts[] | select(.name | startswith("omni-admin-"))] | map(.created_at) | max' <<<"$artifacts")"
+                break
+              fi
+            done
+            [[ -n "$candidate" ]] && break
           done
 
           if [[ -z "$candidate" ]]; then
-            echo "::warning::None of the last 40 main build runs kept an Admin APK, so there is nothing to deliver."
+            echo "::warning::No main build in the last 300 kept an Admin APK, so there is nothing to deliver."
             exit 0
           fi
 
-          head_sha="$(jq -r --arg id "$candidate" \
-            '.workflow_runs[] | select((.id|tostring) == $id) | .head_sha' <<<"$runs")"
+          head_sha="$candidate_sha"
           if [[ -z "$head_sha" || "$head_sha" == "null" ]]; then
             echo "::error::Could not read the commit of build run $candidate, so what the kept APK contains is unknown. Nothing was delivered."
             exit 1
           fi
 
-          # Already sent? The build run that kept this APK is the identity: a delivery that sent it
-          # leaves a marker artifact named for that run. Keying on the commit instead would be
-          # wrong twice - two builds of the same commit are different APKs, and a wake for a
-          # cancelled build that kept nothing resolves to an older build that was already sent.
-          # Two checks, both keyed on this build run rather than on its commit:
-          #  1. the marker a delivery leaves when it sends that run's APK;
-          #  2. delivery history, for the builds that were delivered before markers existed - a
-          #     successful delivery of this commit that started after this build was created. The
-          #     timestamp is what keeps a second build of the same commit deliverable: its own
-          #     delivery starts later than this build was created, but an earlier build's does not.
+          # Already sent? Two read-only facts answer it, and neither is a delivery run's own
+          # head_sha - a workflow_run execution is labelled with the default branch at trigger time,
+          # not with the build it followed, so matching on that can both miss a send and skip one.
+          #
+          #  1. The marker a delivery leaves, named for the build run whose APK it sent.
+          #  2. For APKs kept before markers existed: whether this artifact appeared after the last
+          #     successful delivery started. An artifact that appeared later has not been sent; one
+          #     that appeared earlier was covered by that delivery.
           marker="delivered-build-$candidate"
           marker_hit="$(curl --silent --show-error --fail "${auth[@]}" \
             "$api/actions/artifacts?name=$marker&per_page=1" | jq -r '.total_count')" || {
               echo "::error::Could not read the delivery markers, so whether this APK was already sent is unknown. Nothing was delivered."
               exit 1
             }
-          created="$(jq -r --arg id "$candidate" \
-            '.workflow_runs[] | select((.id|tostring) == $id) | .created_at' <<<"$runs")"
-          history_hit="$(curl --silent --show-error --fail "${auth[@]}" \
+          if [[ "$marker_hit" -gt 0 ]]; then
+            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and it has already been delivered. Nothing to send."
+            exit 0
+          fi
+
+          last_delivery="$(curl --silent --show-error --fail "${auth[@]}" \
             "$api/actions/workflows/admin-delivery.yml/runs?per_page=50" \
-            | jq -r --arg sha "$head_sha" --arg created "$created" \
-                '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and .run_started_at > $created)] | length')" || {
+            | jq -r '[.workflow_runs[] | select(.conclusion == "success")] | map(.run_started_at) | max // ""')" || {
               echo "::error::Could not read the delivery history, so whether this APK was already sent is unknown. Nothing was delivered."
               exit 1
             }
-          if [[ "$marker_hit" -gt 0 || "$history_hit" -gt 0 ]]; then
-            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate) and it has already been delivered. Nothing to send."
+          if [[ -n "$last_delivery" && "$artifact_at" < "$last_delivery" ]]; then
+            echo "::notice::The newest kept Admin APK is from ${head_sha:0:12} (build run $candidate), kept at $artifact_at, before the last successful delivery started at $last_delivery. It has already been sent; nothing to send."
             exit 0
           fi
 
