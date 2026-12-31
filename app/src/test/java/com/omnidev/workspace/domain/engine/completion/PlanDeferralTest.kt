@@ -25,6 +25,16 @@ class PlanDeferralTest {
     }
 
     @Test
+    fun `a numbered request is not a reason to plan, even though its own lines look like a list`() {
+        // The objective of a numbered request IS the list: counting its lines would buy the planning
+        // request this change exists to avoid.
+        val objective = "1. open the settings\n2. turn off wifi\n3. take a screenshot"
+        val identity = RunIdentity(acceptance = parts, acceptanceIsPlan = true)
+        assertFalse(FinishRuntime.defersPlan(objective, identity))
+        assertTrue(FinishRuntime.defersPlan(objective, RunIdentity(acceptance = parts)))
+    }
+
+    @Test
     fun `a resumed run never defers its plan`() {
         // A resume restores the plan it already had; nothing here decides a new one.
         val identity = RunIdentity(acceptance = parts, resume = emptyList())

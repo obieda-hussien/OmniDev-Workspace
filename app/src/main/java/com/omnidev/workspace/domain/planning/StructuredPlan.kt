@@ -175,11 +175,19 @@ object PlanningPrivacy {
 
 object PlanningTrigger {
     /** One atomic edit with read-back need not pay for another model call. */
-    fun complex(objective: String, acceptance: List<String> = emptyList()): Boolean = acceptance.size >= 3 ||
-        com.omnidev.workspace.domain.engine.DeviceWorkflow.orderedParts(objective).isNotEmpty() ||
-        objective.lineSequence().count { it.trimStart().let { line ->
+    /**
+     * Whether this objective is complex enough to spend a planning request on it.
+     *
+     * [enumeratedPlan] is true when the parts of the objective were read from the person's own list:
+     * a list they wrote is the plan, so counting its lines as a reason to plan would pay twice for
+     * the same work. Every other reason still applies.
+     */
+    fun complex(objective: String, acceptance: List<String> = emptyList(), enumeratedPlan: Boolean = false): Boolean =
+        (!enumeratedPlan && (acceptance.size >= 3 || objective.lineSequence().count { it.trimStart().let { line ->
             line.startsWith("- ") || line.startsWith("* ") || Regex("^[0-9]+[.)] ").containsMatchIn(line)
-        } } >= 3 || (objective.length >= 280 &&
+        } } >= 3)) ||
+        com.omnidev.workspace.domain.engine.DeviceWorkflow.orderedParts(objective).isNotEmpty() ||
+        (objective.length >= 280 &&
             com.omnidev.workspace.domain.engine.IntentClassifier.analyze(objective).complexity >= .45f)
 
     fun constraints(objective: String, acceptance: List<String>): List<String> {

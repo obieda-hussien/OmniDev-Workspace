@@ -308,7 +308,7 @@ class FinishRuntime private constructor(
          */
         internal fun defersPlan(goal: String, identity: RunIdentity): Boolean =
             identity.resume == null &&
-                PlanningTrigger.complex(goal, if (identity.acceptanceIsPlan) emptyList() else identity.acceptance)
+                PlanningTrigger.complex(goal, identity.acceptance, enumeratedPlan = identity.acceptanceIsPlan)
 
         fun create(
             runIdentity: RunIdentity?, goal: String, signals: IntentClassifier.TaskSignals, isWorker: Boolean,
