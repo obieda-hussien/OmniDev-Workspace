@@ -64,14 +64,17 @@ jobs:
 
           # Newest first. A read that fails is not "there is nothing": an unreadable artifact list
           # must go red, never end the run green with an APK undelivered.
+          # Android CI's own run list, not the repository's: filtering a repository-wide page by
+          # name truncates first and filters second, so a burst of other workflows on main could
+          # push every Android CI run off the page and read as "no build kept an APK".
           runs="$(curl --silent --show-error --fail "${auth[@]}" \
-            "$api/actions/runs?branch=main&per_page=40")" || {
+            "$api/actions/workflows/android-ci.yml/runs?branch=main&per_page=40")" || {
               echo "::error::Could not list main's build runs, so whether an Admin APK exists is unknown. Nothing was delivered."
               exit 1
             }
 
           candidate=""
-          for run in $(jq -r '[.workflow_runs[] | select(.name == "Android CI")] | .[].id' <<<"$runs"); do
+          for run in $(jq -r '.workflow_runs[].id' <<<"$runs"); do
             artifacts="$(curl --silent --show-error --fail "${auth[@]}" \
               "$api/actions/runs/$run/artifacts?per_page=100")" || {
                 echo "::error::Could not read the artifacts of build run $run, so whether an Admin APK exists is unknown. Nothing was delivered."
