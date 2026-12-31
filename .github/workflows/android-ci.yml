@@ -10,13 +10,12 @@ on:
 
 concurrency:
   group: android-ci-${{ github.workflow }}-${{ github.ref }}
-  # Cancel a superseded pull-request build: nobody needs the old one, and it frees the runner.
-  # Never cancel a push build. A cancelled main build is a merge whose Admin APK never ships, and
-  # the delivery cannot recover it: on 5e25092a every job succeeded, the Admin APK was built and
-  # kept, and the next push cancelled the run nine seconds after the last job finished - no
-  # Admin delivery run was created for it at all. Serialising main builds costs a queued wait and
-  # buys every merge a completed build and its delivery.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A superseded build is cancelled, pushes included. What a cancelled build costs is a versionCode,
+  # not a change: main is linear, so the newest kept Admin artifact carries every earlier merge, and
+  # the Admin delivery sends that newest artifact rather than one per SHA. Serialising push builds
+  # instead (which this did for one night) bought each merge its own APK at the price of an hour of
+  # lag between a merge and the APK that is supposed to contain it.
+  cancel-in-progress: true
 
 permissions:
   contents: read
