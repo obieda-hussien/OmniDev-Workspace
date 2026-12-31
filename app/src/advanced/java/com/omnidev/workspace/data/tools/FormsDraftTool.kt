@@ -15,16 +15,25 @@ internal object FormsDraftTool {
         description = "Create an unpublished Google Forms draft or delete one exact standalone text question after owner review. No publication, sharing or responses.",
         parameters = listOf(
             ToolParameter("account", "string", "Exact account with Forms draft permission enabled.", required = true),
-            ToolParameter("action", "string", "create_draft (default), or delete_question."),
-            ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters."),
-            ToolParameter("form_id", "string", "Exact form ID for delete_question."),
-            ToolParameter("item_id", "string", "Exact form item ID for delete_question; not the questionId.")
+            // Both actions the dispatch has. The schema requires it: the executor's null branch is a
+            // defensive default for internal callers, not something the model may rely on, because
+            // preflight refuses a call without it before the default could apply.
+            ToolParameter("action", "string", "create_draft, or delete_question.",
+                allowedValues = listOf("create_draft", "delete_question")),
+            ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters.",
+                required = false, requiredForActions = listOf("create_draft")),
+            ToolParameter("form_id", "string", "Exact form ID for delete_question.",
+                required = false, requiredForActions = listOf("delete_question")),
+            ToolParameter("item_id", "string", "Exact form item ID for delete_question; not the questionId.",
+                required = false, requiredForActions = listOf("delete_question"))
         )
     ))
 
     suspend fun execute(context: Context, args: Map<String, String>, gate: ConfirmationGate?): ToolExecutionResult {
         val account = args["account"]?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        when (args["action"]) {
+        // Normalised once here, so the branch compares the value the declared list accepts.
+        val action = args["action"]?.lowercase(Locale.ROOT)?.trim()
+        when (action) {
             "delete_question" -> return deleteQuestion(context, account, args, gate)
             null, "create_draft" -> Unit
             else -> return ToolExecutionResult("Unknown Forms action.", true, classification = "INVALID_TOOL_ARGUMENTS")
