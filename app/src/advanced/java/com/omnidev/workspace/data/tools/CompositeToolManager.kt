@@ -492,9 +492,12 @@ class CompositeToolManager(
             parameters = listOf(
                 ToolParameter(name = "action", type = "string",
                     description = "One of: get_metrics, get_all_metrics, most_used, slowest, most_failed",
-                    required = true),
+                    required = true,
+                    // These five are every branch the dispatch has.
+                    allowedValues = listOf("get_metrics", "get_all_metrics", "most_used", "slowest", "most_failed")),
                 ToolParameter(name = "tool_name", type = "string",
-                    description = "Tool name (for get_metrics action)", required = false),
+                    description = "Tool name (for get_metrics action)", required = false,
+                    requiredForActions = listOf("get_metrics")),
                 ToolParameter(name = "limit", type = "string",
                     description = "Max results to return (default: 10)", required = false)
             )
@@ -1470,7 +1473,8 @@ class CompositeToolManager(
 
             // ── Tool Monitoring tool ──
             "tool_monitoring" -> {
-                val action = arguments["action"] ?: return missingArg("action")
+                // Normalised once here, so every branch below compares the value the declared list accepts.
+                val action = arguments["action"]?.lowercase()?.trim() ?: return missingArg("action")
                 val limit = arguments["limit"]?.toIntOrNull() ?: 10
                 when (action) {
                     "get_metrics" -> {
