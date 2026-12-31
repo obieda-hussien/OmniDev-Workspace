@@ -55,4 +55,8 @@
     <string name="runtime_planning_unknown_effect">an earlier action\'s outcome is still unknown, so the plan cannot be rebuilt</string>
     <string name="runtime_planning_other">planning ended without a usable plan</string>
     <string name="runtime_app_opened">Opened %1$s.</string>
+    <string name="runtime_unfinished_step">I stopped before finishing that step. What already finished is kept.</string>
+    <string name="runtime_unfinished_step_named">I stopped at: %1$s. What came before it is kept.</string>
+    <string name="runtime_ceiling_reason_unfinished">it stopped at: %1$s</string>
+    <string name="runtime_ceiling_reason_unfinished_part">the step it was on</string>
 </resources>

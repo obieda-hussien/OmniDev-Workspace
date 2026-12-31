@@ -78,6 +78,11 @@ class FinishRuntime private constructor(
         val guidance: String,
         /** Set when the step cannot be recovered: the run ends on this typed reason. */
         val outcome: TerminalOutcome? = null,
+        /**
+         * The stalled step as a kind and its knowledge, so an ending can name the part that did not
+         * happen in the conversation's own language. Null when this recovery was not about a step.
+         */
+        val reason: CeilingReason? = null,
     )
 
     internal fun recoverStalledStep(
@@ -113,7 +118,12 @@ class FinishRuntime private constructor(
                 return StepRecovery(sentence, outcome = TerminalOutcome.exhausted(lastFailure, sentence))
             }
         }
-        return StepRecovery("Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.")
+        // The model gets the precise English guidance. The person gets the part, in their words.
+        val part = state.unprovenCriteria().firstOrNull() ?: state.taskCriteria.firstOrNull()
+        return StepRecovery(
+            "Recovery for unfinished step: $step. $guidance Preserve verified work and do not repeat equivalent calls.",
+            reason = CeilingReason.UnfinishedStep(RuntimeNotice.UnfinishedStep(part))
+        )
     }
 
     fun toolSurfaceFocus() = planner?.toolSurfaceFocus()

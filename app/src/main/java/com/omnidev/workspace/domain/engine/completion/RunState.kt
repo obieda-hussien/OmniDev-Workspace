@@ -55,6 +55,15 @@ class RunState(
     @Volatile private var lastRejection: String? = null
 
     val taskCriteria: List<String> get() = acceptance
+
+    /**
+     * The acceptance items the run has never claimed, in the person's own words. This is what an
+     * ending names when it says which part did not happen: a key like "A2" sends the reader looking
+     * up which part that was.
+     */
+    fun unprovenCriteria(): List<String> = acceptance.filterIndexed { index, _ ->
+        declared.none { it.key == "A" + (index + 1) }
+    }
     private fun normalizedGoalText(): String = goal.trim().replace(Regex("\\s+"), " ")
 
     /** The original request is always present, independent of steering and goal truncation. */

@@ -102,6 +102,7 @@ object RuntimeCopy {
         is RuntimeNotice.CeilingReached -> ceilingEnglish(notice.used, notice.phase, notice.reason)
         is RuntimeNotice.PlanningFailed -> planningEnglish(notice.cause, notice.detail)
         is RuntimeNotice.AppOpened -> "Opened ${notice.app}."
+        is RuntimeNotice.UnfinishedStep -> unfinishedStepEnglish(notice.part)
         RuntimeNotice.Uncertain -> UNCERTAIN
         RuntimeNotice.DraftKept -> DRAFT_KEPT
         RuntimeNotice.UserAction -> USER_ACTION
@@ -119,11 +120,20 @@ object RuntimeCopy {
         append(" What is above is what it finished; nothing after this point was attempted.")
     }
 
+    /**
+     * The ending for a step the run did not finish. It names the part when the request named it, and
+     * says nothing it cannot support: no counter, no strategy, no field name.
+     */
+    private fun unfinishedStepEnglish(part: String?): String =
+        if (part.isNullOrBlank()) "I stopped before finishing that step. What already finished is kept."
+        else "I stopped at: $part. What came before it is kept."
+
     /** The reason as the ending says it: its wording lives here, so the reason itself stays wordless. */
     fun ceilingReasonEnglish(reason: CeilingReason): String = when (reason) {
         is CeilingReason.Planning -> "planning said ${reason.detail}"
         is CeilingReason.AnswerRefused -> "the last answer it refused was about ${reason.subject}"
         is CeilingReason.LastStep -> "the last step failed: " + stepEnglish(reason.notice)
+        is CeilingReason.UnfinishedStep -> "it stopped at: " + (reason.notice.part ?: "the step it was on")
     }
 
     /** A step notice in the few words a reason has room for. */
@@ -132,6 +142,7 @@ object RuntimeCopy {
             listOfNotNull(notice.subject, notice.detail).joinToString(": ").ifBlank { "a step failed" }
         is RuntimeNotice.Exhausted -> notice.lastFailure?.let(::stepEnglish) ?: "the recovery budget was spent"
         is RuntimeNotice.AppOpened -> notice.app
+        is RuntimeNotice.UnfinishedStep -> notice.part ?: "a step it did not finish"
         RuntimeNotice.UserAction -> "Android is waiting for the user"
         RuntimeNotice.Authentication -> "a connected account needs a sign-in"
         RuntimeNotice.Unavailable -> "a remote service answered with a temporary error"
