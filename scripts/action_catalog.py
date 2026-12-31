@@ -326,10 +326,13 @@ def render(tools: dict[str, dict]) -> str:
             parts.append(f'needs=resolve {found["unresolved"]} so the walk can see its actions')
         elif found.get('unresolved') == '':
             parts.append('needs=declare the actions this tool dispatches in allowedValues; it takes a free-form action string today')
-        elif found.get('provider') is None:
-            parts.append(f'needs=declared inline in {found["source"]}; walking it needs the composite manager, which requires a Context')
-        else:
+        # The provider is named whenever the source allows it, even beside a `needs=` line: the walks cannot use it,
+        # but a check that reads declarations alone (a parameter required everywhere and also limited to actions)
+        # can, and dropping the name here would silently put those tools out of its reach.
+        if found.get('provider'):
             parts.append('provider=' + found['provider'])
+        elif found.get('unresolved') is None:
+            parts.append(f'needs=declared inline in {found["source"]}; walking it needs the composite manager, which requires a Context')
         lines.append(name + ' ' + ' '.join(parts))
     return '\n'.join(lines) + '\n'
 
