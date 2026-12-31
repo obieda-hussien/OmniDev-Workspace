@@ -60,14 +60,25 @@ CRITICAL BROWSER RULE: never ask the user to send a password/OTP to the model an
                     name = "action",
                     type = "string",
                     description = "save_profile | get_profile | fill_focused | status | open_autofill_settings | request_user_handoff | request_vault_card_field",
-                    required = true
+                    required = true,
+                    // These seven are every branch the dispatch has.
+                    allowedValues = listOf(
+                        "save_profile", "get_profile", "fill_focused", "status",
+                        "open_autofill_settings", "request_user_handoff", "request_vault_card_field"
+                    )
                 ),
-                ToolParameter("source", "string", "fill_focused: profile | clipboard | custom", false),
-                ToolParameter("field", "string", "Profile field: full_name | email | phone | address. Vault handoff field: card_number | cardholder | expiry | cvv.", false),
-                ToolParameter("card_label", "string", "Vault handoff: user-provided card label; never include a credential.", false),
-                ToolParameter("last_four", "string", "Vault handoff: exactly four final digits, not the full card number.", false),
+                ToolParameter("source", "string", "fill_focused: profile | clipboard | custom", false,
+                    requiredForActions = listOf("fill_focused"),
+                    allowedValues = listOf("profile", "clipboard", "custom")),
+                ToolParameter("field", "string", "Profile field: full_name | email | phone | address. Vault handoff field: card_number | cardholder | expiry | cvv.", false,
+                    requiredForActions = listOf("request_vault_card_field")),
+                ToolParameter("card_label", "string", "Vault handoff: user-provided card label; never include a credential.", false,
+                    requiredForActions = listOf("request_vault_card_field")),
+                ToolParameter("last_four", "string", "Vault handoff: exactly four final digits, not the full card number.", false,
+                    requiredForActions = listOf("request_vault_card_field")),
                 ToolParameter("text", "string", "fill_focused custom text. Never use for secrets.", false),
-                ToolParameter("backend", "string", "accessibility | ime", false),
+                ToolParameter("backend", "string", "accessibility | ime", false,
+                    allowedValues = listOf("accessibility", "ime")),
                 ToolParameter("full_name", "string", "save_profile full name", false),
                 ToolParameter("email", "string", "save_profile email", false),
                 ToolParameter("phone", "string", "save_profile phone", false),
