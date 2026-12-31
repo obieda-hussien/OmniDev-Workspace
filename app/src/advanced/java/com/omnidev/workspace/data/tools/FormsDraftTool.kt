@@ -19,11 +19,11 @@ internal object FormsDraftTool {
             ToolParameter("action", "string", "create_draft (default), or delete_question.",
                 allowedValues = listOf("create_draft", "delete_question")),
             ToolParameter("title", "string", "Exact single-line title for create_draft, up to 200 characters.",
-                requiredForActions = listOf("create_draft")),
+                required = false, requiredForActions = listOf("create_draft")),
             ToolParameter("form_id", "string", "Exact form ID for delete_question.",
-                requiredForActions = listOf("delete_question")),
+                required = false, requiredForActions = listOf("delete_question")),
             ToolParameter("item_id", "string", "Exact form item ID for delete_question; not the questionId.",
-                requiredForActions = listOf("delete_question"))
+                required = false, requiredForActions = listOf("delete_question"))
         )
     ))
 
