@@ -1068,6 +1068,9 @@ When improving: keep every other sentence, the structure, the language and the l
 
             val duplicateCall = response.toolCalls.firstOrNull { !repetitionGuard.allow(it.name, it.arguments) }
             if (duplicateCall != null) {
+                // The runtime is about to refuse the whole batch. The model still asked for it, and a
+                // ledger with no row for that turn reads as if it had asked for nothing.
+                recordRefusedBatch(response.toolCalls, duplicateCall.name, evidenceLedger.fin.recorder)
                 val step = PipelineRecovery.step(recoveryGovernor, AgentRecoveryGovernor.Kind.DUPLICATE_CALLS, duplicateCall.name, toolCalls = response.toolCalls)
                 if (step.recovered) {
                     messages += step.messages
@@ -1544,6 +1547,26 @@ When improving: keep every other sentence, the structure, the language and the l
             )
         }
         return DispatchBatch(replaced, emptySet(), mapOf(index to plan.name))
+    }
+
+    /**
+     * A batch the runtime refuses before dispatch is still a batch the model asked for.
+     *
+     * Nothing ran, and the ledger has to say that in those words: a call that vanishes without a row
+     * is indistinguishable from a call that was never made, which is the defect this records.
+     */
+    private suspend fun recordRefusedBatch(
+        calls: List<ToolCall>,
+        refusedCall: String,
+        recorder: com.omnidev.workspace.domain.taskstate.TaskRunRecorder?,
+    ) {
+        val r = recorder ?: return
+        r.requested(calls)
+        val output = "Not executed: the runtime refused this batch before dispatch, because " +
+            "$refusedCall was repeated with equivalent arguments. Nothing was opened or changed."
+        calls.forEach { call ->
+            r.completed(call, output, isError = true, classification = "NOT_EXECUTED_BEFORE_DISPATCH")
+        }
     }
 
     private suspend fun executeToolBatch(
