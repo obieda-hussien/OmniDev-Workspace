@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.tools
 
 import com.omnidev.workspace.data.ipc.LauncherConnectionManager
+import java.util.Locale
 import org.json.JSONObject
 
 /**
@@ -25,30 +26,37 @@ Return only schema-compliant JSON for ui_json.
                 "Use 'clear_all_widgets' if the screen becomes too cluttered or if the user asks to remove all widgets.\n\n" +
                 STRICT_SCHEMA_GUIDANCE,
             parameters = listOf(
+                // Required, as in every other tool in the catalog: the executor keeps its render_widget default for
+                // internal callers, but a model call has to say which action it means, because preflight cannot apply
+                // an action's requirements to an action it was never given.
                 ToolParameter(
                     name = "action",
                     type = "string",
-                    description = "One of: render_widget, remove_widget, clear_all_widgets. Defaults to render_widget.",
-                    required = false
+                    description = "One of: render_widget, remove_widget, clear_all_widgets.",
+                    required = true,
+                    allowedValues = listOf("render_widget", "remove_widget", "clear_all_widgets")
                 ),
                 ToolParameter(
                     name = "widget_id",
                     type = "string",
-                    description = "Unique widget identifier. Required for render_widget and remove_widget.",
-                    required = false
+                    description = "Unique widget identifier, required for render_widget and remove_widget.",
+                    required = false,
+                    requiredForActions = listOf("render_widget", "remove_widget")
                 ),
                 ToolParameter(
                     name = "ui_json",
                     type = "string",
-                    description = "Structured UI layout JSON following the strict Material 3 schema. Required only for render_widget.",
-                    required = false
+                    description = "Structured UI layout JSON following the strict Material 3 schema, required for render_widget.",
+                    required = false,
+                    requiredForActions = listOf("render_widget")
                 )
             )
         )
     )
 
     fun execute(args: Map<String, String>): ToolExecutionResult {
-        val action = args["action"]?.trim()?.lowercase() ?: "render_widget"
+        // A defensive default for internal callers: preflight requires the action from a model call.
+        val action = args["action"]?.trim()?.lowercase(Locale.ROOT) ?: "render_widget"
         val widgetId = args["widget_id"]?.trim().orEmpty()
 
         when (action) {
