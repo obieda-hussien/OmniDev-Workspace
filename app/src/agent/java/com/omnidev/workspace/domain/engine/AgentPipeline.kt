@@ -617,22 +617,25 @@ When improving: keep every other sentence, the structure, the language and the l
                 send(AgentEvent.ToolResult(call.name, result?.output.orEmpty(), result?.isError != false, 0,
                     classification = result?.classification, successfulCallMayHaveSideEffects = result?.isError == false))
                 val language = ConversationLanguage.of(userMessage)
-                // A launch that did not happen is reported as the failure it was, in the same
-                // language and from the same resources, rather than as a success sentence.
-                val reply = if (result != null && !result.isError) {
-                    RuntimeCopy.text(RuntimeNotice.AppOpened(label), language)
-                } else {
-                    RuntimeCopy.text(RuntimeNotice.ToolFailure(label, null, transient = false), language)
-                }
                 phase(AgentExecutionPhase.REPORT, "App launch · no model call")
-                send(AgentEvent.FinalAnswer(
-                    content = reply,
-                    totalIterations = 0,
-                    totalTokensUsed = 0,
-                    conversationHistory = conversationHistory +
-                        ChatMessage(MessageRole.USER, userMessage) + ChatMessage(MessageRole.ASSISTANT, reply),
-                    localOnly = true
-                ))
+                if (result != null && !result.isError) {
+                    val reply = RuntimeCopy.text(RuntimeNotice.AppOpened(label), language)
+                    send(AgentEvent.FinalAnswer(
+                        content = reply,
+                        totalIterations = 0,
+                        totalTokensUsed = 0,
+                        conversationHistory = conversationHistory +
+                            ChatMessage(MessageRole.USER, userMessage) + ChatMessage(MessageRole.ASSISTANT, reply),
+                        localOnly = true
+                    ))
+                } else {
+                    // A launch that did not happen is the failure it was, in the same language and
+                    // from the same resources. It is an ending, not an answer: a null completion
+                    // would be persisted as a completed run.
+                    val notice = RuntimeNotice.ToolFailure(label, null, transient = false)
+                    val sentence = RuntimeCopy.text(notice, language)
+                    send(AgentEvent.Error(sentence, TerminalOutcome.of(notice, sentence)))
+                }
                 return@channelFlow
             }
         }

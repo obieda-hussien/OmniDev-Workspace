@@ -205,7 +205,7 @@
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/fastpath/AppLaunchFastPath.kt": {
     "purpose": "Functional multilingual input matching: the launch verbs and the words that make a command compound, in Arabic and English; never display prose.",
-    "sha256": "ec09f424ce277f29bf3bc19524f80b373be30a4e2f986324f56abd8e1283f59b"
+    "sha256": "fee1bf737f4b5dc30f5c03862d5b3334e0c2455cab180b4d1d2ae4ebc51514e7"
   },
   "app/src/main/java/com/omnidev/workspace/domain/engine/teamcompletion/TeamCompletionProtocol.kt": {
     "purpose": "Functional execution-directive input matching; never display prose.",

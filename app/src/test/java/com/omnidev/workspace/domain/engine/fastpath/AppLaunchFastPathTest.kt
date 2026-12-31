@@ -66,6 +66,8 @@ class AppLaunchFastPathTest {
         assertNull(AppLaunchFastPath.resolve("open", installed))
         assertNull(AppLaunchFastPath.resolve("", installed))
         assertNull(AppLaunchFastPath.resolve("is YouTube open?", installed))
+        assertNull(AppLaunchFastPath.resolve("open YouTube?", installed))
+        assertNull(AppLaunchFastPath.resolve("افتح يوتيوب؟", installed))
         assertNull(AppLaunchFastPath.resolve("open the app that plays videos for me now", installed))
         assertNull(AppLaunchFastPath.resolve("send a message on WhatsApp", installed))
     }

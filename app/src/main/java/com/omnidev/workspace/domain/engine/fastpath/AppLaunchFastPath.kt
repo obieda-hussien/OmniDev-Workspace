@@ -69,9 +69,12 @@ internal object AppLaunchFastPath {
      * second verb, a question, or more words than an app name has.
      */
     fun bareAppName(command: String): String? {
-        val trimmed = command.trim().trimEnd('.', '!', '؟', '?', '،', ',')
-        if (trimmed.isEmpty()) return null
-        if (trimmed.contains('?')) return null
+        val raw = command.trim()
+        if (raw.isEmpty()) return null
+        // Checked before any punctuation is stripped: "open YouTube?" ends in a question mark, and
+        // trimming it first would turn a question into a command.
+        if (raw.contains('?') || raw.contains('\u061F')) return null
+        val trimmed = raw.trimEnd('.', '!', '\u060C', ',')
 
         val lower = trimmed.lowercase(Locale.ROOT)
         val verb = LAUNCH_VERBS.firstOrNull { lower == it || lower.startsWith("$it ") } ?: return null
