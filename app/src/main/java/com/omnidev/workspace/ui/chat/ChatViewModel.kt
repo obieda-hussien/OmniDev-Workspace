@@ -300,9 +300,7 @@ class ChatViewModel(
                 val stepElapsed = (tick - statusStepStartedAtMs).coerceAtLeast(0L)
                 val runElapsed = (tick - statusRunStartedAtMs).coerceAtLeast(0L)
                 val rendered = buildString {
-                    append(statusBaseLabel)
-                    append(" · step ").append(formatAgentElapsed(stepElapsed))
-                    append(" · run ").append(formatAgentElapsed(runElapsed))
+                    append(AgentStatusText.line(statusBaseLabel, agentStatusReducer.currentStep, runElapsed))
                     if (statusWaitingForModel && stepElapsed >= 60_000L) append(" · Still waiting on model")
                 }
                 if (runId == activeRunId.get()) _agentStatusLabel.value = rendered
@@ -316,15 +314,11 @@ class ChatViewModel(
         statusWaitingForModel = waitingForModel
         if (resetStep) statusStepStartedAtMs = System.currentTimeMillis()
         val now = System.currentTimeMillis()
-        val rendered = "$label · step ${formatAgentElapsed(now - statusStepStartedAtMs)} · run ${formatAgentElapsed(now - statusRunStartedAtMs)}"
+        val rendered = AgentStatusText.line(label, agentStatusReducer.currentStep, now - statusRunStartedAtMs)
         _agentStatusLabel.value = rendered
         _uiState.update { if (it.isProcessing) it.copy(agentStatus = rendered) else it }
     }
 
-    private fun formatAgentElapsed(elapsedMs: Long): String {
-        val seconds = elapsedMs.coerceAtLeast(0L) / 1_000L
-        return "%02d:%02d".format(seconds / 60L, seconds % 60L)
-    }
     fun refreshHistoryMetadata() {
         if (historyMetadataJob?.isActive == true) return
         historyMetadataJob = viewModelScope.launch { chatRepository?.refreshHistoryMetadata() }
