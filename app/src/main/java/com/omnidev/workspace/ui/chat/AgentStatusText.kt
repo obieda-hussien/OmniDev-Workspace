@@ -22,6 +22,15 @@ internal object AgentStatusText {
      * `<label> · mm:ss`, with the step number in between only when the run has more than one step:
      * "step 1" on a single-step run tells the reader nothing.
      */
+    /**
+     * The label a status line was built from, so a consumer can tell a live line from a stale one
+     * without depending on the separator's shape: the counter and the step number are stripped, and
+     * whatever remains is the label. A label that carries neither is returned unchanged.
+     */
+    fun base(line: String): String = line
+        .replace(Regex(" · step \\d+ · \\d{2}:\\d{2}$"), "")
+        .replace(Regex(" · \\d{2}:\\d{2}$"), "")
+
     fun line(label: String, stepIndex: Int, runElapsedMs: Long): String = buildString {
         append(label)
         if (stepIndex > 1) append(" · step ").append(stepIndex)

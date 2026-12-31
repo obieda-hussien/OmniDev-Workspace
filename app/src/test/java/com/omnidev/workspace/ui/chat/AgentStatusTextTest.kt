@@ -4,6 +4,7 @@ import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +51,22 @@ class AgentStatusTextTest {
     fun `a multi-step run names the step between the label and the timer`() {
         assertEquals("Thinking · step 2 · 00:07", AgentStatusText.line("Thinking", 2, 7_000L))
         assertTrue(AgentStatusText.line("Completed · app_manager_tool", 3, 9_000L).contains("step 3"))
+    }
+
+    @Test
+    fun `the base is the label whatever the line shape`() {
+        assertEquals("Thinking", AgentStatusText.base("Thinking · 00:04"))
+        assertEquals("Thinking", AgentStatusText.base("Thinking · step 2 · 00:07"))
+        assertEquals("Completed · app_manager_tool", AgentStatusText.base("Completed · app_manager_tool · 00:09"))
+        assertEquals("Planning sub-tasks...", AgentStatusText.base("Planning sub-tasks..."))
+    }
+
+    @Test
+    fun `a live line and its fallback snapshot share a base`() {
+        val fallback = AgentStatusText.line("Thinking", 1, 0L)
+        val live = AgentStatusText.line("Thinking", 1, 4_000L)
+        assertEquals(AgentStatusText.base(fallback), AgentStatusText.base(live))
+        assertNotEquals(fallback, live)
     }
 
     @Test
