@@ -39,22 +39,39 @@ object DiscordBotTool {
                     "One of: send_message, reply_to, send_embed, add_reaction, delete_message, " +
                         "pin_message, get_messages, get_channels, get_guilds, get_guild_members, " +
                         "get_channel_info, get_user, send_dm, create_thread, search_messages.",
-                    required = true
+                    required = true,
+                    // These fifteen are every branch the dispatch has.
+                    allowedValues = listOf(
+                        "send_message", "reply_to", "send_embed", "add_reaction", "delete_message",
+                        "pin_message", "get_messages", "get_channels", "get_guilds", "get_guild_members",
+                        "get_channel_info", "get_user", "send_dm", "create_thread", "search_messages"
+                    )
                 ),
-                ToolParameter("channel_id", "string", "Target channel ID.", required = false),
-                ToolParameter("guild_id", "string", "Server/Guild ID.", required = false),
-                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/thread).", required = false),
-                ToolParameter("user_id", "string", "User ID (get_user / send_dm).", required = false),
-                ToolParameter("message", "string", "Text content to send.", required = false),
+                ToolParameter("channel_id", "string", "Target channel ID.", required = false,
+                    requiredForActions = listOf(
+                        "send_message", "reply_to", "send_embed", "add_reaction", "delete_message",
+                        "pin_message", "get_messages", "get_channel_info", "create_thread"
+                    )),
+                ToolParameter("guild_id", "string", "Server/Guild ID.", required = false,
+                    requiredForActions = listOf("get_channels", "get_guild_members")),
+                ToolParameter("message_id", "string", "Message ID (reply_to/delete/pin/react/thread).", required = false,
+                    requiredForActions = listOf("reply_to", "add_reaction", "delete_message", "pin_message")),
+                ToolParameter("user_id", "string", "User ID (get_user / send_dm).", required = false,
+                    requiredForActions = listOf("get_user", "send_dm")),
+                ToolParameter("message", "string", "Text content to send.", required = false,
+                    requiredForActions = listOf("send_message", "reply_to", "send_dm")),
                 ToolParameter("title", "string", "Embed title for send_embed.", required = false),
                 ToolParameter("description", "string", "Embed description for send_embed.", required = false),
                 ToolParameter("color", "string", "Embed color hex e.g. FF5733 for send_embed.", required = false),
-                ToolParameter("emoji", "string", "Emoji for add_reaction (e.g. '👍' or 'custom_name:id').", required = false),
+                ToolParameter("emoji", "string", "Emoji for add_reaction (e.g. '👍' or 'custom_name:id').", required = false,
+                    requiredForActions = listOf("add_reaction")),
                 ToolParameter("limit", "string", "Max messages to fetch (1-100, default 20).", required = false),
                 ToolParameter("before", "string", "Fetch messages before this message ID.", required = false),
                 ToolParameter("after", "string", "Fetch messages after this message ID.", required = false),
-                ToolParameter("thread_name", "string", "Name for create_thread.", required = false),
-                ToolParameter("query", "string", "Search query string for search_messages.", required = false),
+                ToolParameter("thread_name", "string", "Name for create_thread.", required = false,
+                    requiredForActions = listOf("create_thread")),
+                ToolParameter("query", "string", "Search query string for search_messages.", required = false,
+                    requiredForActions = listOf("search_messages")),
                 ToolParameter("auto_archive_duration", "string", "Thread auto-archive duration in minutes (60/1440/4320/10080).", required = false),
                 ToolParameter("image_url", "string", "Image URL for send_embed.", required = false),
                 ToolParameter("footer", "string", "Footer text for send_embed.", required = false)
