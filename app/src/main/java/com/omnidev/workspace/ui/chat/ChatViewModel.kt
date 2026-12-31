@@ -1903,7 +1903,12 @@ class ChatViewModel(
                 else if (isLearnedTaskRequest(input)) setOf(IntentClassifier.ToolDomain.DEVICE_CONTROL) else emptySet(),
             preferredToolNames = if (assistantWorkspace == null) emptySet() else flavor.preferredToolNames,
             steering = control,
-            runIdentity = runIdentity ?: RunIdentity(sessionId = sessionId)
+            // The step list is the run's own promise about what it will do. A request that names
+            // its parts gets a step per part; anything else keeps the single generic step.
+            runIdentity = runIdentity ?: RunIdentity(
+                sessionId = sessionId,
+                acceptance = com.omnidev.workspace.domain.engine.RequestSteps.of(input)
+            )
         ).collect { event ->
             handleAgentEvent(event, sessionId, runId)
             if (event is AgentEvent.Error) {
