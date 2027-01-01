@@ -281,9 +281,16 @@ class ActionCatalogContractTest {
             val runtimeForm = declared.map { it.trim().lowercase() }.toSet()
             for (parameter in definition.parameters) {
                 for (action in parameter.requiredForActions) {
-                    if (action.trim().lowercase() !in runtimeForm) {
+                    val canonical = action.trim().lowercase()
+                    if (canonical !in runtimeForm) {
                         problems += "$tool requires ${parameter.name} for '$action', which it never declares; " +
                             "declared: ${declared.joinToString()}"
+                    } else if (action != canonical) {
+                        // Preflight lowercases and trims the action a call carries and then asks whether that exact
+                        // value is in this list, so a requirement written in any other form can never match: the
+                        // parameter stays optional at runtime even though the schema says it is required.
+                        problems += "$tool requires ${parameter.name} for '$action', which is not the form preflight " +
+                            "compares - write it as '$canonical' or the requirement never fires"
                     }
                 }
             }
