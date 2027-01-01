@@ -18,7 +18,7 @@ Use JDK 17, the checked-in Gradle wrapper and an Android SDK. Current configurat
 | CI Build Tools | 35.0.0 |
 | CI NDK | 27.0.12077973 |
 | CMake | 3.22.1 |
-| OmniLink dependency | v3.0.0 |
+| OmniLink dependency | v3.1.0 |
 
 Read `gradle/libs.versions.toml`, `app/build.gradle.kts` and `.github/workflows/android-ci.yml` when these values change. Keep SDK/signing local configuration out of Git.
 
