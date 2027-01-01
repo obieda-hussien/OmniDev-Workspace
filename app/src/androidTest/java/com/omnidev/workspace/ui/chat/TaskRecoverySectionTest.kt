@@ -103,8 +103,9 @@ class TaskRecoverySectionTest {
         compose.onNodeWithText("Review task").performClick()
         compose.onNodeWithText("Inspect the source file").assertExists()
         compose.onNodeWithText("Reconcile this operation").performClick()
-        // The id is isolated as a left-to-right run, so it is matched inside its isolation.
-        compose.onNodeWithText("task-42/task-42:c3/call-9", substring = true).assertExists()
+        // The id is isolated as a left-to-right run, so it is matched inside its isolation: once on the
+        // card and once in the dialog that was opened from it.
+        compose.onAllNodesWithText("task-42/task-42:c3/call-9", substring = true).assertCountEquals(2)
         compose.onNodeWithText("Reconcile operation").assertIsDisplayed()
         compose.onNodeWithText("Record outcome").assertIsNotEnabled()
         compose.onNodeWithText("Verification statement").assertExists()
