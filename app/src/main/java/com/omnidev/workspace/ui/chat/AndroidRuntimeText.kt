@@ -140,7 +140,7 @@ internal object AndroidRuntimeText {
         }
     }
 
-    private fun localizedContext(context: Context, language: ConversationLanguage): Context =
+    internal fun localizedContext(context: Context, language: ConversationLanguage): Context =
         when (language) {
             ConversationLanguage.ENGLISH -> context
             ConversationLanguage.ARABIC -> context.createConfigurationContext(

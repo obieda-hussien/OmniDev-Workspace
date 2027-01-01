@@ -19,7 +19,11 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class TaskRecoveryCopyTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val english = context.resources
+    // Built explicitly: a device or app locale of Arabic would make `context.resources` Arabic too, and
+    // the test would compare Arabic with Arabic.
+    private val english = context.createConfigurationContext(
+        Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }
+    ).resources
     private val arabic = context.createConfigurationContext(
         Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("ar-EG")) }
     ).resources

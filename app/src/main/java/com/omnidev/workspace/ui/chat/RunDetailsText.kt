@@ -1,8 +1,8 @@
 package com.omnidev.workspace.ui.chat
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import com.omnidev.workspace.R
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.engine.RunDetails
 
 /**
@@ -12,39 +12,39 @@ import com.omnidev.workspace.domain.engine.RunDetails
  * dropped into an Arabic line without isolation lands after the words instead of with them.
  */
 @Composable
-internal fun runDetailsText(details: RunDetails): String {
+internal fun runDetailsText(details: RunDetails, language: ConversationLanguage): String {
     val parts = mutableListOf<String>()
     fun add(text: String) {
         if (text.isNotBlank()) parts += text
     }
     if (details.localOnly) {
-        add(stringResource(R.string.run_detail_no_model_call))
+        add(conversationString(language, R.string.run_detail_no_model_call))
     } else if (details.requests > 0) {
-        add(stringResource(R.string.run_detail_model_requests, ltrRun(details.requests.toString())))
-        if (details.countsIncomplete) add(stringResource(R.string.run_detail_incomplete))
-        if (details.resumed) add(stringResource(R.string.run_detail_resumed))
+        add(conversationString(language, R.string.run_detail_model_requests, ltrRun(details.requests.toString())))
+        if (details.countsIncomplete) add(conversationString(language, R.string.run_detail_incomplete))
+        if (details.resumed) add(conversationString(language, R.string.run_detail_resumed))
     } else if (details.calls > 0) {
-        add(stringResource(R.string.run_detail_model_calls, ltrRun(details.calls.toString())))
-        if (details.countsIncomplete) add(stringResource(R.string.run_detail_incomplete))
-        if (details.resumed) add(stringResource(R.string.run_detail_resumed))
+        add(conversationString(language, R.string.run_detail_model_calls, ltrRun(details.calls.toString())))
+        if (details.countsIncomplete) add(conversationString(language, R.string.run_detail_incomplete))
+        if (details.resumed) add(conversationString(language, R.string.run_detail_resumed))
     }
     if (details.tokens > 0) {
         val mark = if (details.estimated) "~" else ""
-        add(stringResource(
+        add(conversationString(language, 
             R.string.run_detail_tokens,
             ltrRun(mark + thousands(details.inputTokens)),
             ltrRun(mark + thousands(details.outputTokens))
         ))
         if (details.maxCallTokens > 0) {
-            add(stringResource(R.string.run_detail_max_call, ltrRun(thousands(details.maxCallTokens))))
+            add(conversationString(language, R.string.run_detail_max_call, ltrRun(thousands(details.maxCallTokens))))
         }
     }
-    if (details.elapsedMs > 0) add(durationText(details.elapsedMs))
+    if (details.elapsedMs > 0) add(durationText(details.elapsedMs, language))
     if (details.ending.isNotBlank()) {
         add(
             if (details.factCheckSkipped) {
-                stringResource(R.string.run_detail_fact_check_skipped, endingText(details.ending))
-            } else endingText(details.ending)
+                conversationString(language, R.string.run_detail_fact_check_skipped, endingText(details.ending, language))
+            } else endingText(details.ending, language)
         )
     }
     return parts.joinToString(" · ")
@@ -52,13 +52,13 @@ internal fun runDetailsText(details: RunDetails): String {
 
 /** A duration in the conversation's language; the unit is written, the number stays a number. */
 @Composable
-private fun durationText(elapsedMs: Long): String {
+private fun durationText(elapsedMs: Long, language: ConversationLanguage): String {
     val seconds = (elapsedMs + 999) / 1_000
-    if (seconds < 60) return stringResource(R.string.run_detail_seconds, ltrRun(seconds.toString()))
+    if (seconds < 60) return conversationString(language, R.string.run_detail_seconds, ltrRun(seconds.toString()))
     val minutes = seconds / 60
     val rest = seconds % 60
-    return if (rest == 0L) stringResource(R.string.run_detail_minutes, ltrRun(minutes.toString()))
-    else stringResource(R.string.run_detail_minutes_seconds, ltrRun(minutes.toString()), ltrRun(rest.toString()))
+    return if (rest == 0L) conversationString(language, R.string.run_detail_minutes, ltrRun(minutes.toString()))
+    else conversationString(language, R.string.run_detail_minutes_seconds, ltrRun(minutes.toString()), ltrRun(rest.toString()))
 }
 
 /**
@@ -66,15 +66,15 @@ private fun durationText(elapsedMs: Long): String {
  * recorded rather than dropped: the row is the only place a run says how it finished.
  */
 @Composable
-private fun endingText(ending: String): String = when (ending) {
-    "completed" -> stringResource(R.string.run_ending_completed)
-    "completed, unverified" -> stringResource(R.string.run_ending_completed_unverified)
-    "no answer produced" -> stringResource(R.string.run_ending_no_answer)
-    "stopped at the call ceiling" -> stringResource(R.string.run_ending_ceiling)
-    "blocked" -> stringResource(R.string.run_ending_blocked)
-    "failed" -> stringResource(R.string.run_ending_failed)
-    "awaiting approval" -> stringResource(R.string.run_ending_awaiting_approval)
-    "incomplete" -> stringResource(R.string.run_ending_incomplete)
+private fun endingText(ending: String, language: ConversationLanguage): String = when (ending) {
+    "completed" -> conversationString(language, R.string.run_ending_completed)
+    "completed, unverified" -> conversationString(language, R.string.run_ending_completed_unverified)
+    "no answer produced" -> conversationString(language, R.string.run_ending_no_answer)
+    "stopped at the call ceiling" -> conversationString(language, R.string.run_ending_ceiling)
+    "blocked" -> conversationString(language, R.string.run_ending_blocked)
+    "failed" -> conversationString(language, R.string.run_ending_failed)
+    "awaiting approval" -> conversationString(language, R.string.run_ending_awaiting_approval)
+    "incomplete" -> conversationString(language, R.string.run_ending_incomplete)
     else -> ending
 }
 

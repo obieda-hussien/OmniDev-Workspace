@@ -8,13 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import com.omnidev.workspace.R
+import com.omnidev.workspace.domain.engine.ConversationLanguage
 import com.omnidev.workspace.domain.taskstate.*
 
 @Composable
@@ -30,12 +30,15 @@ internal fun TaskRecoverySection(
     onCancel: (String) -> Unit = {}
 ) {
     if (tasks.isEmpty() && !loading && error.isNullOrBlank()) return
+    // The card speaks the language of the request it is showing, not the device's: the person may hold
+    // an Arabic conversation on an English phone.
+    val language = ConversationLanguage.of(tasks.firstOrNull()?.originalRequest)
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tasks.isNotEmpty()) {
-            Text(stringResource(R.string.recovery_title), style = MaterialTheme.typography.titleMedium)
+            Text(conversationString(language, R.string.recovery_title), style = MaterialTheme.typography.titleMedium)
             tasks.forEach { task -> TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss, onCancel) }
         }
-        if (loading) Text(stringResource(R.string.recovery_loading), style = MaterialTheme.typography.bodySmall,
+        if (loading) Text(conversationString(language, R.string.recovery_loading), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!error.isNullOrBlank()) {
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
@@ -91,27 +94,27 @@ private fun TaskRecoveryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(taskStatusLabel(task.status)), style = MaterialTheme.typography.labelLarge,
+                Text(conversationString(language, taskStatusLabel(task.status)), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onDismiss(task.taskId) }, enabled = actionsEnabled) {
-                    Text(stringResource(R.string.recovery_dismiss), maxLines = 1, softWrap = false)
+                    Text(conversationString(language, R.string.recovery_dismiss), maxLines = 1, softWrap = false)
                 }
             }
             Text(task.originalRequest, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (task.objective != task.originalRequest) {
-                Text(stringResource(R.string.recovery_objective, task.objective), style = MaterialTheme.typography.bodySmall,
+                Text(conversationString(language, R.string.recovery_objective, task.objective), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(stringResource(R.string.recovery_steps, task.completedSteps.toString(), task.totalSteps.toString(),
+            Text(conversationString(language, R.string.recovery_steps, task.completedSteps.toString(), task.totalSteps.toString(),
                 task.planRevision.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.recovery_counts, task.counts.cycles.toString(), task.counts.succeeded.toString(),
+            Text(conversationString(language, R.string.recovery_counts, task.counts.cycles.toString(), task.counts.succeeded.toString(),
                 task.counts.failed.toString(), task.counts.unresolved.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.recovery_last_activity, isolateRun(lastActivity)), style = MaterialTheme.typography.bodySmall,
+            Text(conversationString(language, R.string.recovery_last_activity, isolateRun(lastActivity)), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (task.decision == RecoveryDecision.REQUIRES_RECONCILIATION) {
-                Text(stringResource(R.string.recovery_reconcile_required),
+                Text(conversationString(language, R.string.recovery_reconcile_required),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             } else task.reasons.firstOrNull()?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -121,21 +124,21 @@ private fun TaskRecoveryCard(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { expanded = !expanded }, enabled = actionsEnabled) {
-                        Text(stringResource(if (expanded) R.string.recovery_review_hide else R.string.recovery_review_show),
+                        Text(conversationString(language, if (expanded) R.string.recovery_review_hide else R.string.recovery_review_show),
                             maxLines = 1, softWrap = false)
                     }
                     if (task.canResume) {
                         Button(onClick = { onResume(task.taskId, null) }, enabled = actionsEnabled) {
-                            Text(stringResource(R.string.recovery_resume), maxLines = 1, softWrap = false)
+                            Text(conversationString(language, R.string.recovery_resume), maxLines = 1, softWrap = false)
                         }
                         if (additionalInstruction.isNotBlank()) {
                             OutlinedButton(onClick = { onResume(task.taskId, additionalInstruction.trim()) }, enabled = actionsEnabled) {
-                                Text(stringResource(R.string.recovery_resume_draft), maxLines = 1, softWrap = false)
+                                Text(conversationString(language, R.string.recovery_resume_draft), maxLines = 1, softWrap = false)
                             }
                         }
                     }
                     else if (task.decision == RecoveryDecision.REQUIRES_RECONCILIATION) {
-                        Text(stringResource(R.string.recovery_resume_unavailable), style = MaterialTheme.typography.labelMedium,
+                        Text(conversationString(language, R.string.recovery_resume_unavailable), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
                     }
                 }
@@ -143,18 +146,18 @@ private fun TaskRecoveryCard(
                 if (task.canCancel) {
                     TextButton(onClick = { confirmCancel = true }, enabled = actionsEnabled,
                         modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.recovery_cancel), maxLines = 1, softWrap = false)
+                        Text(conversationString(language, R.string.recovery_cancel), maxLines = 1, softWrap = false)
                     }
                 }
             }
             task.plan?.activeKey?.let {
-                Text(stringResource(R.string.recovery_active_step, ltrRun(it)), style = MaterialTheme.typography.labelLarge)
+                Text(conversationString(language, R.string.recovery_active_step, ltrRun(it)), style = MaterialTheme.typography.labelLarge)
             }
             if (expanded) {
                 task.plan?.let { TaskPlanDetails(it) }
-                Text(stringResource(R.string.recovery_completed_steps), style = MaterialTheme.typography.titleSmall)
+                Text(conversationString(language, R.string.recovery_completed_steps), style = MaterialTheme.typography.titleSmall)
                 if (task.completedStepDescriptions.isEmpty()) {
-                    Text(stringResource(R.string.recovery_no_completed), style = MaterialTheme.typography.bodySmall)
+                    Text(conversationString(language, R.string.recovery_no_completed), style = MaterialTheme.typography.bodySmall)
                 }
                 task.completedStepDescriptions.forEach { description ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -162,37 +165,37 @@ private fun TaskRecoveryCard(
                         Text(description, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Text(stringResource(R.string.recovery_remaining_steps), style = MaterialTheme.typography.titleSmall)
+                Text(conversationString(language, R.string.recovery_remaining_steps), style = MaterialTheme.typography.titleSmall)
                 if (task.openSteps.isEmpty()) {
-                    Text(stringResource(R.string.recovery_no_open), style = MaterialTheme.typography.bodySmall)
+                    Text(conversationString(language, R.string.recovery_no_open), style = MaterialTheme.typography.bodySmall)
                 }
                 task.openSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 if (task.unresolvedInvocations.isNotEmpty()) {
-                    Text(stringResource(R.string.recovery_unresolved_ops), style = MaterialTheme.typography.titleSmall)
+                    Text(conversationString(language, R.string.recovery_unresolved_ops), style = MaterialTheme.typography.titleSmall)
                     task.unresolvedInvocations.forEach { invocation ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.recovery_tool_status, ltrRun(invocation.toolName),
-                                stringResource(invocationStatusLabel(invocation.status))),
+                            Text(conversationString(language, R.string.recovery_tool_status, ltrRun(invocation.toolName),
+                                conversationString(language, invocationStatusLabel(invocation.status))),
                                 style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(R.string.recovery_invocation, ltrRun(invocation.invocationId)),
+                            Text(conversationString(language, R.string.recovery_invocation, ltrRun(invocation.invocationId)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (invocation.target.isNotBlank()) {
-                                Text(stringResource(R.string.recovery_target, ltrRun(invocation.target)), style = MaterialTheme.typography.bodySmall)
+                                Text(conversationString(language, R.string.recovery_target, ltrRun(invocation.target)), style = MaterialTheme.typography.bodySmall)
                             }
                             if (invocation.resultSummary.isNotBlank()) Text(invocation.resultSummary, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(invocation.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (invocation.requiresReconciliation) {
                                 TextButton(onClick = { selectedInvocation = invocation }, enabled = actionsEnabled) {
-                                    Text(stringResource(R.string.recovery_reconcile_op))
+                                    Text(conversationString(language, R.string.recovery_reconcile_op))
                                 }
                             }
                         }
                     }
                 }
-                Text(stringResource(R.string.recovery_latest_cycle,
-                    task.latestCycle?.toString() ?: stringResource(R.string.recovery_none)),
+                Text(conversationString(language, R.string.recovery_latest_cycle,
+                    task.latestCycle?.toString() ?: conversationString(language, R.string.recovery_none)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -200,15 +203,15 @@ private fun TaskRecoveryCard(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text(stringResource(R.string.recovery_cancel_title)) },
-            text = { Text(stringResource(R.string.recovery_cancel_body)) },
+            title = { Text(conversationString(language, R.string.recovery_cancel_title)) },
+            text = { Text(conversationString(language, R.string.recovery_cancel_body)) },
             confirmButton = {
                 Button(onClick = { confirmCancel = false; onCancel(task.taskId) }) {
-                    Text(stringResource(R.string.recovery_cancel_yes))
+                    Text(conversationString(language, R.string.recovery_cancel_yes))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.recovery_cancel_keep)) }
+                TextButton(onClick = { confirmCancel = false }) { Text(conversationString(language, R.string.recovery_cancel_keep)) }
             }
         )
     }
@@ -233,14 +236,14 @@ private fun ReconcileInvocationDialog(
     var verification by rememberSaveable(invocation.invocationId) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.recovery_dialog_title)) },
+        title = { Text(conversationString(language, R.string.recovery_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.recovery_dialog_task, ltrRun(taskId)), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.recovery_dialog_op, ltrRun(invocation.invocationId)), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.recovery_tool_status, ltrRun(invocation.toolName),
-                    stringResource(invocationStatusLabel(invocation.status))), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.recovery_dialog_choose),
+                Text(conversationString(language, R.string.recovery_dialog_task, ltrRun(taskId)), style = MaterialTheme.typography.bodySmall)
+                Text(conversationString(language, R.string.recovery_dialog_op, ltrRun(invocation.invocationId)), style = MaterialTheme.typography.bodySmall)
+                Text(conversationString(language, R.string.recovery_tool_status, ltrRun(invocation.toolName),
+                    conversationString(language, invocationStatusLabel(invocation.status))), style = MaterialTheme.typography.bodyMedium)
+                Text(conversationString(language, R.string.recovery_dialog_choose),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 listOf(
                     InvocationStatus.SUCCEEDED to R.string.recovery_invocation_succeeded,
@@ -249,22 +252,22 @@ private fun ReconcileInvocationDialog(
                 ).forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = outcome == value, onClick = { outcome = value })
-                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                        Text(conversationString(language, label), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 OutlinedTextField(value = verification, onValueChange = { verification = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-                    label = { Text(stringResource(R.string.recovery_dialog_statement)) },
-                    placeholder = { Text(stringResource(R.string.recovery_dialog_placeholder)) },
-                    supportingText = { Text(stringResource(R.string.recovery_dialog_support)) })
+                    label = { Text(conversationString(language, R.string.recovery_dialog_statement)) },
+                    placeholder = { Text(conversationString(language, R.string.recovery_dialog_placeholder)) },
+                    supportingText = { Text(conversationString(language, R.string.recovery_dialog_support)) })
             }
         },
         confirmButton = {
             Button(onClick = { outcome?.let { onConfirm(it, verification.trim()) } },
                 enabled = outcome != null && verification.isNotBlank()) {
-                Text(stringResource(R.string.recovery_dialog_record))
+                Text(conversationString(language, R.string.recovery_dialog_record))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.recovery_dialog_cancel)) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(conversationString(language, R.string.recovery_dialog_cancel)) } }
     )
 }
