@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.omnidev.workspace.core.policy.approveButtonLabel
 import com.omnidev.workspace.ui.lifecycle.rememberHostResumed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,7 +78,9 @@ fun AssistantOverlay(
                 Text(pending.preview, Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
                 Row {
                     TextButton(onClick = { approval.resolve(pending, false) }) { Text("Deny") }
-                    TextButton(onClick = { approval.resolve(pending, true) }) { Text("Approve once") }
+                    TextButton(onClick = { approval.resolve(pending, true) }) {
+                        Text(approveButtonLabel(pending.kind))
+                    }
                 }
             }
         }
