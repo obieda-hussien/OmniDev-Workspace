@@ -136,13 +136,14 @@ class ToolCatalogContractTest {
     }
 
     /**
-     * The parameter's name, whether it is written as the first argument or as `name = "..."`. Reading only the
-     * positional form made a declaration in the named-argument form invisible, so a tool could take an action,
-     * declare none, and never appear in the pinned list at all.
+     * The parameter's name, wherever it is written: the quoted first argument, or a `name = "..."` named argument
+     * in any position. Reading only the positional form made a declaration in the named-argument form invisible,
+     * so a tool could take an action, declare none, and never appear in the pinned list at all; reading only a
+     * leading `name =` would leave the same hole for a call that writes its named arguments in another order.
      */
     private fun parameterName(parameter: String): String? =
-        Regex("""^\s*\(\s*(?:"([A-Za-z_]+)"|name\s*=\s*"([A-Za-z_]+)")""").find(parameter)
-            ?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+        Regex("""^\s*\(\s*"([A-Za-z_]+)"""").find(parameter)?.groupValues?.get(1)
+            ?: Regex("""\bname\s*=\s*"([A-Za-z_]+)"""").find(parameter)?.groupValues?.get(1)
 
     /**
      * The string values of a `listOf(...)` assigned to [key], or empty when they are not written out:
