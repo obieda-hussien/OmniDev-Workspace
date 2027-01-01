@@ -13,10 +13,11 @@ import java.io.File
  * the disagreement is resolved silently: the model fills the schema it was given and the run acts on
  * a shape nobody meant. That is how a search became a play.
  *
- * The tools below are the ones that still take an action and declare none. The list is pinned **by
- * name**, so it can only shrink: converting one of them means removing it here, and a new tool that
- * takes an action without declaring them fails immediately. When the list is empty this test is the
- * strict rule on its own.
+ * The tools below are the ones that take an action and declare none. The list is pinned **by name**
+ * and every entry carries the reason it is there - one exempt by decision, one conversion work not yet
+ * done - so a tool can neither join it nor leave it silently: converting one means removing it here
+ * with its actions declared, and a new tool that takes an action without declaring them fails
+ * immediately. When the list is empty this test is the strict rule on its own.
  *
  * It reads the declarations rather than an assembled catalog, because the tool manager needs a
  * `Context` and a database. A declaration whose values come from a constant is still counted as
@@ -56,8 +57,9 @@ class ToolCatalogContractTest {
             .distinct()
             .sorted()
         assertEquals(
-            "A tool joined or left the list of tools that take an action without declaring it. " +
-                "Declare its actions with allowedValues, then remove it from PINNED.",
+            "A tool joined or left the list of tools that take an action without declaring it. PINNED holds the " +
+                "tools that were seen doing this on purpose: declare the actions with allowedValues and remove the " +
+                "entry, or add one with the reason it is exempt beside it.",
             PINNED.sorted().toString(),
             unguarded.toString()
         )
@@ -133,8 +135,15 @@ class ToolCatalogContractTest {
         }
     }
 
+    /**
+     * The parameter's name, wherever it is written: the quoted first argument, or a `name = "..."` named argument
+     * in any position. Reading only the positional form made a declaration in the named-argument form invisible,
+     * so a tool could take an action, declare none, and never appear in the pinned list at all; reading only a
+     * leading `name =` would leave the same hole for a call that writes its named arguments in another order.
+     */
     private fun parameterName(parameter: String): String? =
         Regex("""^\s*\(\s*"([A-Za-z_]+)"""").find(parameter)?.groupValues?.get(1)
+            ?: Regex("""\bname\s*=\s*"([A-Za-z_]+)"""").find(parameter)?.groupValues?.get(1)
 
     /**
      * The string values of a `listOf(...)` assigned to [key], or empty when they are not written out:
@@ -157,10 +166,16 @@ class ToolCatalogContractTest {
 
     private companion object {
         /**
-         * Tools that take an action and declare none, at main 06a78b5. Every one of these is
-         * conversion work, and none may be joined by a new tool.
+         * Tools that take an action and declare none. Each entry says why it is exempt, so the list is a
+         * record of decisions rather than a queue of work someone forgot.
          */
         val PINNED = listOf(
+            // #711 keeps this one as it is: it takes a free-form action and the decision to convert it is open.
+            "enhanced_intent_resolver",
+            // Retired, and that is why it is not conversion work: nothing registers this definition or dispatches
+            // through its switch any more, and RoutineRunner migrates routine steps off the name. It stays pinned
+            // rather than converted, because declaring actions for a tool no call can reach would only look like
+            // coverage. Deleting the dead definition is a decision of its own.
             "termux_bridge"
         )
     }
