@@ -172,8 +172,10 @@ class ToolCatalogContractTest {
         val PINNED = listOf(
             // #711 keeps this one as it is: it takes a free-form action and the decision to convert it is open.
             "enhanced_intent_resolver",
-            // Still conversion work: its actions are documented in the description and dispatched through the
-            // environment bridge's own switch, so declaring them is a slice of its own.
+            // Retired, and that is why it is not conversion work: nothing registers this definition or dispatches
+            // through its switch any more, and RoutineRunner migrates routine steps off the name. It stays pinned
+            // rather than converted, because declaring actions for a tool no call can reach would only look like
+            // coverage. Deleting the dead definition is a decision of its own.
             "termux_bridge"
         )
     }
