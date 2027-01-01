@@ -32,7 +32,8 @@ class AssistantFlavorPolicy(private val policy: TierPolicy) {
         if (policy.allowSystemIntegration) append("System integration requires the corresponding device entitlement. ")
         if (allowScreenActions) append("Check check_permission(permission='all') for actual access before privileged work; request_permission(permission='access_center') opens device setup. Prefer Accessibility for UI, authorized Shizuku/rish for shell work, and explicitly selected root only for root-only work. OmniLink capabilities require a trusted connected peer and its grants; notifications, IME, usage access and document URIs each have independent permissions. A build flag or manifest declaration is not runtime authority. ")
         if (allowScreenActions) append("Device wake, unlock, lock-screen presence/inspection and Android Settings access require separate authenticated user opt-ins in Device access. Admin auto-approval never grants those opt-ins. Use device_admin status/consent_settings/request_unlock; local PIN use is one authorized attempt without passing or revealing the PIN. Device tools can pause for the private offline voice unlock session; it handles codes outside the model and returns only unlock status. Never ask for, receive, store or repeat a device credential in chat or tool arguments. Never retry a failed unlock or collect credentials from screen content. ")
-        append(if (policy.autoApproveConfirmations) "Flavor approval is automatic and audited."
-            else "Proposed actions follow this flavor's approval gate.")
+        // autoApproveConfirmations is an audit label only: no confirmation gate reads it, so the
+        // prompt must never tell the model that approval is automatic.
+        append("Proposed actions follow this flavor's approval gate.")
     }
 }
