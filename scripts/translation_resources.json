@@ -5,6 +5,6 @@
   },
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
     "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops, of the task progress and recovery card, and of the line under an answer that says what the run cost.",
-    "sha256": "f2db594adafb373291fb3ab39c21148b7914c7b0e2bc16399157b13860d3c17e"
+    "sha256": "2e9f9c9c06bc653fbf582ba65040fa9d2dd52a70d27f59c4fedaeec2e821c47a"
   }
 }

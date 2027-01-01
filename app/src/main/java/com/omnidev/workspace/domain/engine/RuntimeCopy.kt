@@ -122,12 +122,16 @@ object RuntimeCopy {
 
     /** What a run stopped at the ceiling says, naming the refused request and the reason it had. */
     fun ceilingEnglish(used: Int, phase: String?, reason: CeilingReason?): String = buildString {
-        append("Stopped at the call ceiling: this run used all $used provider requests it was allowed.")
+        // It says what happened and what the person can do. A sentence that opens with the allowance
+        // spent reads as an accusation: nothing was refused for being expensive, the run simply reached
+        // a limit, and asking again starts a fresh allowance.
+        append("I stopped because this run reached its limit of $used model requests.")
         val forWhat = phase?.trim()?.takeIf { it.isNotEmpty() }
-        if (forWhat != null) append(" The request it could not make was the one for $forWhat.")
+        if (forWhat != null) append(" The request I could not make was the one for $forWhat.")
         val known = reason?.let(::ceilingReasonEnglish)
-        if (known != null) append(" The last thing it knew: $known.")
-        append(" What is above is what it finished; nothing after this point was attempted.")
+        if (known != null) append(" The last thing I knew: $known.")
+        append(" What is above is what finished. Ask me again and I will pick up from there, " +
+            "or split the request into smaller parts.")
     }
 
     /**

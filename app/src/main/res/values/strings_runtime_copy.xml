@@ -25,10 +25,10 @@
     <string name="runtime_draft_kept">What I had written before I stopped:</string>
 
     <!-- A run that stopped at its request ceiling, and a run that could not plan. -->
-    <string name="runtime_ceiling">Stopped at the call ceiling: this run used all %1$s provider requests it was allowed. What is above is what it finished; nothing after this point was attempted.</string>
-    <string name="runtime_ceiling_phase">Stopped at the call ceiling: this run used all %1$s provider requests it was allowed. The request it could not make was the one for %2$s. What is above is what it finished; nothing after this point was attempted.</string>
-    <string name="runtime_ceiling_reason">Stopped at the call ceiling: this run used all %1$s provider requests it was allowed. The last thing it knew: %2$s. What is above is what it finished; nothing after this point was attempted.</string>
-    <string name="runtime_ceiling_phase_reason">Stopped at the call ceiling: this run used all %1$s provider requests it was allowed. The request it could not make was the one for %2$s. The last thing it knew: %3$s. What is above is what it finished; nothing after this point was attempted.</string>
+    <string name="runtime_ceiling">I stopped because this run reached its limit of %1$s model requests. What is above is what finished. Ask me again and I will pick up from there, or split the request into smaller parts.</string>
+    <string name="runtime_ceiling_phase">I stopped because this run reached its limit of %1$s model requests. The request I could not make was the one for %2$s. What is above is what finished. Ask me again and I will pick up from there, or split the request into smaller parts.</string>
+    <string name="runtime_ceiling_reason">I stopped because this run reached its limit of %1$s model requests. The last thing I knew: %2$s. What is above is what finished. Ask me again and I will pick up from there, or split the request into smaller parts.</string>
+    <string name="runtime_ceiling_phase_reason">I stopped because this run reached its limit of %1$s model requests. The request I could not make was the one for %2$s. The last thing I knew: %3$s. What is above is what finished. Ask me again and I will pick up from there, or split the request into smaller parts.</string>
     <string name="runtime_ceiling_reason_planning">planning said %1$s</string>
     <string name="runtime_ceiling_reason_step">the last step failed: %1$s</string>
     <string name="runtime_ceiling_reason_refused_answer">the last answer it refused was about %1$s</string>

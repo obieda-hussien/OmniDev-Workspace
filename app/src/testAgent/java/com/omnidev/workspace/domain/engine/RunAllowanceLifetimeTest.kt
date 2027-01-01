@@ -73,4 +73,36 @@ class RunAllowanceLifetimeTest {
         )
         assertEquals("both runs reached the provider", 2, calls)
     }
+
+    /**
+     * The other half of the fix: a budget that was handed in belongs to whoever handed it over. A Team
+     * run gives its workers one budget, and a worker that reset it on start would hand every one of
+     * them a fresh allowance and remove the cap entirely.
+     */
+    @Test fun `a borrowed budget is not reset by the run that borrowed it`() = runBlocking {
+        val shared = ProviderRequestBudget(1)
+        shared.checkOrRefuse()
+        shared.record()
+        var calls = 0
+        val pipeline = AgentPipeline(
+            Tools(),
+            completionProvider = { calls++; CompletionResponse("It is three o'clock.") },
+            config = config,
+            taskStateStore = InMemoryTaskStateStore(),
+            sharedRequestBudget = shared
+        )
+
+        val events = pipeline.execute(
+            "What time is it?", modelId = "gpt-4o-mini", scopePath = "/tmp",
+            runIdentity = RunIdentity(runId = "worker")
+        ).toList()
+
+        assertTrue(
+            "the borrowed allowance is still spent, so the worker was refused: " +
+                "${events.filterIsInstance<AgentEvent.CeilingReached>()}",
+            events.any { it is AgentEvent.CeilingReached }
+        )
+        assertEquals("and the provider was never asked", 0, calls)
+        assertEquals("the shared count was left as the owner had it", 1, shared.used())
+    }
 }
