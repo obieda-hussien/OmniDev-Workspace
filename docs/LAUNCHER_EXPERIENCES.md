@@ -40,7 +40,7 @@ confirmation and local receiver consent; NORM may read the layout only:
 
 After a Home mutation, discard the prior layout snapshot. Read every page again; if a page reports a different revision from the first page, restart pagination at offset 0. Never combine mixed-revision pages or issue a new mutation until the final page reports `nextOffset: -1`.\n\nCall find_capability for the full schema, use `dry_run=true` to validate supported actions, then request
 normal approval for the actual mutation. `dry_run` is forwarded as ActionRequest.dryRun rather than
-inserted into a business payload. Unsupported dry runs fail explicitly. After a layout change, refetch
+inserted into a business payload. Unsupported dry runs fail explicitly. Approving a dry run approves that validation only: it does not grant the capability for the session, and the mutation that follows asks for itself. After a layout change, refetch
 get_layout once reload completes; stale_layout means replan using the new revision. Schema absence never
 bypasses approval by guessing an explicit extension/action pair. Complete nested rule/move schemas
 come from the Launcher service; do not invent ids or mirror model cell coordinates in RTL.

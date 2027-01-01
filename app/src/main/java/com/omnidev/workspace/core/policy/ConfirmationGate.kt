@@ -34,6 +34,18 @@ fun interface GateRefusal {
 }
 
 /**
+ * The approve button's text for a confirmation of this kind.
+ *
+ * Kept in one place because it is a promise to the user, and two dialogs spelling it differently is
+ * how a button starts lying. A connected-app action may be remembered for the session or asked
+ * every time, and a dialog cannot tell which from the kind alone, so its button says "Approve" and
+ * the preview states how long the approval lasts. Every other kind approves exactly the one action
+ * the dialog is showing.
+ */
+fun approveButtonLabel(kind: ConfirmationKind): String =
+    if (kind == ConfirmationKind.CONNECTED_APP_ACTION) "Approve" else "Approve once"
+
+/**
  * Taxonomy of privileged actions that pass through the confirmation gate.
  *
  * Kept in `:core` (policy layer); recorded verbatim in the session ledger at the

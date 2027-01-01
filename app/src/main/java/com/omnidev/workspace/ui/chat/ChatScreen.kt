@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDirection
+import com.omnidev.workspace.core.policy.approveButtonLabel
 import com.omnidev.workspace.ui.text.baseTextDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -106,7 +107,9 @@ fun ChatScreen(viewModel: ChatViewModel, onNavigateToSettings: () -> Unit = {}, 
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.actionConfirmation.resolve(request, true) }) { Text("Approve once") }
+                TextButton(onClick = { viewModel.actionConfirmation.resolve(request, true) }) {
+                    Text(approveButtonLabel(request.kind))
+                }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.actionConfirmation.resolve(request, false) }) { Text("Deny") }

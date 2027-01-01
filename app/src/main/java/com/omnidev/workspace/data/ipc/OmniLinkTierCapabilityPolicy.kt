@@ -40,6 +40,15 @@ object OmniLinkTierCapabilityPolicy {
 
     fun isLauncherProvider(extensionId: String): Boolean = extensionId.substringBefore('/') in launcherPackages
 
+    /**
+     * Capabilities the phone has reviewed as read-only: they report state and never change it, so
+     * they may run without an approval dialog. This is the phone's own judgement about names it
+     * ships knowledge of; an extension's manifest cannot add to it, and a name that is not here is
+     * treated as state-changing.
+     */
+    fun isReviewedReadOnly(capability: String): Boolean =
+        capability in read || capability in launcherRead || capability in experienceRead
+
     fun allowed(tier: String, extensionId: String, capability: String): Boolean {
         if (capability.startsWith("launcher.")) {
             if (extensionId.substringBefore('/') !in launcherPackages) return false
