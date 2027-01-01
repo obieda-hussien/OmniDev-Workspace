@@ -57,7 +57,10 @@ class AssistantFlavorPolicyTest {
         val flavor = AssistantFlavorPolicy(Policy("OEM", allowAccessibility = true,
             allowSystemIntegration = true, autoApproveConfirmations = true))
         assertTrue(flavor.promptContext.contains("device entitlement"))
-        assertTrue(flavor.promptContext.contains("automatic and audited"))
+        // The flag is an audit label only; no gate reads it, so the prompt must not promise that
+        // it approves anything.
+        assertFalse(flavor.promptContext.contains("automatic"))
+        assertTrue(flavor.promptContext.contains("follow this flavor's approval gate"))
         assertTrue(flavor.promptContext.contains("Root is unavailable"))
         assertTrue(flavor.promptContext.contains("Shizuku is unavailable"))
     }
