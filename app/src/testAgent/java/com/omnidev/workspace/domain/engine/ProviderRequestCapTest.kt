@@ -169,29 +169,19 @@ class ProviderRequestCapTest {
     }
 
     /**
-     * The case a count of returned turns misses: one turn that retries is two requests. Measured the
-     * same way - run it with room, then set the ceiling one below the retry, so what is refused is the
-     * retry itself and the tool it would have enabled never runs.
+     * A request is charged when it comes back, so an attempt that failed on the wire does not spend the
+     * allowance and its retry is not refused by a ceiling the run never reached. The provider still saw
+     * every attempt; the row counts the answers.
      */
-    @Test fun `a retried turn counts as two requests`() = runTest {
+    @Test fun `a retried turn counts only the request that came back`() = runTest {
         val script = listOf(readTurn(), answer())
-        val allowed = run(script, ceiling = 32, retries = true, failingAttempts = 1)
-        assertNull("the run with room did not stop at a ceiling", allowed.stop)
-        assertTrue("the retry happened when it was allowed to", allowed.tools.executed.isNotEmpty())
+        // One attempt fails before the script is served, so the provider is asked three times for two
+        // answers, and the ceiling of two is exactly what those answers cost.
+        val retried = run(script, ceiling = 2, retries = true, failingAttempts = 1)
 
-        // The first request is the attempt that fails and the second is its retry, so a ceiling of one
-        // allows the failing attempt and refuses the retry.
-        val refused = run(script, ceiling = 1, retries = true, failingAttempts = 1)
-        assertEquals(
-            "the retry was the request refused, not made: invocations=${refused.invocations}",
-            1,
-            refused.invocations
-        )
-        assertTrue("and the run ends at the ceiling", refused.stop != null)
-        assertTrue(
-            "the failed attempt consumed a slot, which only holds if a retried turn counts twice: " +
-                "the tool the retry would have enabled never ran",
-            refused.tools.executed.isEmpty()
-        )
+        assertNull("no ceiling stopped it: ${retried.stop}", retried.stop)
+        assertEquals("the failing attempt was still made", 3, retried.invocations)
+        val answer = retried.answer ?: error("no answer in ${retried.events}")
+        assertEquals("and only the answers were charged", 2, answer.requests)
     }
 }

@@ -103,7 +103,8 @@ class TaskRecoverySectionTest {
         compose.onNodeWithText("Review task").performClick()
         compose.onNodeWithText("Inspect the source file").assertExists()
         compose.onNodeWithText("Reconcile this operation").performClick()
-        compose.onNodeWithText("Invocation: task-42/task-42:c3/call-9").assertExists()
+        // The id is isolated as a left-to-right run, so it is matched inside its isolation.
+        compose.onNodeWithText("task-42/task-42:c3/call-9", substring = true).assertExists()
         compose.onNodeWithText("Reconcile operation").assertIsDisplayed()
         compose.onNodeWithText("Record outcome").assertIsNotEnabled()
         compose.onNodeWithText("Verification statement").assertExists()
