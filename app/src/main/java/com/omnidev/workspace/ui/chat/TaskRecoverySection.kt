@@ -36,7 +36,9 @@ internal fun TaskRecoverySection(
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tasks.isNotEmpty()) {
             Text(conversationString(language, R.string.recovery_title), style = MaterialTheme.typography.titleMedium)
-            tasks.forEach { task -> TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss, onCancel) }
+            tasks.forEach { task ->
+                TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss, onCancel, language)
+            }
         }
         if (loading) Text(conversationString(language, R.string.recovery_loading), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -81,7 +83,8 @@ private fun TaskRecoveryCard(
     additionalInstruction: String,
     onReconcile: (String, String, InvocationStatus, String) -> Unit,
     onDismiss: (String) -> Unit,
-    onCancel: (String) -> Unit
+    onCancel: (String) -> Unit,
+    language: ConversationLanguage
 ) {
     var expanded by rememberSaveable(task.taskId) { mutableStateOf(false) }
     var confirmCancel by rememberSaveable(task.taskId) { mutableStateOf(false) }
@@ -216,7 +219,7 @@ private fun TaskRecoveryCard(
         )
     }
     selectedInvocation?.let { invocation ->
-        ReconcileInvocationDialog(task.taskId, invocation,
+        ReconcileInvocationDialog(task.taskId, invocation, language,
             onDismiss = { selectedInvocation = null },
             onConfirm = { outcome, verification ->
                 onReconcile(task.taskId, invocation.invocationId, outcome, verification)
@@ -229,6 +232,7 @@ private fun TaskRecoveryCard(
 private fun ReconcileInvocationDialog(
     taskId: String,
     invocation: RecoveryInvocationSummary,
+    language: ConversationLanguage,
     onDismiss: () -> Unit,
     onConfirm: (InvocationStatus, String) -> Unit
 ) {
