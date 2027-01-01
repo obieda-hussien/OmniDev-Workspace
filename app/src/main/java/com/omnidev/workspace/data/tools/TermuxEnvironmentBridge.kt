@@ -763,7 +763,6 @@ object TermuxEnvironmentBridge {
         }
     }
 
-    private val sessions = ConcurrentHashMap<String, TerminalSession>()
 
     // ── 5.9  Diagnostics Engine ───────────────────────────────────────────────
 
@@ -891,35 +890,6 @@ object TermuxEnvironmentBridge {
         expectedToken == null || out.contains(expectedToken)
     } catch (_: Exception) { false }
 
-    /** Full diagnostic report as a formatted string. */
-    suspend fun fullDiagnosticReport(): ToolExecutionResult {
-        val s = diagnose(force = true)
-        return ToolExecutionResult(buildString {
-            appendLine("╔══ OmniDev TermuxBridge v4.0 Diagnostics ═══════════════════════╗")
-            appendLine("║")
-            appendLine("║  Termux installed    : ${yn(s.termuxInstalled)}")
-            appendLine("║  libtermux-exec.so   : ${yn(s.preloadSoFound)}  ← THE critical LD_PRELOAD fix")
-            appendLine("║  Privilege backend   : ${yn(s.backendAvailable)} (${s.backendName})")
-            appendLine("║  bash works          : ${yn(s.bashWorks)}")
-            appendLine("║  Python works        : ${yn(s.pythonWorks)}")
-            appendLine("║  Node.js works       : ${yn(s.nodeWorks)}")
-            appendLine("║  pkg/apt works       : ${yn(s.pkgWorks)}")
-            appendLine("║  toybox              : ${s.toyboxPath ?: "❌ not found"}")
-            appendLine("║  busybox             : ${s.busyboxPath ?: "❌ not found"}")
-            appendLine("║  Probe time          : ${s.probeElapsedMs}ms")
-            appendLine("║")
-            if (s.issues.isNotEmpty()) {
-                appendLine("║  ISSUES DETECTED:")
-                s.issues.forEach { appendLine("║  ⚠️  $it") }
-                appendLine("║")
-                appendLine("║  RECOMMENDED FIXES:")
-                buildFixSuggestions(s).forEach { appendLine("║  → $it") }
-            } else {
-                appendLine("║  ✅ All systems operational! Full Termux execution available.")
-            }
-            appendLine("╚════════════════════════════════════════════════════════════════╝")
-        }.trimEnd())
-    }
 
     // ── 5.10  Bootstrap Orchestrator ─────────────────────────────────────────
 
@@ -1108,274 +1078,8 @@ object TermuxEnvironmentBridge {
         ToolExecutionResult(sb.toString().trimEnd())
     }
 
-    // ── 5.14  Private Helpers ─────────────────────────────────────────────────
+    // ── 5.12  Private Helpers ─────────────────────────────────────────────────
 
-    private data class StandaloneJavaSpec(
-        val url: String,
-        val fileName: String,
-        val mainClass: String
-    )
-
-    private suspend fun ensureToolAction(args: Map<String, String>): ToolExecutionResult {
-        val toolRaw = args["tool"] ?: args["binary"] ?: args["command"]
-        val tool = toolRaw?.lowercase()?.trim()?.let(::sanitizeName).orEmpty()
-        if (tool.isBlank()) return err("Missing 'tool' parameter for ensure_tool.")
-
-        val language = args["language"]?.trim()?.lowercase()
-        val verifyCommand = args["verify_command"]?.trim().orEmpty()
-
-        findBinary(tool)?.let { existing ->
-            val verify = if (verifyCommand.isNotBlank()) executeSingleShot(verifyCommand) else executeSingleShot("$existing --version 2>/dev/null || true")
-            return ToolExecutionResult(
-                buildString {
-                    appendLine("✅ '$tool' already available at: $existing")
-                    if (!verify.isError && verify.output.isNotBlank()) {
-                        appendLine("Verification:")
-                        appendLine(verify.output.take(300))
-                    }
-                }.trimEnd()
-            )
-        }
-
-        val pipPackage = args["pip_package"]?.trim().orEmpty()
-        val npmPackage = args["npm_package"]?.trim().orEmpty()
-        val explicitTermuxPackage = args["termux_package"]?.trim()?.let { sanitizePackageList(it) }.orEmpty()
-        val installLog = StringBuilder()
-
-        if (isTermuxInstalled()) {
-            installLog.appendLine("Termux detected → provisioning with package managers.")
-            val defaultPkg = defaultTermuxPackageFor(tool, language)
-            val pkg = explicitTermuxPackage.ifBlank { defaultPkg.orEmpty() }
-            if (pkg.isNotBlank()) installLog.appendLine(pkgInstall(pkg).output.take(500))
-
-            if ((language == "python" || pipPackage.isNotBlank()) && findBinary("python").isNullOrBlank()) {
-                installLog.appendLine(pkgInstall("python").output.take(300))
-            }
-            if (pipPackage.isNotBlank()) installLog.appendLine(pipInstall(pipPackage).output.take(500))
-
-            if ((language == "node" || npmPackage.isNotBlank()) && findBinary("node").isNullOrBlank()) {
-                installLog.appendLine(pkgInstall("nodejs").output.take(300))
-            }
-            if (npmPackage.isNotBlank()) {
-                val safeNpm = sanitizePackageList(npmPackage) ?: return err("Invalid npm_package value.")
-                installLog.appendLine(npmCommand("install -g $safeNpm").output.take(500))
-            }
-
-            val resolved = findBinary(tool)
-            if (resolved != null) {
-                val verify = if (verifyCommand.isNotBlank()) executeSingleShot(verifyCommand) else executeSingleShot("$resolved --version 2>/dev/null || true")
-                return ToolExecutionResult(
-                    buildString {
-                        appendLine("✅ Provisioned '$tool' via Termux: $resolved")
-                        if (installLog.isNotBlank()) {
-                            appendLine()
-                            appendLine("Install summary:")
-                            appendLine(installLog.toString().trim())
-                        }
-                        if (!verify.isError && verify.output.isNotBlank()) {
-                            appendLine()
-                            appendLine("Verification:")
-                            appendLine(verify.output.take(300))
-                        }
-                    }.trimEnd()
-                )
-            }
-            installLog.appendLine("Termux provisioning did not expose '$tool' in PATH.")
-        } else {
-            installLog.appendLine("Termux missing → using standalone Android fallback in /data/local/tmp.")
-        }
-
-        val spec = defaultStandaloneJavaSpecFor(tool)
-        val fallbackUrl = args["fallback_url"]?.trim().orEmpty()
-        val jarClassArg = args["java_class"]?.trim().orEmpty()
-        val standaloneUrl = when {
-            fallbackUrl.isNotBlank() -> fallbackUrl
-            spec != null -> spec.url
-            else -> ""
-        }
-        if (standaloneUrl.isBlank() || !standaloneUrl.startsWith("https://")) {
-            return ToolExecutionResult(
-                buildString {
-                    appendLine("❌ '$tool' missing and standalone provisioning needs a secure HTTPS URL.")
-                    appendLine("Use ensure_tool with fallback_url=https://... (and java_class=... for jars).")
-                    if (installLog.isNotBlank()) {
-                        appendLine()
-                        appendLine("Attempt summary:")
-                        appendLine(installLog.toString().trim())
-                    }
-                }.trimEnd(),
-                isError = true
-            )
-        }
-
-        val targetDir = "/data/local/tmp/omni_bins"
-        val targetFile = when {
-            spec != null && fallbackUrl.isBlank() -> "$targetDir/${spec.fileName}"
-            standaloneUrl.endsWith(".jar") -> "$targetDir/$tool.jar"
-            else -> "$targetDir/$tool"
-        }
-
-        val dl = executeSingleShot(
-            "mkdir -p ${sq(targetDir)} && " +
-                "if command -v curl >/dev/null 2>&1; then curl -fsSL ${sq(standaloneUrl)} -o ${sq(targetFile)}; " +
-                "elif command -v wget >/dev/null 2>&1; then wget -qO ${sq(targetFile)} ${sq(standaloneUrl)}; " +
-                "else echo 'Missing both curl and wget'; exit 1; fi",
-            timeoutMs = 180_000L
-        )
-        if (dl.isError) return err("❌ Standalone download failed for '$tool'.\n${dl.output.take(1200)}")
-
-        if (!targetFile.endsWith(".jar")) {
-            executeSingleShot("chmod +x ${sq(targetFile)}")
-            binaryCache.put(tool, targetFile)
-            val verify = if (verifyCommand.isNotBlank()) executeSingleShot(verifyCommand) else executeSingleShot("${sq(targetFile)} --version 2>/dev/null || true")
-            return ToolExecutionResult(
-                buildString {
-                    appendLine("✅ Standalone tool provisioned: $targetFile")
-                    appendLine("Use absolute path or export PATH=\"$targetDir:\$PATH\".")
-                    if (!verify.isError && verify.output.isNotBlank()) {
-                        appendLine()
-                        appendLine("Verification:")
-                        appendLine(verify.output.take(300))
-                    }
-                }.trimEnd()
-            )
-        }
-
-        val dalvik = findBinary("dalvikvm")
-        if (dalvik.isNullOrBlank()) {
-            return err("❌ Downloaded jar for '$tool' to $targetFile but dalvikvm is unavailable.")
-        }
-
-        val mainClass = jarClassArg.ifBlank { spec?.mainClass.orEmpty() }
-        if (mainClass.isBlank()) {
-            binaryCache.put(tool, targetFile)
-            return ToolExecutionResult("✅ Jar downloaded to $targetFile. Provide java_class to execute via dalvikvm.")
-        }
-
-        val launcherPath = "$targetDir/$tool"
-        val launcher = executeSingleShot(
-            "cat > ${sq(launcherPath)} <<'EOF'\n" +
-                "#!/system/bin/sh\n" +
-                "exec ${sq(dalvik)} -cp ${sq(targetFile)} $mainClass \"\$@\"\n" +
-                "EOF\n" +
-                "chmod +x ${sq(launcherPath)}",
-            timeoutMs = 60_000L
-        )
-        if (launcher.isError) return err("❌ Downloaded jar but failed to create launcher at $launcherPath.\n${launcher.output.take(800)}")
-
-        binaryCache.put(tool, launcherPath)
-        val verify = if (verifyCommand.isNotBlank()) executeSingleShot(verifyCommand) else executeSingleShot("${sq(launcherPath)} --version 2>/dev/null || true")
-        return ToolExecutionResult(
-            buildString {
-                appendLine("✅ Provisioned '$tool' as standalone launcher: $launcherPath")
-                appendLine("Jar: $targetFile")
-                appendLine("Execution engine: dalvikvm ($dalvik)")
-                appendLine("Use absolute path or export PATH=\"$targetDir:\$PATH\".")
-                if (!verify.isError && verify.output.isNotBlank()) {
-                    appendLine()
-                    appendLine("Verification:")
-                    appendLine(verify.output.take(300))
-                }
-            }.trimEnd()
-        )
-    }
-
-    private fun defaultTermuxPackageFor(tool: String, language: String?): String? = when {
-        tool == "python" || language == "python" -> "python"
-        tool == "node" || tool == "npm" || language == "node" -> "nodejs"
-        tool == "git" -> "git"
-        tool == "curl" -> "curl"
-        tool == "wget" -> "wget"
-        tool == "apktool" -> "apktool"
-        tool == "jadx" -> "jadx"
-        tool == "aapt" || tool == "aapt2" -> "aapt"
-        else -> null
-    }
-
-    private fun defaultStandaloneJavaSpecFor(tool: String): StandaloneJavaSpec? = when (tool) {
-        "apktool" -> StandaloneJavaSpec(
-            url = "https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar",
-            fileName = "apktool.jar",
-            mainClass = "brut.apktool.Main"
-        )
-        "jadx" -> StandaloneJavaSpec(
-            url = "https://github.com/skylot/jadx/releases/download/v1.5.0/jadx-1.5.0-all.jar",
-            fileName = "jadx.jar",
-            mainClass = "jadx.cli.JadxCLI"
-        )
-        else -> null
-    }
-
-    private suspend fun envInfo(): ToolExecutionResult {
-        val env = buildEnvMap()
-        return ToolExecutionResult(buildString {
-            appendLine("══ Termux Injected Environment ══")
-            env.entries.sortedBy { it.key }.forEach { (k, v) ->
-                appendLine("  $k = $v")
-            }
-            appendLine("  Termux usable   : ${isTermuxInstalled()}")
-            appendLine("  LD_PRELOAD .so  : ${if (File(TERMUX_EXEC_SO).exists()) "✅ found" else "❌ MISSING"}")
-        }.trimEnd())
-    }
-
-    private suspend fun runBootstrapAction(): ToolExecutionResult {
-        val plan = buildStandardBootstrapPlan()
-        val sb   = StringBuilder("=== OmniDev Bootstrap ===\n\n")
-        var failures = 0
-
-        runBootstrap(plan) { stepId, result ->
-            val icon = when (result) {
-                is BootstrapStepResult.Success    -> "✅"
-                is BootstrapStepResult.AlreadyDone -> "✔️"
-                is BootstrapStepResult.Skipped    -> "⏭️"
-                is BootstrapStepResult.Failed     -> { failures++; "❌" }
-            }
-            val msg = when (result) {
-                is BootstrapStepResult.Success     -> result.message
-                is BootstrapStepResult.AlreadyDone -> result.message
-                is BootstrapStepResult.Skipped     -> result.reason
-                is BootstrapStepResult.Failed      ->
-                    "${result.reason}${if (result.hint.isNotBlank()) "\n   Hint: ${result.hint}" else ""}"
-            }
-            sb.appendLine("$icon [$stepId] $msg")
-        }
-
-        sb.appendLine()
-        sb.appendLine(if (failures == 0) "✅ Bootstrap complete!" else "⚠️ Bootstrap finished with $failures failure(s).")
-        return ToolExecutionResult(sb.toString().trimEnd(), isError = failures > 0)
-    }
-
-    private suspend fun bootstrapStatusAction(): ToolExecutionResult {
-        val plan = buildStandardBootstrapPlan()
-        val sb   = StringBuilder("Bootstrap Plan Status:\n\n")
-        plan.forEach { step ->
-            val done = try { step.checkFn() } catch (_: Exception) { false }
-            sb.appendLine("${if (done) "✅" else "❌"} [${step.id}] ${step.description}")
-        }
-        return ToolExecutionResult(sb.toString().trimEnd())
-    }
-
-    private fun buildFixSuggestions(s: TermuxBridgeStatus): List<String> = buildList {
-        if (!s.backendAvailable) {
-            add("Install Shizuku from Play Store and start it")
-            add("OR enable ADB wireless debugging and use rish")
-        }
-        if (!s.termuxInstalled) {
-            add("Install Termux from F-Droid (NOT Play Store)")
-            add("https://f-droid.org/packages/com.termux/")
-        }
-        if (s.termuxInstalled && !s.preloadSoFound) {
-            add("Open Termux app and run: pkg install termux-exec")
-            add("This installs libtermux-exec.so — REQUIRED for Shizuku execution")
-            add("OR use action=bootstrap to do this automatically")
-        }
-        if (s.termuxInstalled && s.preloadSoFound && !s.pythonWorks) {
-            add("action=pkg_install packages='python'")
-        }
-        if (s.termuxInstalled && s.preloadSoFound && !s.nodeWorks) {
-            add("action=pkg_install packages='nodejs'")
-        }
-    }
 
     private fun smartTruncate(output: String): String {
         val cleaned = output.trim()
@@ -1397,11 +1101,10 @@ object TermuxEnvironmentBridge {
     private fun isValidPath(s: String): Boolean =
         s.isNotBlank() && s != "(no output)" && !s.startsWith("ERROR") && s.startsWith("/")
 
-    private fun yn(b: Boolean) = if (b) "✅" else "❌"
     private fun sq(s: String)  = "'${s.replace("'", "'\\''")}'"
     private fun err(msg: String) = ToolExecutionResult(msg, isError = true)
 
-    // ── 5.15  Backward Compatibility Aliases ──────────────────────────────────
+    // ── 5.13  Backward Compatibility Aliases ──────────────────────────────────
 
     /**
      * Backward-compatible alias for [buildEnvBlock].
