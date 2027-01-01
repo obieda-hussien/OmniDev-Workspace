@@ -43,7 +43,7 @@ The signed APKs are on the [latest release](https://github.com/obieda-hussien/Om
 - `OmniDev-pro-0.1.2836-vc2836-signed.apk`
 - `OmniDev-oem-0.1.2836-vc2836-signed.apk`
 
-Lite if you just want to talk to it, Standard to let it operate other apps, Pro for Shizuku, root and the security tools, and OEM only for building it into a ROM. All four are signed with the project's release key and carry v2 and v3 signatures.
+Lite if you just want to talk to it, Standard to let it operate other apps, Pro for Shizuku, root and the security tools, and OEM only for building it into a ROM. All four are signed with the project's release key and carry v2 and v3 signatures. That certificate's SHA-256 fingerprint is `76bc3e31e594557a9279e047b63993098690e8363123515cfa787bb7595b5d20`, and it stays the same across releases, so `apksigner verify --print-certs <file>` on a download can be checked against it.
 
 ### Build it yourself
 
