@@ -11,7 +11,7 @@
      2. An Agent run with the Agent Console open, showing steps and evidence.
      3. The floating assistant over another app.
      Add them under docs/screenshots/ and replace this line with a three-column image table. -->
-Screenshots are coming: chat, an agent run with its evidence, and the assistant over another app. They go here as soon as the first build is released.
+Screenshots are coming: chat, an agent run with its evidence, and the assistant over another app.
 
 ## What it does
 
