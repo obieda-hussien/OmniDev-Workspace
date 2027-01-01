@@ -14,6 +14,19 @@ class ProviderRequestBudget(private val ceiling: Int?) {
     private var used = 0
 
 
+    /**
+     * Starts the allowance again.
+     *
+     * The ceiling is a ceiling on one run. A budget that outlives its run is worse than no ceiling at
+     * all: after the eighth request of the session, every later run - including a plain question and
+     * every resumed segment - is refused before the provider is asked, and ends with a sentence about
+     * a limit the person never reached.
+     */
+    @Synchronized
+    fun reset() {
+        used = 0
+    }
+
     /** How many provider requests this run has made. */
     @Synchronized
     fun used(): Int = used

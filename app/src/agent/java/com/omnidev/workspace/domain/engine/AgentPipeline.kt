@@ -65,11 +65,15 @@ class AgentPipeline(
     private val taskStateStore: com.omnidev.workspace.domain.taskstate.TaskStateStore? = null,
     private val beforeToolExecution: (suspend (ToolCall) -> Unit)? = null,
     /**
-     * The run's request budget. Passed in when several pipelines answer to one ceiling - a Team run
-     * gives its workers and its synthesis the same budget - and created from [config] otherwise.
+     * A request budget shared with other pipelines: a Team run gives its workers and its synthesis
+     * one budget. Null means this pipeline owns its own, created from [config] and reset for each run -
+     * a ceiling belongs to a run, and a budget that outlives its run refuses every request in the
+     * session once the first eight are spent.
      */
-    private val requestBudget: ProviderRequestBudget = ProviderRequestBudget(config.maxProviderRequests)
+    private val sharedRequestBudget: ProviderRequestBudget? = null
 ) {
+    private val requestBudget: ProviderRequestBudget =
+        sharedRequestBudget ?: ProviderRequestBudget(config.maxProviderRequests)
     /**
      * What this run is asking the provider for right now: planning, the turn, context compaction, the
      * critic. It belongs to the run, not to the budget, because a Team run shares one budget between
@@ -423,6 +427,9 @@ When improving: keep every other sentence, the structure, the language and the l
         mentionFocus: MentionFocus = MentionFocus.parse(userMessage),
         runIdentity: RunIdentity? = null
     ): Flow<AgentEvent> = channelFlow {
+        // This run starts with its whole allowance. A shared budget belongs to the Team run that owns
+        // it, so only the budget this pipeline created is reset here.
+        if (sharedRequestBudget == null) requestBudget.reset()
         val brain = smartLearningBridge?.forkForRun()
         val startedAt = System.currentTimeMillis()
         var revision = steeringRevision ?: 0L

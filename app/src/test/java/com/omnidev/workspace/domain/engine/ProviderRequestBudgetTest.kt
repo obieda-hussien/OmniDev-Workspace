@@ -52,4 +52,16 @@ class ProviderRequestBudgetTest {
         assertFalse(budget.spent())
         assertEquals(20, budget.used())
     }
+
+    @Test
+    fun resetStartsTheAllowanceAgain() {
+        val budget = ProviderRequestBudget(1)
+        budget.checkOrRefuse()
+        budget.record()
+        assertTrue(budget.spent())
+        budget.reset()
+        assertFalse(budget.spent())
+        assertEquals(0, budget.used())
+        budget.checkOrRefuse()
+    }
 }

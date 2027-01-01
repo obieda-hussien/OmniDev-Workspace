@@ -435,7 +435,7 @@ Synthesize specialist evidence into the single final answer the user sees. Worke
                 memoryManager = memoryManager,
                 smartLearningBridge = smartLearningBridge,
                 analyticsRepository = analyticsRepository,
-                requestBudget = teamBudget,
+                sharedRequestBudget = teamBudget,
                 beforeToolExecution = { call -> durable?.beforeTool(assignment, call); Unit },
                 toolCallEligibility = if (task.parallelSafe) ({ call ->
                     if (call.name == RunToolCatalog.DISCOVER.name || ToolBatchPolicy.isReadOnly(call)) null
