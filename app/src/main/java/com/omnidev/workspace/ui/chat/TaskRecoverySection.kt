@@ -1,5 +1,6 @@
 package com.omnidev.workspace.ui.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -7,11 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import com.omnidev.workspace.R
 import com.omnidev.workspace.domain.taskstate.*
 
 @Composable
@@ -29,10 +32,10 @@ internal fun TaskRecoverySection(
     if (tasks.isEmpty() && !loading && error.isNullOrBlank()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tasks.isNotEmpty()) {
-            Text("Task progress and recovery", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.recovery_title), style = MaterialTheme.typography.titleMedium)
             tasks.forEach { task -> TaskRecoveryCard(task, actionsEnabled, onResume, additionalInstruction, onReconcile, onDismiss, onCancel) }
         }
-        if (loading) Text("Checking saved task activity…", style = MaterialTheme.typography.bodySmall,
+        if (loading) Text(stringResource(R.string.recovery_loading), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!error.isNullOrBlank()) {
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
@@ -40,6 +43,31 @@ internal fun TaskRecoverySection(
             }
         }
     }
+}
+
+/** The status a person reads, not the enum name: a ceiling stop says it stopped, not "INTERRUPTED". */
+@StringRes
+private fun taskStatusLabel(status: TaskStatus): Int = when (status) {
+    TaskStatus.CREATED -> R.string.recovery_status_created
+    TaskStatus.RUNNING -> R.string.recovery_status_running
+    TaskStatus.INTERRUPTED -> R.string.recovery_status_interrupted
+    TaskStatus.AWAITING_APPROVAL -> R.string.recovery_status_awaiting_approval
+    TaskStatus.BLOCKED -> R.string.recovery_status_blocked
+    TaskStatus.INCOMPLETE -> R.string.recovery_status_incomplete
+    TaskStatus.COMPLETED -> R.string.recovery_status_completed
+    TaskStatus.FAILED -> R.string.recovery_status_failed
+    TaskStatus.CANCELLED -> R.string.recovery_status_cancelled
+}
+
+@StringRes
+private fun invocationStatusLabel(status: InvocationStatus): Int = when (status) {
+    InvocationStatus.PENDING -> R.string.recovery_invocation_pending
+    InvocationStatus.RUNNING -> R.string.recovery_invocation_running
+    InvocationStatus.SUCCEEDED -> R.string.recovery_invocation_succeeded
+    InvocationStatus.FAILED -> R.string.recovery_invocation_failed
+    InvocationStatus.CANCELLED -> R.string.recovery_invocation_cancelled
+    InvocationStatus.INTERRUPTED -> R.string.recovery_invocation_interrupted
+    InvocationStatus.UNKNOWN -> R.string.recovery_invocation_unknown
 }
 
 @Composable
@@ -63,81 +91,102 @@ private fun TaskRecoveryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(task.status.name.replace('_', ' '), style = MaterialTheme.typography.labelLarge,
+                Text(stringResource(taskStatusLabel(task.status)), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onDismiss(task.taskId) }, enabled = actionsEnabled) { Text("Dismiss") }
+                TextButton(onClick = { onDismiss(task.taskId) }, enabled = actionsEnabled) {
+                    Text(stringResource(R.string.recovery_dismiss))
+                }
             }
             Text(task.originalRequest, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (task.objective != task.originalRequest) {
-                Text("Current objective: ${task.objective}", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.recovery_objective, task.objective), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text("Steps completed: ${task.completedSteps} of ${task.totalSteps} · Plan revision ${task.planRevision}",
+            Text(stringResource(R.string.recovery_steps, task.completedSteps.toString(), task.totalSteps.toString(),
+                task.planRevision.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Cycles ${task.counts.cycles} · Successful ${task.counts.succeeded} · Failed ${task.counts.failed} · Unresolved ${task.counts.unresolved}",
+            Text(stringResource(R.string.recovery_counts, task.counts.cycles.toString(), task.counts.succeeded.toString(),
+                task.counts.failed.toString(), task.counts.unresolved.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Last activity: $lastActivity", style = MaterialTheme.typography.bodySmall,
+            Text(stringResource(R.string.recovery_last_activity, lastActivity), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (task.decision == RecoveryDecision.REQUIRES_RECONCILIATION) {
-                Text("Reconciliation required before this task can safely continue.",
+                Text(stringResource(R.string.recovery_reconcile_required),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             } else task.reasons.firstOrNull()?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { expanded = !expanded }, enabled = actionsEnabled) {
-                    Text(if (expanded) "Hide review" else "Review task")
+                    Text(stringResource(if (expanded) R.string.recovery_review_hide else R.string.recovery_review_show))
                 }
                 if (task.canResume) {
-                    Button(onClick = { onResume(task.taskId, null) }, enabled = actionsEnabled) { Text("Resume") }
+                    Button(onClick = { onResume(task.taskId, null) }, enabled = actionsEnabled) {
+                        Text(stringResource(R.string.recovery_resume))
+                    }
                     if (additionalInstruction.isNotBlank()) {
                         OutlinedButton(onClick = { onResume(task.taskId, additionalInstruction.trim()) }, enabled = actionsEnabled) {
-                            Text("Resume with draft")
+                            Text(stringResource(R.string.recovery_resume_draft))
                         }
                     }
                 }
                 else if (task.decision == RecoveryDecision.REQUIRES_RECONCILIATION) {
-                    Text("Resume unavailable", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.recovery_resume_unavailable), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error)
                 }
                 // A task that cannot continue must still be endable from here, or it stays on the screen for ever.
                 if (task.canCancel) {
-                    TextButton(onClick = { confirmCancel = true }, enabled = actionsEnabled) { Text("Cancel task") }
+                    TextButton(onClick = { confirmCancel = true }, enabled = actionsEnabled) {
+                        Text(stringResource(R.string.recovery_cancel))
+                    }
                 }
             }
-            task.plan?.activeKey?.let { Text("Active step: $it", style = MaterialTheme.typography.labelLarge) }
+            task.plan?.activeKey?.let {
+                Text(stringResource(R.string.recovery_active_step, it), style = MaterialTheme.typography.labelLarge)
+            }
             if (expanded) {
                 task.plan?.let { TaskPlanDetails(it) }
-                Text("Completed steps", style = MaterialTheme.typography.titleSmall)
-                if (task.completedStepDescriptions.isEmpty()) Text("No steps are recorded as completed.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.recovery_completed_steps), style = MaterialTheme.typography.titleSmall)
+                if (task.completedStepDescriptions.isEmpty()) {
+                    Text(stringResource(R.string.recovery_no_completed), style = MaterialTheme.typography.bodySmall)
+                }
                 task.completedStepDescriptions.forEach { description ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("✓", style = MaterialTheme.typography.bodySmall)
                         Text(description, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Text("Remaining steps", style = MaterialTheme.typography.titleSmall)
-                if (task.openSteps.isEmpty()) Text("No unfinished steps are recorded.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.recovery_remaining_steps), style = MaterialTheme.typography.titleSmall)
+                if (task.openSteps.isEmpty()) {
+                    Text(stringResource(R.string.recovery_no_open), style = MaterialTheme.typography.bodySmall)
+                }
                 task.openSteps.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 if (task.unresolvedInvocations.isNotEmpty()) {
-                    Text("Unresolved operations", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.recovery_unresolved_ops), style = MaterialTheme.typography.titleSmall)
                     task.unresolvedInvocations.forEach { invocation ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${invocation.toolName} · ${invocation.status}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Invocation: ${invocation.invocationId}", style = MaterialTheme.typography.bodySmall,
+                            Text(stringResource(R.string.recovery_tool_status, invocation.toolName,
+                                stringResource(invocationStatusLabel(invocation.status))),
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.recovery_invocation, invocation.invocationId),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (invocation.target.isNotBlank()) Text("Target: ${invocation.target}", style = MaterialTheme.typography.bodySmall)
+                            if (invocation.target.isNotBlank()) {
+                                Text(stringResource(R.string.recovery_target, invocation.target), style = MaterialTheme.typography.bodySmall)
+                            }
                             if (invocation.resultSummary.isNotBlank()) Text(invocation.resultSummary, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(invocation.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (invocation.requiresReconciliation) {
                                 TextButton(onClick = { selectedInvocation = invocation }, enabled = actionsEnabled) {
-                                    Text("Reconcile this operation")
+                                    Text(stringResource(R.string.recovery_reconcile_op))
                                 }
                             }
                         }
                     }
                 }
-                Text("Latest cycle: ${task.latestCycle?.toString() ?: "None"}",
+                Text(stringResource(R.string.recovery_latest_cycle,
+                    task.latestCycle?.toString() ?: stringResource(R.string.recovery_none)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -145,14 +194,16 @@ private fun TaskRecoveryCard(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text("Cancel this task?") },
-            text = {
-                Text("The task ends and stops appearing as work in progress. Completed steps and the conversation stay recorded.")
-            },
+            title = { Text(stringResource(R.string.recovery_cancel_title)) },
+            text = { Text(stringResource(R.string.recovery_cancel_body)) },
             confirmButton = {
-                Button(onClick = { confirmCancel = false; onCancel(task.taskId) }) { Text("Yes, cancel it") }
+                Button(onClick = { confirmCancel = false; onCancel(task.taskId) }) {
+                    Text(stringResource(R.string.recovery_cancel_yes))
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep it") } }
+            dismissButton = {
+                TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.recovery_cancel_keep)) }
+            }
         )
     }
     selectedInvocation?.let { invocation ->
@@ -176,37 +227,38 @@ private fun ReconcileInvocationDialog(
     var verification by rememberSaveable(invocation.invocationId) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Reconcile operation") },
+        title = { Text(stringResource(R.string.recovery_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Task: $taskId", style = MaterialTheme.typography.bodySmall)
-                Text("Operation: ${invocation.invocationId}", style = MaterialTheme.typography.bodySmall)
-                Text("${invocation.toolName} · ${invocation.status}", style = MaterialTheme.typography.bodyMedium)
-                Text("Choose only an outcome you have independently established.",
+                Text(stringResource(R.string.recovery_dialog_task, taskId), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.recovery_dialog_op, invocation.invocationId), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.recovery_tool_status, invocation.toolName,
+                    stringResource(invocationStatusLabel(invocation.status))), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.recovery_dialog_choose),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 listOf(
-                    InvocationStatus.SUCCEEDED to "Succeeded",
-                    InvocationStatus.FAILED to "Failed",
-                    InvocationStatus.CANCELLED to "Did not execute"
+                    InvocationStatus.SUCCEEDED to R.string.recovery_invocation_succeeded,
+                    InvocationStatus.FAILED to R.string.recovery_invocation_failed,
+                    InvocationStatus.CANCELLED to R.string.recovery_invocation_cancelled
                 ).forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = outcome == value, onClick = { outcome = value })
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 OutlinedTextField(value = verification, onValueChange = { verification = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-                    label = { Text("Verification statement") },
-                    placeholder = { Text("Describe how you confirmed this outcome.") },
-                    supportingText = { Text("Required. A later read alone is not proof.") })
+                    label = { Text(stringResource(R.string.recovery_dialog_statement)) },
+                    placeholder = { Text(stringResource(R.string.recovery_dialog_placeholder)) },
+                    supportingText = { Text(stringResource(R.string.recovery_dialog_support)) })
             }
         },
         confirmButton = {
             Button(onClick = { outcome?.let { onConfirm(it, verification.trim()) } },
                 enabled = outcome != null && verification.isNotBlank()) {
-                Text("Record outcome")
+                Text(stringResource(R.string.recovery_dialog_record))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.recovery_dialog_cancel)) } }
     )
 }
