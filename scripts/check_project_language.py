@@ -33,6 +33,14 @@ def fingerprint(literals: list[str]) -> str:
     return hashlib.sha256('\n'.join(literals).encode()).hexdigest()
 
 
+def resource_entries(path: Path) -> dict[str, str]:
+    return dict(re.findall(r'<string name="([^"]+)">(.*?)</string>', path.read_text(), re.S))
+
+
+def format_arguments(value: str) -> list[str]:
+    return sorted(re.findall(r'%(\d+)\$[sd]', value))
+
+
 def main() -> None:
     reviewed = json.loads((ROOT / 'scripts/multilingual_input_literals.json').read_text())
     translations_path = ROOT / 'scripts/translation_resources.json'
@@ -59,6 +67,18 @@ def main() -> None:
                         failures.append(f'{name}: translation without an English base at {base}')
                     elif (translations.get(name) or {}).get('sha256') != hashlib.sha256(path.read_bytes()).hexdigest():
                         failures.append(f'{name}: translation resource changed without review')
+                    else:
+                        # A translated key that drops a format argument crashes at runtime instead of
+                        # rendering, so the copy is checked against the English base it mirrors.
+                        base_entries = resource_entries(ROOT / base)
+                        translated = resource_entries(path)
+                        for key in sorted(base_entries.keys() - translated.keys()):
+                            failures.append(f'{name}: {key} has no translation')
+                        for key in sorted(translated.keys() - base_entries.keys()):
+                            failures.append(f'{name}: {key} has no English base')
+                        for key in sorted(base_entries.keys() & translated.keys()):
+                            if format_arguments(base_entries[key]) != format_arguments(translated[key]):
+                                failures.append(f'{name}: {key} format arguments differ from {base}')
                 else:
                     failures.append(f'{name}: authored prose/resources must be English')
         elif path.suffix == '.kt' and ('/src/main/' in name or name in reviewed):

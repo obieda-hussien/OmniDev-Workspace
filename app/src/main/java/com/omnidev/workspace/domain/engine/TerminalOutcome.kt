@@ -25,6 +25,9 @@ data class TerminalOutcome(
 
         /** Planning produced no plan this run could execute, so no work was started. */
         PLANNING_FAILED,
+
+        /** The model answered with nothing, repeatedly, so no work could start. */
+        MODEL_EMPTY,
     }
 
     /**

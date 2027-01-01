@@ -35,6 +35,15 @@ sealed class RuntimeNotice {
      */
     data class CeilingReached(val used: Int, val phase: String?, val reason: CeilingReason?) : RuntimeNotice()
 
+    /**
+     * The model answered with neither words nor a tool call [count] times in a row.
+     *
+     * Asking again cannot make a model that answers nothing say something, so the run stops and says
+     * so. The sentence names the model as the cause: a person who reads a budget or a limit here
+     * concludes their request was too expensive, which is the opposite of what happened.
+     */
+    data class EmptyAnswers(val count: Int) : RuntimeNotice()
+
     /** Planning produced no plan this run could execute; [cause] is the planner's own code. */
     data class PlanningFailed(val cause: String, val detail: String?) : RuntimeNotice()
 

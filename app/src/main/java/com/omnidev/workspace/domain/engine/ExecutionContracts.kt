@@ -22,7 +22,7 @@ data class AgentConfig(
      * one. A one-tool task therefore spends two to three requests depending on that binding, and the
      * tests measure the count instead of asserting it: they run the task once with no ceiling, read the
      * number the provider actually saw, and re-run it with the ceiling set one below the request they
-     * want refused. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is set where a two-step task still has room for
+     * want refused. [INTERACTIVE_MAX_PROVIDER_REQUESTS] is a runaway backstop, not a work bound:
      * a retry and a compaction; the review's arithmetic for that shape is seven, so eight is the first
      * value with headroom. Headless repair and standing tasks pass null: they are bounded by their own
      * task limits, and a ceiling that stops unattended work has nobody to explain itself to. The Lite
@@ -64,16 +64,22 @@ data class AgentConfig(
         val INLINE = AgentConfig(maxIterations = 1, enableRetry = false, tokenBudget = 8_192)
 
         /**
-         * The ceiling the interactive chat runs under. Eight is the first value that leaves a two-step
-         * task room for a retry and a compaction (the review's arithmetic for that shape is seven);
-         * six stops it on the first hiccup.
+         * The runaway backstop for the interactive chat, not the bound that shapes a run.
+         *
+         * It counts provider requests, and a request is not a unit of work: the plan, the critic and a
+         * compaction are each one, so a four-step task with a retry reaches eight before anything has
+         * gone wrong. Eight was the first value anyone tried and it was never met by a real run,
+         * because a budget with the lifetime of the process stopped every session after the eighth
+         * request. The bounds that shape a run are [maxIterations], [INTERACTIVE_MAX_EXECUTION_MS] and
+         * the token budget; this one exists so a retry loop cannot spend a session unnoticed. A run
+         * that reaches it is a signal, not a normal day.
          */
-        const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 8
+        const val INTERACTIVE_MAX_PROVIDER_REQUESTS = 24
 
         /**
-         * The wall clock the interactive chat runs under. Ten minutes against a ceiling of eight
-         * requests is roughly seventy-five seconds per request, which no healthy request needs, so it
-         * only fires when a run is stuck rather than slow - and it is well under the sixteen minutes a
+         * The wall clock the interactive chat runs under. Ten minutes is what bounds a run that keeps
+         * retrying inside a single call, where the request cap never fires, so it only stops a run that
+         * is stuck rather than slow - and it is well under the sixteen minutes a
          * run once spent saying nothing. It is a backstop for the request cap, not a replacement: a run
          * retrying inside a single call makes few requests and can still spend a quarter of an hour.
          */

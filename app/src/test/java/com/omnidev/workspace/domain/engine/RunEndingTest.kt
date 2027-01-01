@@ -51,8 +51,9 @@ class RunEndingTest {
 
     @Test fun aCeilingWithNothingKnownStillSaysWhatSurvived() {
         assertEquals(
-            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
-                "What is above is what it finished; nothing after this point was attempted.",
+            "I stopped because this run reached its limit of 8 model requests. " +
+                "What is above is what finished. Ask me again and I will pick up from there, " +
+                "or split the request into smaller parts.",
             RunEnding.ceilingReport(8)
         )
     }
@@ -63,19 +64,21 @@ class RunEndingTest {
      */
     @Test fun aCeilingNamesTheRefusedRequestAndTheReasonItHad() {
         assertEquals(
-            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
-                "The request it could not make was the one for planning. " +
-                "The last thing it knew: planning said MALFORMED_JSON. " +
-                "What is above is what it finished; nothing after this point was attempted.",
+            "I stopped because this run reached its limit of 8 model requests. " +
+                "The request I could not make was the one for planning. " +
+                "The last thing I knew: planning said MALFORMED_JSON. " +
+                "What is above is what finished. Ask me again and I will pick up from there, " +
+                "or split the request into smaller parts.",
             RunEnding.ceilingReport(8, "planning", CeilingReason.Planning("MALFORMED_JSON"))
         )
     }
 
     @Test fun aCeilingWithNoKnownReasonStillNamesTheRequest() {
         assertEquals(
-            "Stopped at the call ceiling: this run used all 3 provider requests it was allowed. " +
-                "The request it could not make was the one for the turn. " +
-                "What is above is what it finished; nothing after this point was attempted.",
+            "I stopped because this run reached its limit of 3 model requests. " +
+                "The request I could not make was the one for the turn. " +
+                "What is above is what finished. Ask me again and I will pick up from there, " +
+                "or split the request into smaller parts.",
             RunEnding.ceilingReport(3, "the turn", CeilingReason.of(null, null, null))
         )
     }
@@ -110,8 +113,9 @@ class RunEndingTest {
 
     @Test fun anEnglishEndingIsUnchangedWithoutAProvider() {
         assertEquals(
-            "Stopped at the call ceiling: this run used all 8 provider requests it was allowed. " +
-                "What is above is what it finished; nothing after this point was attempted.",
+            "I stopped because this run reached its limit of 8 model requests. " +
+                "What is above is what finished. Ask me again and I will pick up from there, " +
+                "or split the request into smaller parts.",
             RunEnding.ceilingReport(8)
         )
         assertEquals(

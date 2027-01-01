@@ -102,6 +102,7 @@ internal object AndroidRuntimeText {
                     else -> localized.getString(R.string.runtime_ceiling, notice.used)
                 }
             }
+            is RuntimeNotice.EmptyAnswers -> localized.getString(R.string.runtime_empty_answers, notice.count)
             is RuntimeNotice.PlanningFailed -> {
                 val why = planningCause(localized, notice.cause)
                 val detail = notice.detail?.trim()?.takeIf { it.isNotEmpty() }?.take(DETAIL_LIMIT)
@@ -139,7 +140,7 @@ internal object AndroidRuntimeText {
         }
     }
 
-    private fun localizedContext(context: Context, language: ConversationLanguage): Context =
+    internal fun localizedContext(context: Context, language: ConversationLanguage): Context =
         when (language) {
             ConversationLanguage.ENGLISH -> context
             ConversationLanguage.ARABIC -> context.createConfigurationContext(

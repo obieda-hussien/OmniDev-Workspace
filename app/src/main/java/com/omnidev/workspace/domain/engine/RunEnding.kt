@@ -57,6 +57,12 @@ object RunEnding {
         language: ConversationLanguage = ConversationLanguage.ENGLISH,
     ): String = RuntimeCopy.text(RuntimeNotice.PlanningFailed(reason, detail), language)
 
+    /** What a run says when the model answered nothing repeatedly; see [RuntimeNotice.EmptyAnswers]. */
+    fun emptyAnswersReport(
+        count: Int,
+        language: ConversationLanguage = ConversationLanguage.ENGLISH,
+    ): String = RuntimeCopy.text(RuntimeNotice.EmptyAnswers(count), language)
+
     /** The message the conversation keeps for a run that stopped at the ceiling. */
     fun ceilingMessage(
         used: Int,

@@ -4,7 +4,7 @@
     "sha256": "ba13548c96ef84a00517c3ad33c66f4f01ad242cdd9c10328c99f9a17d400f14"
   },
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
-    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops.",
-    "sha256": "66c040caad0c99abb6280bd31035eaf05fc85fb8085313b9a1c0eb16e2b618a8"
+    "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops, of the task progress and recovery card, and of the line under an answer that says what the run cost.",
+    "sha256": "2e9f9c9c06bc653fbf582ba65040fa9d2dd52a70d27f59c4fedaeec2e821c47a"
   }
 }

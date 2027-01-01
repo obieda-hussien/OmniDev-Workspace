@@ -100,6 +100,7 @@ object RuntimeCopy {
             RuntimeNotice.BackendUnavailable.Backend.OTHER -> BACKEND_OTHER
         }
         is RuntimeNotice.CeilingReached -> ceilingEnglish(notice.used, notice.phase, notice.reason)
+        is RuntimeNotice.EmptyAnswers -> emptyAnswersEnglish(notice.count)
         is RuntimeNotice.PlanningFailed -> planningEnglish(notice.cause, notice.detail)
         is RuntimeNotice.AppOpened -> "Opened ${notice.app}."
         is RuntimeNotice.UnfinishedStep -> unfinishedStepEnglish(notice.part)
@@ -110,14 +111,27 @@ object RuntimeCopy {
         RuntimeNotice.Generic -> GENERIC
     }
 
+    /**
+     * What a run says when the model kept answering nothing. Both halves matter: it stopped, and the
+     * cause is the model rather than the request, so the person does not go looking for a fault in
+     * what they asked for.
+     */
+    fun emptyAnswersEnglish(count: Int): String =
+        "The model came back empty $count times in a row, so I stopped. " +
+            "That is the model itself, not your request."
+
     /** What a run stopped at the ceiling says, naming the refused request and the reason it had. */
     fun ceilingEnglish(used: Int, phase: String?, reason: CeilingReason?): String = buildString {
-        append("Stopped at the call ceiling: this run used all $used provider requests it was allowed.")
+        // It says what happened and what the person can do. A sentence that opens with the allowance
+        // spent reads as an accusation: nothing was refused for being expensive, the run simply reached
+        // a limit, and asking again starts a fresh allowance.
+        append("I stopped because this run reached its limit of $used model requests.")
         val forWhat = phase?.trim()?.takeIf { it.isNotEmpty() }
-        if (forWhat != null) append(" The request it could not make was the one for $forWhat.")
+        if (forWhat != null) append(" The request I could not make was the one for $forWhat.")
         val known = reason?.let(::ceilingReasonEnglish)
-        if (known != null) append(" The last thing it knew: $known.")
-        append(" What is above is what it finished; nothing after this point was attempted.")
+        if (known != null) append(" The last thing I knew: $known.")
+        append(" What is above is what finished. Ask me again and I will pick up from there, " +
+            "or split the request into smaller parts.")
     }
 
     /**

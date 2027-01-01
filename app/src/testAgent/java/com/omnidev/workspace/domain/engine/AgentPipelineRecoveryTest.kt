@@ -113,13 +113,24 @@ class AgentPipelineRecoveryTest {
         assertTrue(events.none { it is AgentEvent.Error })
     }
 
-    @Test fun `persistent empty replies end with a visible explanation not a blank answer`() = runTest {
+    /**
+     * The guarantee is unchanged - the person never gets a blank answer - but the ending changed shape:
+     * three empty replies in a row end the run with a sentence that names the model, instead of asking
+     * the same silent model again until the request ceiling is spent and blaming the allowance.
+     */
+    @Test fun `persistent empty replies end by naming the model, not with a blank answer`() = runTest {
         val tools = FakeTools()
-        val pipeline = AgentPipeline(tools, completionProvider = { CompletionResponse("") }, config = config)
+        var calls = 0
+        val pipeline = AgentPipeline(tools, completionProvider = { calls++; CompletionResponse("") }, config = config)
         val events = pipeline.execute("Read a file", modelId = "gpt-4o-mini", scopePath = "/tmp").toList()
-        val final = events.filterIsInstance<AgentEvent.FinalAnswer>().single()
-        assertTrue(final.content.isNotBlank())
-        assertTrue(final.content.contains("no answer"))
+        assertTrue(
+            "no answer is published: ${events.filterIsInstance<AgentEvent.FinalAnswer>()}",
+            events.none { it is AgentEvent.FinalAnswer }
+        )
+        val ending = events.filterIsInstance<AgentEvent.Error>().single()
+        assertEquals(TerminalOutcome.Kind.MODEL_EMPTY, ending.terminal?.kind)
+        assertTrue("the sentence names the model: ${ending.message}", ending.message.contains("model", ignoreCase = true))
+        assertEquals("three empty replies, then it stopped", 3, calls)
     }
 
     @Test fun `announced work without action is pushed to act`() = runTest {

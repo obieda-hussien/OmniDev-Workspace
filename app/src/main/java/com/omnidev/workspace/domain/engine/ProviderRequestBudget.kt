@@ -14,6 +14,19 @@ class ProviderRequestBudget(private val ceiling: Int?) {
     private var used = 0
 
 
+    /**
+     * Starts the allowance again.
+     *
+     * The ceiling is a ceiling on one run. A budget that outlives its run is worse than no ceiling at
+     * all: after the eighth request of the session, every later run - including a plain question and
+     * every resumed segment - is refused before the provider is asked, and ends with a sentence about
+     * a limit the person never reached.
+     */
+    @Synchronized
+    fun reset() {
+        used = 0
+    }
+
     /** How many provider requests this run has made. */
     @Synchronized
     fun used(): Int = used
@@ -33,6 +46,30 @@ class ProviderRequestBudget(private val ceiling: Int?) {
      * run shares one budget between workers that ask in parallel, and a stored label would be whatever
      * the last worker set.
      */
+    /**
+     * Refuses the next request when the allowance is spent, without counting it.
+     *
+     * Pair this with [record]: a request is refused before it is made, and counted only once the
+     * provider answered it. A request that never reached the provider produced nothing and must not
+     * be charged - a run that spends its allowance on failures ends by telling the person it used
+     * requests it never made.
+     */
+    @Synchronized
+    fun checkOrRefuse(phase: String = "the turn") {
+        val limit = ceiling ?: return
+        if (used >= limit) throw ProviderRequestCeilingReached(limit, used, phase)
+    }
+
+    /**
+     * Counts a request that reached the provider and came back, or that timed out while it was
+     * outstanding. A timed-out call counts: it held the run open and the provider may have worked.
+     */
+    @Synchronized
+    fun record() {
+        used += 1
+    }
+
+    /** Counts a request as it is made. Kept for a run that shares one budget between workers. */
     @Synchronized
     fun recordOrRefuse(phase: String = "the turn") {
         val limit = ceiling ?: run {
