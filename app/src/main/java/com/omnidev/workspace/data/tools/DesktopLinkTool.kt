@@ -15,6 +15,7 @@ import com.omnilink.transport.OmniTransportConstants
 import com.omnilink.transport.PeerAdmissionHandler
 import com.omnilink.transport.PeerRole
 import com.omnilink.transport.PeerTrustRecord
+import com.omnilink.transport.PeerTrustStore
 import com.omnilink.transport.PeerTrustProfiles
 import com.omnilink.transport.TransportConfig
 import java.io.File
@@ -38,6 +39,19 @@ import org.json.JSONObject
  *  - Responses are untrusted data; they are returned under `untrusted_response` and are never
  *    instructions.
  */
+/**
+ * The state `desktop_link` reads and writes, behind an interface so the tool can be exercised on the
+ * JVM: production code supplies [DesktopLinkTool.Store], tests supply a fake. The tool's behaviour
+ * does not depend on which one it is given.
+ */
+internal interface DesktopLinkStore {
+    fun identity(): JvmEcSigningIdentity
+    val trust: PeerTrustStore
+    fun endpoint(peerId: String): Pair<String, Int>?
+    fun saveEndpoint(peerId: String, host: String, port: Int)
+    fun forgetEndpoint(peerId: String)
+}
+
 object DesktopLinkTool {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -76,9 +90,20 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         action: String,
         args: Map<String, String>,
         confirmationGate: ConfirmationGate? = null
+    ): ToolExecutionResult = dispatch(Store(context), action, args, confirmationGate)
+
+    /**
+     * The same dispatch as [execute], with the store supplied by the caller so the approval and
+     * refusal paths can be tested on the JVM without an Android Context. Production code always
+     * calls [execute].
+     */
+    internal suspend fun dispatch(
+        store: DesktopLinkStore,
+        action: String,
+        args: Map<String, String>,
+        confirmationGate: ConfirmationGate? = null
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
         try {
-            val store = Store(context)
             when (action.trim().lowercase()) {
                 "status" -> status(store, args, confirmationGate)
                 "trust_peer" -> trustPeer(store, args, confirmationGate)
@@ -97,7 +122,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
     // ── actions ──────────────────────────────────────────────────────────────────────────────
 
     private suspend fun status(
-        store: Store,
+        store: DesktopLinkStore,
         args: Map<String, String>,
         providedGate: ConfirmationGate?
     ): ToolExecutionResult {
@@ -133,7 +158,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
     }
 
     private suspend fun trustPeer(
-        store: Store,
+        store: DesktopLinkStore,
         args: Map<String, String>,
         providedGate: ConfirmationGate?
     ): ToolExecutionResult {
@@ -195,7 +220,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         }
     }
 
-    private suspend fun ping(store: Store, args: Map<String, String>): ToolExecutionResult {
+    private suspend fun ping(store: DesktopLinkStore, args: Map<String, String>): ToolExecutionResult {
         val target = resolveTarget(store, args) ?: return fail("NOT_PAIRED", "Unknown or expired peer_id. Pair the desktop first.")
         val (record, host, port) = target
         val connectHost = DesktopLinkPolicy.resolvePrivateHost(host)
@@ -216,7 +241,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
     }
 
     private suspend fun request(
-        store: Store,
+        store: DesktopLinkStore,
         args: Map<String, String>,
         providedGate: ConfirmationGate?
     ): ToolExecutionResult {
@@ -278,7 +303,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
     }
 
     private suspend fun removePeer(
-        store: Store,
+        store: DesktopLinkStore,
         args: Map<String, String>,
         providedGate: ConfirmationGate?
     ): ToolExecutionResult {
@@ -297,7 +322,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
 
     private data class Target(val record: PeerTrustRecord, val host: String, val port: Int)
 
-    private fun resolveTarget(store: Store, args: Map<String, String>): Target? {
+    private fun resolveTarget(store: DesktopLinkStore, args: Map<String, String>): Target? {
         val peerId = args["peer_id"].orEmpty().trim()
         if (!DesktopLinkPolicy.validPeerId(peerId)) return null
         val record = store.trust.get(peerId)?.takeUnless { it.isExpired() } ?: return null
@@ -328,7 +353,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         )
 
     /** Keystore-backed identity + endpoints; the trust file holds only public fingerprints. */
-    private class Store(context: Context) {
+    private class Store(context: Context) : DesktopLinkStore {
         private val app = context.applicationContext
 
         private val prefs by lazy {
@@ -342,14 +367,14 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             )
         }
 
-        val trust: JsonFilePeerTrustStore by lazy {
+        override val trust: JsonFilePeerTrustStore by lazy {
             val file = File(app.filesDir, "desktop-link/trust.json")
             file.parentFile?.mkdirs()
             JsonFilePeerTrustStore(file)
         }
 
         @Synchronized
-        fun identity(): JvmEcSigningIdentity {
+        override fun identity(): JvmEcSigningIdentity {
             prefs.getString(KEY_IDENTITY, null)?.let { stored ->
                 runCatching {
                     return JvmEcSigningIdentity.import(json.decodeFromString(ExportedJvmIdentity.serializer(), stored))
@@ -363,7 +388,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             return created
         }
 
-        fun endpoint(peerId: String): Pair<String, Int>? {
+        override fun endpoint(peerId: String): Pair<String, Int>? {
             val raw = prefs.getString("endpoint.$peerId", null) ?: return null
             val index = raw.lastIndexOf(':')
             if (index <= 0) return null
@@ -371,11 +396,11 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             return raw.substring(0, index) to port
         }
 
-        fun saveEndpoint(peerId: String, host: String, port: Int) {
+        override fun saveEndpoint(peerId: String, host: String, port: Int) {
             prefs.edit().putString("endpoint.$peerId", "$host:$port").apply()
         }
 
-        fun forgetEndpoint(peerId: String) {
+        override fun forgetEndpoint(peerId: String) {
             prefs.edit().remove("endpoint.$peerId").apply()
         }
 
