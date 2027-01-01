@@ -14,10 +14,10 @@ import java.io.File
  * a shape nobody meant. That is how a search became a play.
  *
  * The tools below are the ones that take an action and declare none. The list is pinned **by name**
- * and every entry carries the reason it is there - one exempt by decision, one conversion work not yet
- * done - so a tool can neither join it nor leave it silently: converting one means removing it here
- * with its actions declared, and a new tool that takes an action without declaring them fails
- * immediately. When the list is empty this test is the strict rule on its own.
+ * and every entry carries the reason it is exempt, so a tool can neither join it nor leave it
+ * silently: converting one means removing it here with its actions declared, and a new tool that takes
+ * an action without declaring them fails immediately. When the list is empty this test is the strict
+ * rule on its own, which is where it is heading.
  *
  * It reads the declarations rather than an assembled catalog, because the tool manager needs a
  * `Context` and a database. A declaration whose values come from a constant is still counted as
@@ -171,12 +171,7 @@ class ToolCatalogContractTest {
          */
         val PINNED = listOf(
             // #711 keeps this one as it is: it takes a free-form action and the decision to convert it is open.
-            "enhanced_intent_resolver",
-            // Retired, and that is why it is not conversion work: nothing registers this definition or dispatches
-            // through its switch any more, and RoutineRunner migrates routine steps off the name. It stays pinned
-            // rather than converted, because declaring actions for a tool no call can reach would only look like
-            // coverage. Deleting the dead definition is a decision of its own.
-            "termux_bridge"
+            "enhanced_intent_resolver"
         )
     }
 }
