@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * AI-callable tool for n8n workflow automation.
@@ -46,19 +47,25 @@ object N8nAutomationTool {
                     type = "string",
                     description = "Action: 'list_workflows' | 'get_workflow' | 'execute_workflow' | " +
                         "'toggle_workflow' | 'list_executions' | 'create_webhook_workflow' | 'delete_workflow'",
-                    required = true
+                    required = true,
+                    // Every branch the dispatch has, so an invented action is refused by name.
+                    allowedValues = listOf("list_workflows", "get_workflow", "execute_workflow", "toggle_workflow",
+                        "list_executions", "create_webhook_workflow", "delete_workflow")
                 ),
                 ToolParameter(
                     name = "workflow_id",
                     type = "string",
-                    description = "Workflow ID (required for get, execute, toggle, list_executions, delete)",
-                    required = false
+                    description = "Workflow ID, required for get, execute, toggle and delete. Optional for " +
+                        "list_executions, which then lists every workflow's executions.",
+                    required = false,
+                    requiredForActions = listOf("get_workflow", "execute_workflow", "toggle_workflow", "delete_workflow")
                 ),
                 ToolParameter(
                     name = "workflow_name",
                     type = "string",
-                    description = "Workflow name (for create_webhook_workflow)",
-                    required = false
+                    description = "Workflow name, required for create_webhook_workflow",
+                    required = false,
+                    requiredForActions = listOf("create_webhook_workflow")
                 ),
                 ToolParameter(
                     name = "webhook_path",
@@ -122,7 +129,9 @@ object N8nAutomationTool {
                 isError = true
             )
 
-        val action = args["action"]?.lowercase()
+        // Trimmed and lowercased in one place, the way preflight reads it: a model that writes
+        // " List_Workflows " passes the contract check, so the dispatch has to land on the same branch.
+        val action = args["action"]?.trim()?.lowercase(Locale.ROOT)
             ?: return@withContext ToolExecutionResult("Missing required argument: action", isError = true)
 
         return@withContext when (action) {
@@ -171,7 +180,7 @@ object N8nAutomationTool {
     private fun toggleWorkflow(base: String, key: String, args: Map<String, String>): ToolExecutionResult {
         val id = args["workflow_id"]
             ?: return ToolExecutionResult("Missing required argument: workflow_id", isError = true)
-        val active = args["active"]?.lowercase() != "false"   // default to activate
+        val active = args["active"]?.trim()?.lowercase(Locale.ROOT) != "false"   // default to activate
         val payload = """{"active":$active}"""
         val (code, body) = patch("$base/api/v1/workflows/$id", key, payload)
         if (code !in 200..299) return apiError("toggle workflow", code, body)
