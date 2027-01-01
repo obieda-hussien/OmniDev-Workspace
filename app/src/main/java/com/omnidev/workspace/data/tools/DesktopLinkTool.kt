@@ -80,7 +80,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         try {
             val store = Store(context)
             when (action.trim().lowercase()) {
-                "status" -> status(store)
+                "status" -> status(store, args, confirmationGate)
                 "trust_peer" -> trustPeer(store, args, confirmationGate)
                 "ping" -> ping(store, args)
                 "request" -> request(store, args, confirmationGate)
@@ -96,25 +96,39 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
 
     // ── actions ──────────────────────────────────────────────────────────────────────────────
 
-    private fun status(store: Store): ToolExecutionResult {
+    private suspend fun status(
+        store: Store,
+        args: Map<String, String>,
+        providedGate: ConfirmationGate?
+    ): ToolExecutionResult {
         val identity = store.identity()
-        val peers = JSONArray()
-        store.trust.all().forEach { record ->
-            peers.put(
-                JSONObject()
-                    .put("peer_id", record.peerId)
-                    .put("public_key_sha256", record.publicKeySha256)
-                    .put("granted_capabilities", JSONArray(record.outboundCapabilities.sorted()))
-                    .put("expired", record.isExpired())
-                    .put("endpoint", store.endpoint(record.peerId)?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
+        val includeFingerprints = DesktopLinkStatus.wantsFullFingerprints(args)
+        if (includeFingerprints &&
+            !approve(
+                providedGate,
+                buildString {
+                    appendLine("Show full desktop-link fingerprints")
+                    appendLine("The response will carry the complete SHA-256 of this phone's transport key and of every paired desktop.")
+                    append("Fingerprints are the values a pairing dialog asks the user to compare, so they are treated as sensitive.")
+                }
+            )
+        ) {
+            return fail("DENIED", "The user did not approve disclosing full fingerprints.")
+        }
+        val peers = store.trust.all().map { record ->
+            DesktopLinkStatus.peer(
+                record = record,
+                endpoint = store.endpoint(record.peerId)?.let { "${it.first}:${it.second}" },
+                includeFingerprints = includeFingerprints
             )
         }
         return ok(
-            JSONObject()
-                .put("local_peer_id", identity.peerId)
-                .put("local_public_key_sha256", identity.publicKeySha256())
-                .put("paired_count", peers.length())
-                .put("peers", peers)
+            DesktopLinkStatus.response(
+                localPeerId = identity.peerId,
+                localFingerprint = identity.publicKeySha256(),
+                peers = peers,
+                includeFingerprints = includeFingerprints
+            )
         )
     }
 
