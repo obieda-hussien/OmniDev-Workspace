@@ -104,4 +104,42 @@ class TaskRecoveryCopyTest {
             arabic.getString(R.string.recovery_invocation_unknown)
         ))
     }
+
+    private val footerLabels = listOf(
+        R.string.run_detail_no_model_call,
+        R.string.run_detail_model_requests,
+        R.string.run_detail_model_calls,
+        R.string.run_detail_incomplete,
+        R.string.run_detail_resumed,
+        R.string.run_detail_tokens,
+        R.string.run_detail_max_call,
+        R.string.run_detail_seconds,
+        R.string.run_detail_minutes,
+        R.string.run_detail_minutes_seconds,
+        R.string.run_detail_fact_check_skipped,
+        R.string.run_ending_completed,
+        R.string.run_ending_completed_unverified,
+        R.string.run_ending_no_answer,
+        R.string.run_ending_ceiling,
+        R.string.run_ending_blocked,
+        R.string.run_ending_failed,
+        R.string.run_ending_awaiting_approval,
+        R.string.run_ending_incomplete
+    )
+
+    @Test
+    fun everyFooterLabelHasArabicCopy() {
+        footerLabels.forEach { id ->
+            val name = english.getResourceEntryName(id)
+            assertNotEquals("no Arabic copy for $name", english.getString(id), arabic.getString(id))
+        }
+    }
+
+    @Test
+    fun footerNumbersStayLatinAndSitWithTheirLabel() {
+        assertEquals("طلبات الموديل: 8", arabic.getString(R.string.run_detail_model_requests, "8"))
+        assertEquals("8 ث", arabic.getString(R.string.run_detail_seconds, "8"))
+        assertEquals("دخل 13,310 / خرج 1,231", arabic.getString(R.string.run_detail_tokens, "13,310", "1,231"))
+        assertEquals("وقفت عند حد الطلبات", arabic.getString(R.string.run_ending_ceiling))
+    }
 }

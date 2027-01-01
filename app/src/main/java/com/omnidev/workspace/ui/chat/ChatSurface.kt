@@ -187,7 +187,7 @@ internal fun MessageBubble(message: ChatMessage, consoleEntries: List<AgentConso
             }
             if (!user) message.runDetails?.let { details ->
                 Text(
-                    details.render(),
+                    runDetailsText(details),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("run-details-${message.messageId}")

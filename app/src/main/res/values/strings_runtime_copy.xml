@@ -114,4 +114,23 @@
     <string name="recovery_invocation_cancelled">Did not execute</string>
     <string name="recovery_invocation_interrupted">Interrupted</string>
     <string name="recovery_invocation_unknown">Unknown</string>
+    <string name="run_detail_no_model_call">no model call</string>
+    <string name="run_detail_model_requests">model requests: %1$s</string>
+    <string name="run_detail_model_calls">model calls: %1$s</string>
+    <string name="run_detail_incomplete">incomplete</string>
+    <string name="run_detail_resumed">resumed segment</string>
+    <string name="run_detail_tokens">%1$s in / %2$s out</string>
+    <string name="run_detail_max_call">largest call: %1$s</string>
+    <string name="run_detail_seconds">%1$s s</string>
+    <string name="run_detail_minutes">%1$s m</string>
+    <string name="run_detail_minutes_seconds">%1$s m %2$s s</string>
+    <string name="run_detail_fact_check_skipped">%1$s · fact-check skipped at the ceiling</string>
+    <string name="run_ending_completed">completed</string>
+    <string name="run_ending_completed_unverified">completed, unverified</string>
+    <string name="run_ending_no_answer">no answer produced</string>
+    <string name="run_ending_ceiling">stopped at the call ceiling</string>
+    <string name="run_ending_blocked">blocked</string>
+    <string name="run_ending_failed">failed</string>
+    <string name="run_ending_awaiting_approval">awaiting approval</string>
+    <string name="run_ending_incomplete">did not finish</string>
 </resources>

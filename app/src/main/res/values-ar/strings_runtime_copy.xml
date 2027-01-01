@@ -114,4 +114,23 @@
     <string name="recovery_invocation_cancelled">ما اتنفذتش</string>
     <string name="recovery_invocation_interrupted">اتقطعت</string>
     <string name="recovery_invocation_unknown">مش معروفة</string>
+    <string name="run_detail_no_model_call">من غير طلب موديل</string>
+    <string name="run_detail_model_requests">طلبات الموديل: %1$s</string>
+    <string name="run_detail_model_calls">نداءات الموديل: %1$s</string>
+    <string name="run_detail_incomplete">ناقص</string>
+    <string name="run_detail_resumed">جزء مستكمل</string>
+    <string name="run_detail_tokens">دخل %1$s / خرج %2$s</string>
+    <string name="run_detail_max_call">أكبر طلب: %1$s</string>
+    <string name="run_detail_seconds">%1$s ث</string>
+    <string name="run_detail_minutes">%1$s د</string>
+    <string name="run_detail_minutes_seconds">%1$s د %2$s ث</string>
+    <string name="run_detail_fact_check_skipped">%1$s · التحقق اتخطى عند الحد</string>
+    <string name="run_ending_completed">خلصت</string>
+    <string name="run_ending_completed_unverified">خلصت، من غير تحقق</string>
+    <string name="run_ending_no_answer">مفيش إجابة</string>
+    <string name="run_ending_ceiling">وقفت عند حد الطلبات</string>
+    <string name="run_ending_blocked">متوقف</string>
+    <string name="run_ending_failed">فشل</string>
+    <string name="run_ending_awaiting_approval">مستني موافقة</string>
+    <string name="run_ending_incomplete">ما خلصش</string>
 </resources>
