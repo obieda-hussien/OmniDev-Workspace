@@ -80,8 +80,13 @@ class AgentPipeline(
 
     /** Every provider request in this run passes one of these two lambdas, and each one is counted. */
     private val countedCompletion: suspend (CompletionRequest) -> CompletionResponse = { request ->
-        requestBudget.recordOrRefuse(requestPhase)
-        completionProvider(request)
+        // Refused before it is made, counted once it came back. A request that never reached the
+        // provider produced nothing, and charging it is how a run comes to report that it used eight
+        // requests when the model answered none of them.
+        requestBudget.checkOrRefuse(requestPhase)
+        val response = completionProvider(request)
+        requestBudget.record()
+        response
     }
     private val countedStreaming: (suspend (CompletionRequest, suspend (String) -> Unit) -> CompletionResponse)? =
         if (streamingCompletionProvider == null) null else this::countedStreamingRequest
@@ -90,13 +95,17 @@ class AgentPipeline(
         request: CompletionRequest,
         onChunk: suspend (String) -> Unit
     ): CompletionResponse {
-        requestBudget.recordOrRefuse(requestPhase)
-        return streamingCompletionProvider!!.invoke(request, onChunk)
+        requestBudget.checkOrRefuse(requestPhase)
+        val response = streamingCompletionProvider!!.invoke(request, onChunk)
+        requestBudget.record()
+        return response
     }
 
     companion object {
         /** Images travel as evidence for one round only, so a run never re-sends a screenshot it already showed. */
         private const val MAX_TOOL_IMAGES_PER_ROUND = 2
+        /** Consecutive empty answers a run accepts before it stops and names the model as the cause. */
+        private const val MAX_EMPTY_ANSWERS = 3
         private const val TOOL_IMAGE_URI_PREFIX = "tool-image:"
         /** A routine video frame is stamped by the extractor, not by a tool, so it carries its own scheme. */
         private const val ROUTINE_VIDEO_URI_PREFIX = "routine-video:"
@@ -725,6 +734,10 @@ When improving: keep every other sentence, the structure, the language and the l
         var lastRefusal: CeilingReason? = null
         // A repeat of the same failing call is not a second attempt, and it must not buy another turn.
         val repeatFailures = RepeatFailureGuard()
+        // Consecutive answers that carried neither words nor tool calls. The finish gate can ask for a
+        // better answer, but it cannot make a model that answers nothing say something, so this is
+        // bounded separately and ends the run with its own sentence.
+        val emptyAnswers = EmptyAnswerBound(MAX_EMPTY_ANSWERS)
         while (iteration < config.maxIterations) {
             applySteering()
             iteration++
@@ -1112,7 +1125,19 @@ When improving: keep every other sentence, the structure, the language and the l
                 return false
             }
 
+            val answeredNothing = emptyAnswers.record(response.content.isNotBlank(), response.toolCalls.size)
             if (response.toolCalls.isEmpty()) {
+                if (answeredNothing) {
+                    val sentence = RunEnding.emptyAnswersReport(emptyAnswers.count(), ConversationLanguage.of(userMessage))
+                    brain?.onTaskEnd(EpisodeOutcome.FAILURE, "the model returned no content ${emptyAnswers.count()} times")
+                    send(AgentEvent.Error(sentence, TerminalOutcome(
+                        kind = TerminalOutcome.Kind.MODEL_EMPTY,
+                        sentence = sentence,
+                        subject = "the model",
+                        detail = emptyAnswers.count().toString()
+                    )))
+                    return@channelFlow
+                }
                 if (handleFinalAnswerPath()) continue else return@channelFlow
             }
 
@@ -1957,6 +1982,9 @@ When improving: keep every other sentence, the structure, the language and the l
                 return response
             } catch (_: TimeoutCancellationException) {
                 recordAnalytics(request, null, callStarted, true)
+                // It reached the provider and held the run open, so it is spent, not free: a hanging
+                // provider must not become an unlimited run.
+                requestBudget.record()
                 val seconds = (config.maxIterationTimeMs ?: 180_000L) / 1_000L
                 onFatalError("LLM call timed out after ${seconds}s at iteration $iteration.")
                 return null

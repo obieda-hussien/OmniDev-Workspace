@@ -133,4 +133,5 @@
     <string name="run_ending_failed">failed</string>
     <string name="run_ending_awaiting_approval">awaiting approval</string>
     <string name="run_ending_incomplete">did not finish</string>
+    <string name="runtime_empty_answers">The model came back empty %1$s times in a row, so I stopped. That is the model itself, not your request.</string>
 </resources>
