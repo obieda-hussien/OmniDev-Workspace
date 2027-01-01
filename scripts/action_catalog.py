@@ -145,6 +145,23 @@ def constant_index() -> dict:
     return {'owner': by_owner, 'name': by_name}
 
 
+def named_expression(part: str, index: dict, scope: str | None) -> str | None:
+    """The expression a name or `Owner.name` stands for, so a chain of constants can be followed."""
+    owner, _, name = part.rpartition('.')
+    if owner:
+        return index['owner'].get(owner, {}).get(name)
+    candidates = index['name'].get(part, [])
+    scoped = [raw for owner_name, raw in candidates if owner_name == scope]
+    if scoped:
+        return scoped[0]
+    if len(candidates) == 1:
+        return candidates[0][1]
+    if len({raw for _, raw in candidates}) == 1:
+        # The same name declared in several files with the same value: the value is not ambiguous.
+        return candidates[0][1]
+    return None
+
+
 def resolve_part(part: str, index: dict, scope: str | None, depth: int = 0) -> list[str] | None:
     if depth > 8:
         return None
@@ -153,6 +170,15 @@ def resolve_part(part: str, index: dict, scope: str | None, depth: int = 0) -> l
         return None
     if '+' in part:
         return resolve_expression(part, scope)
+    # A tool that declares its actions as a map and derives its action list from the keys is still writing them
+    # out; reading `map.keys` as the keys of a literal `mapOf(...)` keeps one source of truth in the tool.
+    keys_of = re.match(r'(.*)\.keys$', part, re.S)
+    if keys_of:
+        raw = named_expression(keys_of.group(1).strip(), index, scope)
+        return resolve_part(raw, index, scope, depth + 1) if raw else None
+    opened_map = re.match(r'mapOf\((.*)\)$', part, re.S)
+    if opened_map:
+        return re.findall(r'"([^"]+)"\s+to\b', opened_map.group(1))
     opened = re.match(r'(?:listOf|setOf)\((.*)\)$', part, re.S)
     if opened:
         items = [item.strip() for item in opened.group(1).split(',') if item.strip()]
@@ -167,19 +193,9 @@ def resolve_part(part: str, index: dict, scope: str | None, depth: int = 0) -> l
         return literals(part)
     owner, _, name = part.rpartition('.')
     if owner:
-        raw = index['owner'].get(owner, {}).get(name)
+        raw = named_expression(part, index, scope)
         return resolve_part(raw, index, owner, depth + 1) if raw else None
-    candidates = index['name'].get(part, [])
-    scoped = [raw for owner_name, raw in candidates if owner_name == scope]
-    if scoped:
-        chosen = scoped[0]
-    elif len(candidates) == 1:
-        chosen = candidates[0][1]
-    elif len({raw for _, raw in candidates}) == 1:
-        # The same name declared in several files with the same value: the value is not ambiguous.
-        chosen = candidates[0][1]
-    else:
-        chosen = None
+    chosen = named_expression(part, index, scope)
     return resolve_part(chosen, index, scope, depth + 1) if chosen else None
 
 
@@ -226,15 +242,17 @@ def contract(body: str, source: str = "", scope: str | None = None) -> dict | No
         if not name:
             raise ValueError('ToolParameter without a literal name')
         allowed_raw = argument(call, 'allowedValues')
-        for_actions = re.search(r'requiredForActions\s*=\s*listOf\(([^)]*)\)', call)
-        aliases = re.search(r'satisfiedBy\s*=\s*listOf\(([^)]*)\)', call)
+        # The same resolution the action list gets: a tool may name its actions or the parameters that need them
+        # through a constant, and reading only a literal `listOf(...)` would record a shorter list than the tool has.
+        actions_raw = argument(call, 'requiredForActions')
+        aliases_raw = argument(call, 'satisfiedBy')
         required = re.search(r'required\s*=\s*(true|false)', call)
         parameters.append({
             'name': name[0],
             'allowed_raw': allowed_raw,
-            'actions': literals(for_actions.group(1)) if for_actions else [],
+            'actions': resolve_expression(actions_raw, scope) if actions_raw else [],
             'required': True if required is None else required.group(1) == 'true',
-            'aliases': literals(aliases.group(1)) if aliases else [],
+            'aliases': resolve_expression(aliases_raw, scope) if aliases_raw else [],
         })
     action = next((p for p in parameters if p['name'] == 'action'), None)
     if action is None:
