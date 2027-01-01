@@ -34,7 +34,16 @@ It talks to a model you configure: a cloud provider with your own key, or a GGUF
 
 ## Install
 
-**There is no published release yet.** The first signed APK is still being prepared, so for now the only way to run OmniDev is to build it from source. When the release is here, this section gets the download link, the SHA-256 of each APK and the certificate fingerprint to compare it against.
+### Download
+
+The signed APKs are on the [latest release](https://github.com/obieda-hussien/OmniDev-Workspace/releases/latest): four files, one per edition, each name carrying its version and versionCode.
+
+- `OmniDev-lite-0.1.2836-vc2836-signed.apk`
+- `OmniDev-norm-0.1.2836-vc2836-signed.apk`
+- `OmniDev-pro-0.1.2836-vc2836-signed.apk`
+- `OmniDev-oem-0.1.2836-vc2836-signed.apk`
+
+Lite if you just want to talk to it, Standard to let it operate other apps, Pro for Shizuku, root and the security tools, and OEM only for building it into a ROM. All four are signed with the project's release key and carry v2 and v3 signatures.
 
 ### Build it yourself
 
