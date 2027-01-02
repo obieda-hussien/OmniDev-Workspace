@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class StringResourceParityTest {
 
-    private val translated = listOf("strings_runtime_copy.xml", "strings_run_status.xml", "strings.xml")
+    private val translated = listOf("strings_runtime_copy.xml", "strings_run_status.xml", "strings_system_descriptions.xml")
 
     @Test
     fun everyStringHasAnArabicCopy() {
