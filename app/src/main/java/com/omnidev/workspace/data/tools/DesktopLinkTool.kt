@@ -17,6 +17,8 @@ import com.omnilink.transport.PeerRole
 import com.omnilink.transport.PeerTrustRecord
 import com.omnilink.transport.PeerTrustStore
 import com.omnilink.transport.PeerTrustProfiles
+import com.omnilink.transport.TRANSPORT_UNPAIR
+import com.omnilink.transport.TRANSPORT_UNPAIRED
 import com.omnilink.transport.TransportConfig
 import java.io.File
 import java.util.UUID
@@ -55,6 +57,9 @@ internal interface DesktopLinkStore {
 object DesktopLinkTool {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** How long to wait for a desktop to acknowledge being asked to forget this phone. */
+    private const val FORGET_TIMEOUT_MS = 10_000L
+
     fun getToolDefinitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
             name = "desktop_link",
@@ -63,7 +68,7 @@ Talk to a paired desktop computer over the authenticated, encrypted OmniLink tra
 
 Actions:
 • status       — this phone's identity fingerprint and the paired desktops (ids, fingerprints, granted capabilities).
-• trust_peer   — pair a desktop. Needs host, public_key_sha256 (as shown on the desktop) and capabilities (comma separated, explicit names, no wildcards). The user must approve a dialog showing the fingerprint. Never pair on your own initiative.
+• trust_peer   — pair a desktop. Needs host, public_key_sha256 (as shown on the desktop), capabilities (comma separated, explicit names, no wildcards) and trust_until (8h, 30d by default, or never). The user must approve a dialog showing the fingerprint and how long the trust lasts. Never pair on your own initiative.
 • ping         — peer_id (+ host/port if not remembered): check the desktop is reachable and authenticated.
 • request      — peer_id, capability, json_payload (optional, max 4,000 characters and 990 line breaks so the full payload is reviewable), timeout_ms (optional): call a capability that was granted at pairing time. Each request needs user approval.
 • remove_peer  — peer_id: forget a paired desktop (needs approval).
@@ -80,7 +85,9 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                 ToolParameter("capabilities", "string", "Comma separated capabilities to grant (trust_peer).", false),
                 ToolParameter("capability", "string", "Capability to call (request).", false),
                 ToolParameter("json_payload", "string", "UTF-8 payload for the capability (64 KiB wire cap; requests above 4,000 characters or 990 line breaks are refused so the full payload can be reviewed).", false),
-                ToolParameter("timeout_ms", "string", "Request timeout, 1000-120000 (default 30000).", false)
+                ToolParameter("timeout_ms", "string", "Request timeout, 1000-120000 (default 30000).", false),
+                ToolParameter("trust_until", "string", "How long a new pairing is trusted: 8h, 30d (default) or never (trust_peer).", false,
+                    allowedValues = listOf("8h", "30d", "never"))
             )
         )
     )
@@ -171,6 +178,11 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             ?: return fail("BAD_FINGERPRINT", "public_key_sha256 must be 64 hex characters (as shown on the desktop).")
         val capabilities = DesktopLinkPolicy.parseCapabilities(args["capabilities"])
             ?: return fail("BAD_CAPABILITIES", "capabilities must be 1-${DesktopLinkPolicy.MAX_CAPABILITIES} explicit names like desktop.read_file (no wildcards).")
+        val trustChoice = args["trust_until"]?.trim()?.lowercase()
+        if (!DesktopLinkTrust.isValidChoice(trustChoice)) {
+            return fail("BAD_TRUST_UNTIL", "trust_until must be one of ${DesktopLinkTrust.CHOICES.joinToString()}, or omitted for the default.")
+        }
+        val expiresAtEpochMs = DesktopLinkTrust.expiryFor(trustChoice, System.currentTimeMillis())
 
         val preview = buildString {
             appendLine("Pair a desktop with this phone")
@@ -180,6 +192,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             appendLine(fingerprint)
             appendLine("Capabilities the agent may call on it:")
             capabilities.sorted().forEach { appendLine(" • $it") }
+            appendLine("Trust until: ${DesktopLinkTrust.describe(expiresAtEpochMs)}")
             append("The desktop gets NO ability to call into this phone.")
         }
         if (!approve(providedGate, preview)) return fail("DENIED", "The user did not approve pairing.")
@@ -192,7 +205,8 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                     candidate = candidate,
                     expectedPublicKeySha256 = fingerprint,
                     inboundCapabilities = setOf(DesktopLinkPolicy.INBOUND_PLACEHOLDER),
-                    outboundCapabilities = capabilities
+                    outboundCapabilities = capabilities,
+                    expiresAtEpochMs = expiresAtEpochMs
                 ).also { pinned = it }
             } catch (_: IllegalArgumentException) {
                 null // fingerprint mismatch: reject, never trust the first key seen
@@ -216,11 +230,13 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                     .put("peer_id", record.peerId)
                     .put("public_key_sha256", record.publicKeySha256)
                     .put("granted_capabilities", JSONArray(capabilities.sorted()))
+                    .put("trust_until_epoch_ms", record.expiresAtEpochMs ?: JSONObject.NULL)
             )
         }
     }
 
     private suspend fun ping(store: DesktopLinkStore, args: Map<String, String>): ToolExecutionResult {
+        expiredPeerId(store, args)?.let { return trustExpired(it) }
         val target = resolveTarget(store, args) ?: return fail("NOT_PAIRED", "Unknown or expired peer_id. Pair the desktop first.")
         val (record, host, port) = target
         val connectHost = DesktopLinkPolicy.resolvePrivateHost(host)
@@ -233,11 +249,14 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             session.close()
             return fail("PEER_MISMATCH", "The host answered as a different peer.")
         }
-        OmniMultiplexedConnection(session).use { connection ->
+        val result = OmniMultiplexedConnection(session).use { connection ->
             val roundTripMs = connection.ping()
             store.saveEndpoint(record.peerId, connectHost, port)
-            return ok(JSONObject().put("reachable", true).put("peer_id", record.peerId).put("round_trip_ms", roundTripMs))
+            ok(JSONObject().put("reachable", true).put("peer_id", record.peerId).put("round_trip_ms", roundTripMs))
         }
+        // The session is closed, so narrowing the record here cannot disturb a running connection.
+        narrowTrustIfItFits(store, record)
+        return result
     }
 
     private suspend fun request(
@@ -245,6 +264,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         args: Map<String, String>,
         providedGate: ConfirmationGate?
     ): ToolExecutionResult {
+        expiredPeerId(store, args)?.let { return trustExpired(it) }
         val capability = args["capability"].orEmpty().trim()
         if (!DesktopLinkPolicy.validCapability(capability)) return fail("BAD_CAPABILITY", "capability must look like desktop.read_file.")
         val payload = args["json_payload"].orEmpty()
@@ -281,7 +301,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             session.close()
             return fail("PEER_MISMATCH", "The host answered as a different peer.")
         }
-        OmniMultiplexedConnection(session).use { connection ->
+        val result = OmniMultiplexedConnection(session).use { connection ->
             val response = connection.request(
                 capability = capability,
                 payload = payload.toByteArray(Charsets.UTF_8),
@@ -289,7 +309,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             )
             val (text, truncated) = DesktopLinkPolicy.truncateResponse(String(response.payload, Charsets.UTF_8))
             store.saveEndpoint(record.peerId, connectHost, port)
-            return ok(
+            ok(
                 JSONObject()
                     .put("peer_id", record.peerId)
                     .put("capability", capability)
@@ -300,6 +320,9 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                 truncated = truncated
             )
         }
+        // The session is closed, so narrowing the record here cannot disturb a running connection.
+        narrowTrustIfItFits(store, record)
+        return result
     }
 
     private suspend fun removePeer(
@@ -310,15 +333,74 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         val peerId = args["peer_id"].orEmpty().trim()
         if (!DesktopLinkPolicy.validPeerId(peerId)) return fail("BAD_PEER_ID", "peer_id is required.")
         val record = store.trust.get(peerId) ?: return fail("NOT_PAIRED", "No paired desktop '$peerId'.")
-        if (!approve(providedGate, "Forget paired desktop ${record.peerId}\nKey: ${record.publicKeySha256}")) {
+        if (!approve(
+                providedGate,
+                "Forget paired desktop ${record.peerId}\n" +
+                    "Key: ${record.publicKeySha256}\n" +
+                    "The desktop is asked to forget this phone as well. If it does not answer, its copy of the pairing stays."
+            )
+        ) {
             return fail("DENIED", "The user did not approve removing the desktop.")
         }
+        val forgotOnDesktop = askDesktopToForget(store, record)
         store.trust.remove(peerId)
         store.forgetEndpoint(peerId)
-        return ok(JSONObject().put("removed", true).put("peer_id", peerId))
+        return ok(
+            JSONObject()
+                .put("removed", true)
+                .put("peer_id", peerId)
+                .put("forgot_on_desktop", forgotOnDesktop)
+        )
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private fun trustExpired(peerId: String): ToolExecutionResult = fail(
+        "TRUST_EXPIRED",
+        "The trust period for '$peerId' has ended. Ask the user to approve a new pairing; a lapsed pairing does not renew itself."
+    )
+
+    /** The peer id when a record exists but its trust has lapsed, so the caller can say why. */
+    private fun expiredPeerId(store: DesktopLinkStore, args: Map<String, String>): String? {
+        val peerId = args["peer_id"].orEmpty().trim()
+        if (!DesktopLinkPolicy.validPeerId(peerId)) return null
+        val record = store.trust.get(peerId) ?: return null
+        return peerId.takeIf { record.isExpired() }
+    }
+
+    /**
+     * A record written before the bounded level existed is a FIRST_PARTY pin with no signer pin.
+     * Narrow it on the next successful session, but only when everything it was granted already
+     * fits the bounded level, so no peer loses a capability it is using. A peer that does not fit
+     * keeps its level and is reported in status instead.
+     */
+    private fun narrowTrustIfItFits(store: DesktopLinkStore, record: PeerTrustRecord) {
+        if (!DesktopLinkTrust.isLegacyBarePin(record)) return
+        if (!DesktopLinkTrust.fitsBoundedLevel(record)) return
+        store.trust.put(DesktopLinkTrust.bounded(record))
+    }
+
+    /**
+     * Ask the desktop to drop its copy of the pairing. False when it is unreachable or does not
+     * understand the message, which is a different fact from "it forgot us" and is reported as such.
+     */
+    private suspend fun askDesktopToForget(store: DesktopLinkStore, record: PeerTrustRecord): Boolean {
+        val endpoint = store.endpoint(record.peerId) ?: return false
+        val connectHost = DesktopLinkPolicy.resolvePrivateHost(endpoint.first) ?: return false
+        return runCatching {
+            OmniTcpClient.connect(
+                connectHost, endpoint.second, store.identity(), store.trust,
+                config = transportConfig()
+            ).use { session ->
+                OmniMultiplexedConnection(session).use { connection ->
+                    connection.request(
+                        capability = TRANSPORT_UNPAIR,
+                        timeoutMillis = FORGET_TIMEOUT_MS
+                    ).capability == TRANSPORT_UNPAIRED
+                }
+            }
+        }.getOrDefault(false)
+    }
 
     private data class Target(val record: PeerTrustRecord, val host: String, val port: Int)
 
