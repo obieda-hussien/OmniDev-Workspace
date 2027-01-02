@@ -9,6 +9,7 @@ import com.omnilink.transport.PeerRole
 import com.omnilink.transport.PeerTrustRecord
 import com.omnilink.transport.PeerTrustProfiles
 import com.omnilink.transport.PeerTrustStore
+import com.omnilink.transport.SigningIdentity
 import com.omnilink.transport.TransportTrustLevel
 import com.omnidev.workspace.core.policy.ConfirmationGate
 import com.omnidev.workspace.core.policy.OmniAuditLog
@@ -33,6 +34,13 @@ class DesktopLinkToolTest {
 
     private class FakeStore(private val identity: JvmEcSigningIdentity) : DesktopLinkStore {
         override fun identity(): JvmEcSigningIdentity = identity
+        // The JVM has no AndroidKeyStore, so these tests exercise the software path. The hardware
+        // path is verified on a device, and the marker logic is the same for both.
+        override fun hardwareIdentity(peerId: String): SigningIdentity = identity
+        override fun hardwareIdentityAvailable(): Boolean = false
+        override fun identityKind(peerId: String): String? = kinds[peerId]
+        override fun setIdentityKind(peerId: String, kind: String) { kinds[peerId] = kind }
+        private val kinds = mutableMapOf<String, String>()
         override val trust: PeerTrustStore = InMemoryPeerTrustStore()
         private val endpoints = mutableMapOf<String, Pair<String, Int>>()
 
@@ -209,6 +217,8 @@ class DesktopLinkToolTest {
         assertEquals(emptySet<String>(), record!!.inboundCapabilities)
         assertEquals(setOf("desktop.read_file"), record.outboundCapabilities)
         assertNotNull(record.expiresAtEpochMs)
+        // The marker is written before the pairing is reported, so a peer never exists without one.
+        assertEquals(DesktopLinkIdentity.KIND_SOFTWARE, store.identityKind(desktopIdentity.peerId))
 
         server.close()
     }

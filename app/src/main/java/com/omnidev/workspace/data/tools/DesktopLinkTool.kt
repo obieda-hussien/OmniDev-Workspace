@@ -1,13 +1,17 @@
 package com.omnidev.workspace.data.tools
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.omnidev.workspace.core.policy.ConfirmationGate
 import com.omnidev.workspace.core.policy.OmniAuditLog
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.core.policy.TierPolicyHolder
+import com.omnilink.sdk.AndroidKeystoreSigningIdentity
 import com.omnilink.transport.ExportedJvmIdentity
+import com.omnilink.transport.HandshakeRejectedException
 import com.omnilink.transport.JsonFilePeerTrustStore
 import com.omnilink.transport.JvmEcSigningIdentity
 import com.omnilink.transport.OmniMultiplexedConnection
@@ -17,6 +21,8 @@ import com.omnilink.transport.PeerAdmissionHandler
 import com.omnilink.transport.PeerRole
 import com.omnilink.transport.PeerTrustRecord
 import com.omnilink.transport.PeerTrustStore
+import com.omnilink.transport.SecureTransportSession
+import com.omnilink.transport.SigningIdentity
 import com.omnilink.transport.PeerTrustProfiles
 import com.omnilink.transport.TRANSPORT_UNPAIR
 import com.omnilink.transport.TRANSPORT_UNPAIRED
@@ -48,7 +54,33 @@ import org.json.JSONObject
  * does not depend on which one it is given.
  */
 internal interface DesktopLinkStore {
+    /** The software identity. Every pairing made before the hardware key exists is bound to it. */
     fun identity(): JvmEcSigningIdentity
+
+    /** The Android Keystore identity, created with the same peer id as [identity]. */
+    fun hardwareIdentity(peerId: String): SigningIdentity
+
+    fun hardwareIdentityAvailable(): Boolean
+
+    /** Null when the peer has no marker, which means it predates the hardware identity. */
+    fun identityKind(peerId: String): String?
+
+    fun setIdentityKind(peerId: String, kind: String)
+
+    /** The identity a peer is bound to: its marker, or the software identity when it has none. */
+    fun identityFor(peerId: String): SigningIdentity =
+        identityForKind(peerId, DesktopLinkIdentity.kindFor(identityKind(peerId)))
+
+    fun identityForKind(peerId: String, kind: String): SigningIdentity =
+        if (kind == DesktopLinkIdentity.KIND_HARDWARE) hardwareIdentity(peerId) else identity()
+
+    /** New pairings use the hardware identity when the phone can make one. */
+    fun pairingIdentity(): SigningIdentity =
+        if (hardwareIdentityAvailable()) hardwareIdentity(identity().peerId) else identity()
+
+    fun pairingKind(): String =
+        if (hardwareIdentityAvailable()) DesktopLinkIdentity.KIND_HARDWARE else DesktopLinkIdentity.KIND_SOFTWARE
+
     val trust: PeerTrustStore
     fun endpoint(peerId: String): Pair<String, Int>?
     fun saveEndpoint(peerId: String, host: String, port: Int)
@@ -68,7 +100,7 @@ object DesktopLinkTool {
 Talk to a paired desktop computer over the authenticated, encrypted OmniLink transport.
 
 Actions:
-• status       — this phone's identity fingerprint and the paired desktops (ids, fingerprints, granted capabilities).
+• status       — this phone's identity fingerprint and the paired desktops (ids, fingerprints, granted capabilities, trust level and until when, and which key each desktop is bound to). A desktop paired before this phone had a hardware key keeps working on the older key; re-pairing it moves it to the hardware key, which is the one that cannot leave the phone.
 • trust_peer   — pair a desktop. Needs host, public_key_sha256 (as shown on the desktop), capabilities (comma separated, explicit names, no wildcards) and trust_until (8h, 30d by default, or never). The user must approve a dialog showing the fingerprint and how long the trust lasts. Never pair on your own initiative.
 • ping         — peer_id (+ host/port if not remembered): check the desktop is reachable and authenticated. Not gated, but rate limited per peer and recorded in the audit log.
 • request      — peer_id, capability, json_payload (optional, max 4,000 characters and 990 line breaks so the full payload is reviewable), timeout_ms (optional): call a capability that was granted at pairing time. Each request needs user approval.
@@ -148,11 +180,14 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         ) {
             return fail("DENIED", "The user did not approve disclosing full fingerprints.")
         }
+        val hardwareKeyAvailable = store.hardwareIdentityAvailable()
         val peers = store.trust.all().map { record ->
             DesktopLinkStatus.peer(
                 record = record,
                 endpoint = store.endpoint(record.peerId)?.let { "${it.first}:${it.second}" },
-                includeFingerprints = includeFingerprints
+                includeFingerprints = includeFingerprints,
+                identityKind = DesktopLinkIdentity.kindFor(store.identityKind(record.peerId)),
+                hardwareKeyAvailable = hardwareKeyAvailable
             )
         }
         return ok(
@@ -218,7 +253,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         val session = OmniTcpClient.connect(
             host = connectHost,
             port = port,
-            identity = store.identity(),
+            identity = store.pairingIdentity(),
             trustStore = store.trust,
             admissionHandler = admission,
             config = transportConfig()
@@ -227,6 +262,8 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             val record = pinned ?: return fail("NOT_PAIRED", "The desktop did not present the expected key.")
             store.trust.put(record)
             store.saveEndpoint(record.peerId, connectHost, port)
+            // Written before the pairing is reported, so a peer can never exist without a marker.
+            store.setIdentityKind(record.peerId, store.pairingKind())
             return ok(
                 JSONObject()
                     .put("paired", true)
@@ -234,6 +271,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                     .put("public_key_sha256", record.publicKeySha256)
                     .put("granted_capabilities", JSONArray(capabilities.sorted()))
                     .put("trust_until_epoch_ms", record.expiresAtEpochMs ?: JSONObject.NULL)
+                    .put("identity", store.pairingKind())
             )
         }
     }
@@ -254,10 +292,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                 "'${record.peerId}' was pinged a moment ago. Wait ${waitSeconds}s before checking it again."
             )
         }
-        val session = OmniTcpClient.connect(
-            connectHost, port, store.identity(), store.trust,
-            config = transportConfig()
-        )
+        val session = connectForPeer(store, record.peerId, connectHost, port)
         if (session.remotePeerId != record.peerId) {
             session.close()
             return fail("PEER_MISMATCH", "The host answered as a different peer.")
@@ -313,10 +348,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         }
         if (!approve(providedGate, preview)) return fail("DENIED", "The user did not approve this desktop request.")
 
-        val session = OmniTcpClient.connect(
-            connectHost, port, store.identity(), store.trust,
-            config = transportConfig()
-        )
+        val session = connectForPeer(store, record.peerId, connectHost, port)
         if (session.remotePeerId != record.peerId) {
             session.close()
             return fail("PEER_MISMATCH", "The host answered as a different peer.")
@@ -375,6 +407,38 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
+    /**
+     * Connect with the identity this peer is bound to.
+     *
+     * A peer with no marker predates the hardware key, so it is tried on the software key first. If
+     * the desktop refuses that pin and the peer is unmarked, one retry on the other identity covers
+     * the window where a pairing succeeded but its marker was never written, and the marker is then
+     * written from what worked. A marked peer is never retried on another key: the marker is the
+     * answer, and retrying would turn a mismatch into a silent guess.
+     */
+    private suspend fun connectForPeer(
+        store: DesktopLinkStore,
+        peerId: String,
+        host: String,
+        port: Int
+    ): SecureTransportSession {
+        val marked = store.identityKind(peerId)
+        val kind = DesktopLinkIdentity.kindFor(marked)
+        return try {
+            OmniTcpClient.connect(
+                host, port, store.identityForKind(peerId, kind), store.trust,
+                config = transportConfig()
+            )
+        } catch (rejected: HandshakeRejectedException) {
+            if (marked != null || rejected.code != "untrusted_peer") throw rejected
+            val alternative = DesktopLinkIdentity.other(kind)
+            OmniTcpClient.connect(
+                host, port, store.identityForKind(peerId, alternative), store.trust,
+                config = transportConfig()
+            ).also { store.setIdentityKind(peerId, alternative) }
+        }
+    }
+
     private fun trustExpired(peerId: String): ToolExecutionResult = fail(
         "TRUST_EXPIRED",
         "The trust period for '$peerId' has ended. Ask the user to approve a new pairing; a lapsed pairing does not renew itself."
@@ -408,10 +472,7 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         val endpoint = store.endpoint(record.peerId) ?: return false
         val connectHost = DesktopLinkPolicy.resolvePrivateHost(endpoint.first) ?: return false
         return runCatching {
-            OmniTcpClient.connect(
-                connectHost, endpoint.second, store.identity(), store.trust,
-                config = transportConfig()
-            ).use { session ->
+            connectForPeer(store, record.peerId, connectHost, endpoint.second).use { session ->
                 OmniMultiplexedConnection(session).use { connection ->
                     connection.request(
                         capability = TRANSPORT_UNPAIR,
@@ -473,6 +534,26 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             val file = File(app.filesDir, "desktop-link/trust.json")
             file.parentFile?.mkdirs()
             JsonFilePeerTrustStore(file)
+        }
+
+        override fun hardwareIdentity(peerId: String): SigningIdentity =
+            AndroidKeystoreSigningIdentity.createOrLoad(
+                context = app,
+                peerId = peerId,
+                role = PeerRole.ANDROID,
+                // StrongBox where the device reports it; the SDK falls back to the TEE-backed key
+                // when the device refuses, so this is a preference and not a requirement.
+                strongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    app.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+            )
+
+        override fun hardwareIdentityAvailable(): Boolean = AndroidKeystoreSigningIdentity.isSupported()
+
+        override fun identityKind(peerId: String): String? =
+            prefs.getString("identity_kind.$peerId", null)
+
+        override fun setIdentityKind(peerId: String, kind: String) {
+            prefs.edit().putString("identity_kind.$peerId", kind).apply()
         }
 
         @Synchronized
