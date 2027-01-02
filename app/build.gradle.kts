@@ -278,6 +278,8 @@ android {
     sourceSets {
         listOf("norm", "pro", "oem", "admin").forEach { getByName("test" + it.replaceFirstChar { c -> c.uppercase() }).java.srcDir("src/testAdvanced/java") }
         listOf("norm", "pro", "oem", "admin").forEach { getByName("test" + it.replaceFirstChar { c -> c.uppercase() }).java.srcDir("src/testAgent/java") }
+        listOf("lite", "norm", "pro", "oem", "admin").forEach { getByName("test" + it.replaceFirstChar { c -> c.uppercase() }).java.srcDir("src/sharedTest/java") }
+        getByName("androidTest").java.srcDir("src/sharedTest/java")
         listOf("pro", "oem", "admin").forEach { getByName("test" + it.replaceFirstChar { c -> c.uppercase() }).java.srcDir("src/testTeam/java") }
         listOf("lite", "norm", "pro", "admin").forEach { getByName(it).java.srcDir("src/noOem/java") }
         listOf("norm", "pro", "oem", "admin").forEach { getByName(it).java.srcDir("src/advanced/java"); getByName(it).assets.srcDir("src/advanced/assets"); getByName(it).res.srcDir("src/advanced/res") }
