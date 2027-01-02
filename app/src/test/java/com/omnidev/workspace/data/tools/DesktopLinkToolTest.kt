@@ -1,6 +1,7 @@
 package com.omnidev.workspace.data.tools
 
 import com.omnilink.transport.InMemoryPeerTrustStore
+import com.omnilink.transport.OmniMultiplexedConnection
 import com.omnilink.transport.OmniTcpServer
 import com.omnilink.transport.PeerAdmissionHandler
 import com.omnilink.transport.JvmEcSigningIdentity
@@ -10,6 +11,7 @@ import com.omnilink.transport.PeerTrustProfiles
 import com.omnilink.transport.PeerTrustStore
 import com.omnilink.transport.TransportTrustLevel
 import com.omnidev.workspace.core.policy.ConfirmationGate
+import com.omnidev.workspace.core.policy.OmniAuditLog
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -207,6 +209,48 @@ class DesktopLinkToolTest {
         assertEquals(emptySet<String>(), record!!.inboundCapabilities)
         assertEquals(setOf("desktop.read_file"), record.outboundCapabilities)
         assertNotNull(record.expiresAtEpochMs)
+
+        server.close()
+    }
+
+    @Test
+    fun `pinging twice inside the cooldown is refused and every ping is audited`() = runBlocking {
+        val desktopIdentity = JvmEcSigningIdentity.generate("desktop-ping", PeerRole.DESKTOP)
+        val server = OmniTcpServer(
+            identity = desktopIdentity,
+            trustStore = InMemoryPeerTrustStore(),
+            admissionHandler = PeerAdmissionHandler { candidate ->
+                PeerTrustProfiles.chatSandbox(candidate)
+            },
+            bindAddress = InetAddress.getLoopbackAddress(),
+            port = 0
+        )
+        server.start(
+            onSession = { session -> OmniMultiplexedConnection(session).awaitClosed() },
+            onError = {}
+        )
+        val store = store()
+        store.trust.put(
+            PeerTrustRecord(
+                peerId = desktopIdentity.peerId,
+                publicKeySha256 = desktopIdentity.publicKeySha256(),
+                trustLevel = TransportTrustLevel.FIRST_PARTY,
+                inboundCapabilities = setOf("desktop.*"),
+                outboundCapabilities = setOf("desktop.*")
+            )
+        )
+        store.saveEndpoint(desktopIdentity.peerId, "127.0.0.1", server.localPort)
+        OmniAuditLog.clearForTest()
+
+        val first = DesktopLinkTool.dispatch(store, "ping", mapOf("peer_id" to desktopIdentity.peerId))
+        val second = DesktopLinkTool.dispatch(store, "ping", mapOf("peer_id" to desktopIdentity.peerId))
+
+        assertTrue(first.output, JSONObject(first.output).getBoolean("ok"))
+        assertEquals("PING_COOLDOWN", JSONObject(second.output).getString("error"))
+        assertTrue(
+            "the ping should leave an audit line",
+            OmniAuditLog.snapshot().any { it.preview.contains(desktopIdentity.peerId) }
+        )
 
         server.close()
     }
