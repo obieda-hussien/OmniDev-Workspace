@@ -28,7 +28,7 @@ Paths above are relative to each named repository. Pin all links and follow-up e
 
 ## SDK baseline and next queue
 
-docs/prompts/00_INTEGRATION_ORDER.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
+docs/INTEGRATION_PROMPTS.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
 
 Proceed with consumer adoption in separate repository PRs, beginning with the missing services and their security/confirmation contracts. Verify actual capabilities rather than marking a numbered prompt complete from dependency declarations.
 

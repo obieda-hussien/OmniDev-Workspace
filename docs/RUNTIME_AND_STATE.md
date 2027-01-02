@@ -116,11 +116,11 @@ and a failed sweep remains visible and prevents mutation execution.
 
 ### Structured planning (P3)
 
-See [structured planning](STRUCTURED_PLANNING.md) for validated JSON plans, dependency scheduling, cycle-owned
+See [structured planning](AGENT_OS_PHASES.md) for validated JSON plans, dependency scheduling, cycle-owned
 step attribution, typed output checks, adaptive revisions and recovery. Version 19 adds only plan metadata;
 the six P1 tables and shared Room/memory engine remain authoritative. P0 remains the final task completion gate.
 
-Team-level coordinator recovery is documented separately in [P6 durable runtime](DURABLE_TEAM_RUNTIME.md). Single-agent P2 identities and tables retain their existing contracts.
+Team-level coordinator recovery is documented separately in [P6 durable runtime](AGENT_OS_PHASES.md). Single-agent P2 identities and tables retain their existing contracts.
 
 ## Runtime stability and assistant permissions
 
@@ -324,7 +324,7 @@ Open **AI Settings → Omni on your screen → Device access → Lock screen and
 
 ### Private spoken unlock
 
-Configure [Hi Omni local voice](HI_OMNI_LOCAL_WAKE.md), install an offline speech model and offline Android spoken voice, and enable **Local voice conversation after wake**. Grant **Request Android unlock**, **Assistant on the lock screen** and **Enter a spoken unlock code locally** through Android identity confirmation. Screen-off activation additionally needs the wake-screen permission and lock-screen listening enabled. Start listening while the phone is unlocked.
+Configure [Hi Omni local voice](ASSISTANT_AND_VOICE.md), install an offline speech model and offline Android spoken voice, and enable **Local voice conversation after wake**. Grant **Request Android unlock**, **Assistant on the lock screen** and **Enter a spoken unlock code locally** through Android identity confirmation. Screen-off activation additionally needs the wake-screen permission and lock-screen listening enabled. Start listening while the phone is unlocked.
 
 After the chosen phrase (default “Hi Omni”), request unlock or a task requiring the screen. The local session presents Android's own keyguard, asks for the credential privately, and waits for “confirm”. Say PIN digits individually; spell passwords with explicit letter case and symbol names; describe patterns with numbered points: top row 1–3, middle row 4–6, bottom row 7–9. Android's intermediate-point rule is applied. The code is never repeated or sent to the chat provider. Android validates the single submission. A pending task resumes only after keyguard reports unlocked. Unsupported controls, low recognition confidence, refusal, timeout or revocation require manual unlock.
 

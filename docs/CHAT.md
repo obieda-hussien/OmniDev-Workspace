@@ -83,7 +83,7 @@ Agent mode, where the run has an explicit objective, its own tools and its own r
 ### Related
 
 - `docs/AGENT_EXECUTION_RECOVERY.md` - what happens when an execution run fails.
-- `docs/DOT_CAPABILITY_GAPS.md` - how a missing capability is detected and routed.
+- `docs/NEURAL_EXPERIMENTS.md` - the capability-gap note, and how a missing capability is detected and routed.
 
 ## Source-backed chat history recall
 

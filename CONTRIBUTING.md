@@ -39,7 +39,7 @@ Use a focused branch such as `fix/assistant-window-state`, `feature/reviewed-rou
 - Keep credentials out of prompts, logs, recipe capture, screenshots and exported diagnostics where the private input contract requires that separation.
 - Preserve upstream license/copyright notices and mark modifications without replacing original authorship.
 
-The [tool execution contract](docs/TOOL_EXECUTION_CONTRACT.md), [learned-task guide](docs/LEARNED_TASKS.md), [device-lock contract](docs/DEVICE_LOCK_ACCESS.md) and [OmniLink integration](docs/OMNILINK_V3_INTEGRATION.md) are important references for changes in those areas.
+The [tool execution contract](docs/TOOL_EXECUTION_CONTRACT.md), [learned-task guide](docs/RUNTIME_AND_STATE.md), [device-lock contract](docs/RUNTIME_AND_STATE.md) and [OmniLink integration](docs/OMNILINK_V3_INTEGRATION.md) are important references for changes in those areas.
 
 ## Validation
 

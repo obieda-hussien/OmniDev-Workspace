@@ -87,7 +87,7 @@ CI compiles release Kotlin and runs unit tests across app flavors. Physical-devi
 
 ## Hi Omni: local wake phrase and personal acoustic model
 
-Available in Lite, Norm, Pro, OEM and Admin. Lite includes local wake, enrollment and ordinary assistant gestures. It excludes Accessibility and private credential entry. See [assistant permissions and runtime stability](RUNTIME_STABILITY.md).
+Available in Lite, Norm, Pro, OEM and Admin. Lite includes local wake, enrollment and ordinary assistant gestures. It excludes Accessibility and private credential entry. See [assistant permissions and runtime stability](RUNTIME_AND_STATE.md).
 
 ### Setup
 
@@ -313,7 +313,7 @@ The matching Launcher catalog v3 advertises 25 commands. Home moves use get_layo
 exact item/screen IDs; conflicts/stale state are rejected atomically. set_grid uses the normal
 launcher migration and may reflow content. create_folder creates a drawer rule folder, not a
 Home icon folder; create_home_folder atomically groups existing visible Home icons. After reloadScheduled, verify with get_layout. See
-[Home schemas, examples and limits](LAUNCHER_EXPERIENCES.md) for details. Both matching signed
+[Home schemas, examples and limits](ASSISTANT_AND_VOICE.md) for details. Both matching signed
 Launcher and Workspace builds must be installed; refresh cannot add code to an older APK.
 
 ### Validation
@@ -349,7 +349,7 @@ historical documents are preserved; this guide describes only the new applicatio
 
 The public SDK intent filter now resolves to AssistantActivity. ASK_OMNI imports validated text into an unsent assistant draft; OPEN_OMNI opens that assistant. No request executes automatically or enables control. Existing draft text and in-flight work are preserved, and a recreated host does not import the same draft twice. Explicit legacy MainActivity callers still use its existing ingress handling. The matching Launcher fixes its multi-install chooser and bounds optional preferred-target persistence.
 
-Catalog version 3 adds launcher.create_home_folder for actual Home icons; see LAUNCHER_EXPERIENCES.md for the atomic grouping and execution-evidence contract. Update both installed APKs with the existing signing key; discovery cannot add implementation to an old build.
+Catalog version 3 adds launcher.create_home_folder for actual Home icons; see the launcher experiences section below for the atomic grouping and execution-evidence contract. Update both installed APKs with the existing signing key; discovery cannot add implementation to an old build.
 
 ## Launcher Home experiences
 

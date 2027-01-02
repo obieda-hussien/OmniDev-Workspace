@@ -1,6 +1,6 @@
 # Bilingual hard-negative refusal training
 
-Follow-up: [explicit domain-presence training and its false-refusal tradeoff](MULTI_INTENT_REFUSAL.md).
+Follow-up: [explicit domain-presence training and its false-refusal tradeoff](NEURAL_EXPERIMENTS.md).
 
 Starting main: `3394cc832e359343109a736de9e218ca23032926` (PR #252).
 This is a real offline training/evaluation experiment, not a production promotion,
@@ -111,7 +111,7 @@ must be reported as pending, and merge remains gated on checks/reviews.
 
 ## Next comparison
 
-The [primary-source research review](NEURAL_ALGORITHM_RESEARCH.md) distinguishes
+The [primary-source research review](NEURAL_EXPERIMENTS.md) distinguishes
 fastText, ProtoNN/Bonsai, SetFit, SNGP, energy scores, conformal methods and newer
 multi-cluster/selective routing work. None is implemented or benchmarked here.
 The evidence points toward testing a better sentence representation and a bounded

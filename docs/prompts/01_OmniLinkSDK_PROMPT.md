@@ -133,7 +133,7 @@ Bumping the SDK means: make the change here, tag a new version, then bump the ve
 
 ## Phase 8 — Define `IOmniLauncherInterface` (referenced by the Launcher prompt, never actually created)
 
-`06_Omni-launcher_PROMPT.md` says this interface "now lives in the OmniLinkSDK repo as the single source of truth" — but no phase in this file ever specified it, and it doesn't exist in the repo. Close that gap here. Launcher deliberately does **not** take this SDK as a Gradle dependency (its build is too large and fragile to add a new dependency casually — see its own prompt), so this phase produces only the interface **text** for it to copy, not a full base-class implementation.
+The Omni-launcher prompt in `docs/INTEGRATION_PROMPTS.md` says this interface "now lives in the OmniLinkSDK repo as the single source of truth" — but no phase in this file ever specified it, and it doesn't exist in the repo. Close that gap here. Launcher deliberately does **not** take this SDK as a Gradle dependency (its build is too large and fragile to add a new dependency casually — see its own prompt), so this phase produces only the interface **text** for it to copy, not a full base-class implementation.
 
 1. Add `IOmniLauncherInterface.aidl` under `com.omnilink.sdk` (or a dedicated sub-package, e.g. `com.omnilink.sdk.launcher`, if keeping the core extension surface and the launcher-specific surface visually separate is preferred):
    ```aidl
@@ -150,7 +150,7 @@ Bumping the SDK means: make the change here, tag a new version, then bump the ve
 2. This phase does not need a corresponding `Service` base class here — Launcher's own repo implements the `Stub` directly against its Lawnchair/Launcher3 internals, per its own prompt's Phase 1–2.
 3. Add a short section to `LINK_PROTOCOL.md` noting this interface's existence and pointing to the Launcher repo as where it's actually implemented, so a reader of this repo alone isn't left wondering where its implementation lives.
 
-**Acceptance criteria:** the `.aidl` file compiles standalone in this module (even with no consumer yet); its exact text is what `06_Omni-launcher_PROMPT.md` Phase 1 copies.
+**Acceptance criteria:** the `.aidl` file compiles standalone in this module (even with no consumer yet); its exact text is what that prompt's Phase 1 in `docs/INTEGRATION_PROMPTS.md` copies.
 
 ---
 
