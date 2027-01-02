@@ -12,7 +12,7 @@ from sync_repo_metadata import read_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = [
-    'README.md', 'CONTRIBUTING.md', 'CONTRIBUTORS.md', 'LICENSE.md', 'SECURITY.md',
+    'README.md', 'CONTRIBUTING.md', 'CONTRIBUTORS.md', 'LICENSE', 'SECURITY.md',
     'PRIVACY.md', 'SUPPORT.md', 'CODE_OF_CONDUCT.md', 'THIRD_PARTY_NOTICES.md',
     'docs/DEVELOPMENT.md', 'docs/REPOSITORY_MAINTENANCE.md', 'ATTRIBUTION.md',
     '.github/PULL_REQUEST_TEMPLATE.md',
@@ -65,6 +65,33 @@ def main() -> int:
             elif parsed.fragment and local.is_file() and local.suffix == '.md':
                 if unquote(parsed.fragment) not in anchors(local.read_text(encoding='utf-8')):
                     errors.append(f'{name}: missing heading anchor: {target}')
+    # Every Markdown file, not only the entry documents above: a rename or a merge that breaks a link
+    # from a file nobody reads is still a broken link, so the whole tree is checked in the same pass.
+    checked = 0
+    for path in sorted(ROOT.rglob('*.md')):
+        if '.git' in path.parts or 'build' in path.parts:
+            continue
+        name = path.relative_to(ROOT).as_posix()
+        if name in DOCUMENTS:
+            continue
+        checked += 1
+        text = path.read_text(encoding='utf-8')
+        if len(re.findall(r'^```', text, re.M)) % 2:
+            errors.append(f'{name}: unbalanced fenced code blocks')
+        for target in re.findall(r'!?\[[^\]\n]*\]\(([^)\n]+)\)', prose(text)):
+            parsed = urlsplit(target)
+            if parsed.scheme or parsed.netloc:
+                continue
+            link_count += 1
+            local = (path.parent / unquote(parsed.path)).resolve() if parsed.path else path
+            if not local.is_relative_to(ROOT):
+                errors.append(f'{name}: link escapes repository: {target}')
+            elif not local.exists():
+                errors.append(f'{name}: missing local target: {target}')
+            elif parsed.fragment and local.is_file() and local.suffix == '.md':
+                if unquote(parsed.fragment) not in anchors(local.read_text(encoding='utf-8')):
+                    errors.append(f'{name}: missing heading anchor: {target}')
+
     try:
         manifest = read_manifest()
     except (ValueError, OSError) as error:
@@ -103,7 +130,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print(f'Validated {len(DOCUMENTS)} entry documents, {link_count} local links/anchors, issue forms and repository metadata.')
+    print(f'Validated {len(DOCUMENTS)} entry documents and {checked} further Markdown files, {link_count} local links/anchors, issue forms and repository metadata.')
     return 0
 
 
