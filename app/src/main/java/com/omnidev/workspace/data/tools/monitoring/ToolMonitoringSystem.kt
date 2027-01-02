@@ -444,19 +444,3 @@ object ToolMonitoringSystem {
     }
 }
 
-/** Extension function for automatic tool-execution tracking. */
-suspend inline fun <T> monitoredExecution(
-    toolName: String,
-    parameters: Map<String, String> = emptyMap(),
-    crossinline block: suspend () -> T
-): T {
-    val traceId = ToolMonitoringSystem.startExecution(toolName, parameters)
-    return try {
-        val result = block()
-        ToolMonitoringSystem.endExecution(traceId, success = true)
-        result
-    } catch (e: Exception) {
-        ToolMonitoringSystem.endExecution(traceId, success = false, errorMessage = e.message)
-        throw e
-    }
-}

@@ -53,7 +53,6 @@ object UIReplicaPipelineTool {
     private const val HIERARCHY_SCORE_WEIGHT   = 0.20f
     private const val MAX_RETRY_ATTEMPTS       = 2
     private const val RETRY_DELAY_MS           = 800L
-    private const val OPERATION_TIMEOUT_MS     = 35_000L
     private const val CACHE_TTL_MS             = 45_000L
     private const val MAX_CACHE_SIZE           = 30
 

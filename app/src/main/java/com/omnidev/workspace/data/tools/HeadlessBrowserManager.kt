@@ -3,7 +3,6 @@ package com.omnidev.workspace.data.tools
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
@@ -15,7 +14,6 @@ import androidx.webkit.WebStorageCompat
 import kotlinx.coroutines.channels.Channel
 import android.util.AtomicFile
 import java.io.File
-import android.os.Handler
 import android.os.Looper
 import android.webkit.*
 import kotlinx.coroutines.*
@@ -60,7 +58,6 @@ import kotlin.coroutines.resumeWithException
 class HeadlessBrowserManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionMutex = Mutex()
     private val sessionCounter = AtomicInteger(0)
 
@@ -80,23 +77,6 @@ class HeadlessBrowserManager(context: Context) {
 
     /** Returns the Activity context if still alive, otherwise falls back to appContext. */
     private fun bestContext(): Context = activityContextRef?.get() ?: appContext
-
-    /**
-     * Returns true when any context in the wrapper chain is an Activity.
-     * Traversal is bounded to avoid pathological wrapper cycles.
-     */
-    private fun hasActivityInContextChain(ctx: Context): Boolean {
-        if (ctx is Activity) return true
-        var current: Context = ctx
-        repeat(MAX_CONTEXT_CHAIN_DEPTH) {
-            val wrapper = current as? ContextWrapper ?: return false
-            val base = wrapper.baseContext
-            if (base is Activity) return true
-            if (base === current) return false
-            current = base
-        }
-        return false
-    }
 
     // ─── Session Registry ────────────────────────────────────────────────────
     private val sessions = ConcurrentHashMap<String, BrowserSession>()
@@ -268,18 +248,10 @@ class HeadlessBrowserManager(context: Context) {
         private const val MAX_NETWORK_LOG            = 300
 
         // ── Readiness detection tuning ──────────────────────────────────────
-        /** No new network requests for this long → network idle */
-        private const val NETWORK_IDLE_GRACE_MS      = 600L
-        /** No DOM mutations for this long → DOM stable */
-        private const val DOM_STABLE_GRACE_MS        = 400L
         /** Max time to wait for full readiness after onPageFinished */
         private const val READINESS_MAX_WAIT_MS      = 12_000L
         /** Minimum readiness score [0-1] before returning to agent */
         private const val MIN_READINESS_SCORE        = 0.70f
-        /** How many times to retry navigate if readiness score is too low */
-        private const val NAVIGATE_RETRY_COUNT       = 1
-        /** Safety cap for walking nested ContextWrapper chains. */
-        private const val MAX_CONTEXT_CHAIN_DEPTH    = 32
 
         private val DEFAULT_BLOCKED_DOMAINS = setOf(
             "doubleclick.net", "googlesyndication.com", "googletagmanager.com",

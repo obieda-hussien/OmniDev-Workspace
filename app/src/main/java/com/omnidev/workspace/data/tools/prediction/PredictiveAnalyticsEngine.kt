@@ -100,7 +100,6 @@ object PredictiveAnalyticsEngine {
     // ═══════════════════════════════════════════════════════════════════════
     
     private val timeSeriesCache = ConcurrentHashMap<String, TimeSeries>()
-    private val forecastCache = ConcurrentHashMap<String, Forecast>()
     private val anomalyHistory = ConcurrentHashMap<String, MutableList<Anomaly>>()
     
     // ═══════════════════════════════════════════════════════════════════════

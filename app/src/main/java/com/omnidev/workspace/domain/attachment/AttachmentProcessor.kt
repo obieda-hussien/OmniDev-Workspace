@@ -327,14 +327,6 @@ class AttachmentProcessor(
         else -> AttachmentMediaType.UNKNOWN
     }
 
-    /**
-     * Fallback MIME type guess from the URI's file extension.
-     */
-    private fun guessMimeType(uri: Uri): String? {
-        val extension = MimeTypeMap.getFileExtensionFromUrl(uri.toString())
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
-    }
-
     // ──────────────────────────────────────────────
     //  Result Types
     // ──────────────────────────────────────────────

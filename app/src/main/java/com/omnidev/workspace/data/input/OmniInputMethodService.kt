@@ -21,7 +21,6 @@ class OmniInputMethodService : InputMethodService() {
     companion object {
         private const val TAG = "OmniIME"
         private const val MAX_CLIPBOARD_HISTORY = 10
-        private const val MAX_RECENT_TEXT_LENGTH = 500
         private const val MAX_FIELD_CONTEXT_CHARS = 200
 
         // ── Flows ────────────────────────────────────────────────────────────

@@ -154,11 +154,6 @@ class RunEvidenceLedger(
         if (corpus.length > MAX_CORPUS_CHARS) corpus.delete(0, corpus.length - MAX_CORPUS_CHARS)
     }
 
-    /** Bounded snippets from ledger entries, kept separate from EvidenceRef's identity/metadata contract. */
-    @Synchronized
-    internal fun snippetsByCiteId(): Map<String, String> = entries.associate { entry ->
-        (entry.callId.ifBlank { "#${entry.seq}" }) to entry.evidence
-    }
     /** Typed file-content proof, extracted before display snippets are clipped. */
     @Synchronized
     internal fun readContentEvidenceByCiteId(): Map<String, ReadContentEvidence> = readContentByCiteId.toMap()

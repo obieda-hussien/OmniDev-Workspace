@@ -244,7 +244,6 @@ object AdaptiveModeRouter {
         )
     }
 
-    internal fun estimateParallelism(text: String): Float = IntentClassifier.analyze(text).parallelism
 
     private fun classifyFailure(message: String): FailureClass {
         val error = message.lowercase()
