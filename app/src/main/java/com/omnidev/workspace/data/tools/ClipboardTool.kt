@@ -9,21 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * LLM-callable tool that provides read/write/clear access to the Android system clipboard.
- *
- * * HACKER UPGRADES:
- * 1. Reads require native clipboard access and verified non-sensitive metadata.
- * Privileged writes may be available, but privileged reads cannot verify clip sensitivity.
- * 2. Token Protection: Automatically truncates massively large clipboard items 
- * (e.g., copied base64 strings or books) to prevent LLM context overflow.
- * 3. Safe Coercion: Properly handles non-text clipboard items (URIs, Intents).
+ * The clipboard tool's declaration, held outside the Context-bound class so the contract test can build it.
+ * [ClipboardTool] delegates here, so the schema a model sees and the schema the test walks cannot drift apart.
  */
-class ClipboardTool(private val context: Context) {
-
-    companion object {
-        // Protect the LLM context window from massive copied texts
-        private const val MAX_CLIPBOARD_CHARS = 15_000
-    }
+object ClipboardToolDefinitions {
 
     fun getToolDefinitions(): List<ToolDefinition> = listOf(
         ToolDefinition(
@@ -55,6 +44,26 @@ class ClipboardTool(private val context: Context) {
             )
         )
     )
+}
+
+/**
+ * LLM-callable tool that provides read/write/clear access to the Android system clipboard.
+ *
+ * * HACKER UPGRADES:
+ * 1. Reads require native clipboard access and verified non-sensitive metadata.
+ * Privileged writes may be available, but privileged reads cannot verify clip sensitivity.
+ * 2. Token Protection: Automatically truncates massively large clipboard items 
+ * (e.g., copied base64 strings or books) to prevent LLM context overflow.
+ * 3. Safe Coercion: Properly handles non-text clipboard items (URIs, Intents).
+ */
+class ClipboardTool(private val context: Context) {
+
+    companion object {
+        // Protect the LLM context window from massive copied texts
+        private const val MAX_CLIPBOARD_CHARS = 15_000
+    }
+
+    fun getToolDefinitions(): List<ToolDefinition> = ClipboardToolDefinitions.getToolDefinitions()
 
     suspend fun execute(arguments: Map<String, String>): ToolExecutionResult = withContext(Dispatchers.IO) {
         val action = arguments["action"]?.lowercase()?.trim()
