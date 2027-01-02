@@ -6,5 +6,9 @@
   "app/src/main/res/values-ar/strings_runtime_copy.xml": {
     "purpose": "Arabic translation of the runtime sentences the user reads when a step fails or a run stops, of the task progress and recovery card, and of the line under an answer that says what the run cost.",
     "sha256": "2e9f9c9c06bc653fbf582ba65040fa9d2dd52a70d27f59c4fedaeec2e821c47a"
+  },
+  "app/src/main/res/values-ar/strings_system_descriptions.xml": {
+    "purpose": "Arabic copy of the two permission rationales and the accessibility service description, read in Android's own dialogs and settings screens.",
+    "sha256": "86aef6d3cf3eaae0d8126b466e1d9fa0ea635ace80e7effbae7ef70e8b984417"
   }
 }
