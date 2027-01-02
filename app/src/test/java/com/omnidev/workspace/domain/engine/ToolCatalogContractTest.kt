@@ -169,9 +169,10 @@ class ToolCatalogContractTest {
          * Tools that take an action and declare none. Each entry says why it is exempt, so the list is a
          * record of decisions rather than a queue of work someone forgot.
          */
-        val PINNED = listOf(
-            // #711 keeps this one as it is: it takes a free-form action and the decision to convert it is open.
-            "enhanced_intent_resolver"
-        )
+        val PINNED = emptyList<String>()
+        // Empty since `enhanced_intent_resolver` stopped taking a dispatch parameter: its `action` field was an
+        // Android intent action passed to PackageManager, never a key this tool switched on, so it is now named
+        // `intent_action` and the tool is no longer counted as one that takes an action. Anything that appears
+        // here from now on is a tool that really does dispatch on an action and does not declare its values.
     }
 }
