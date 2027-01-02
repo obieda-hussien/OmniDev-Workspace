@@ -84,7 +84,7 @@ A tool family is not a single tool count. Definitions, dispatch paths, flavors, 
 | Device permissions | [Device access](../DEVICE_ACCESS.md) |
 | Chat memory | [History recall](CHAT.md) |
 | Motion and performance | [Performance guide](RUNTIME_AND_STATE.md) |
-| Omni applications | [OmniLink](OMNILINK_V3_INTEGRATION.md), [protocol](LINK_PROTOCOL.md) |
+| Omni applications | [OmniLink](OMNILINK_V3_INTEGRATION.md), [protocol](OMNILINK_V3_INTEGRATION.md) |
 | Launcher | [Launcher integration](ASSISTANT_AND_VOICE.md) |
 | Telegram and WhatsApp | [Telegram](EXPERIMENTS_AND_AUDITS.md), [WhatsApp](../whatsapp-bridge/README.md) |
 | Future module separation | [Modularization roadmap](../MODULARIZATION_ROADMAP.md) |
