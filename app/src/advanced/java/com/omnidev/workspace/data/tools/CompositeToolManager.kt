@@ -367,37 +367,7 @@ class CompositeToolManager(
         ))
 
         // ── Input method (IME) tool ──
-        add(ToolDefinition(
-            name = "ime_tool",
-            description = "Interact with OmniDev's Input Method Service to type text into any app's " +
-                    "input field, read text near the cursor, or delete text. The OmniDev IME must " +
-                    "be enabled and active. Actions: commit_text, delete, get_selected, get_before_cursor, status, switch_back.",
-            parameters = listOf(
-                ToolParameter(
-                    name = "action",
-                    type = "string",
-                    description = "One of: commit_text, delete, get_selected, get_before_cursor, status, switch_back",
-                    required = true,
-                    // The dispatch lowercases the action; these six are every branch it has.
-                    allowedValues = listOf(
-                        "commit_text", "delete", "get_selected", "get_before_cursor", "status", "switch_back"
-                    )
-                ),
-                ToolParameter(
-                    name = "text",
-                    type = "string",
-                    description = "Text to commit (for commit_text action)",
-                    required = false,
-                    requiredForActions = listOf("commit_text")
-                ),
-                ToolParameter(
-                    name = "length",
-                    type = "string",
-                    description = "Number of chars for delete/get_before_cursor (default: 1 for delete, 100 for get)",
-                    required = false
-                )
-            )
-        ))
+        addAll(ImeToolDefinitions.getToolDefinitions())
 
         // ── Sync service control tool ──
         if (context != null) {
@@ -1654,4 +1624,45 @@ class CompositeToolManager(
             }
         }
     }
+}
+
+/**
+ * The input method tool's declaration, kept out of the manager so the contract test can build it without the
+ * manager's dependencies. [CompositeToolManager] adds it to the surface, so the schema a model sees and the
+ * schema the test walks cannot drift apart.
+ */
+object ImeToolDefinitions {
+    fun getToolDefinitions(): List<ToolDefinition> = listOf(
+        ToolDefinition(
+            name = "ime_tool",
+            description = "Interact with OmniDev's Input Method Service to type text into any app's " +
+                    "input field, read text near the cursor, or delete text. The OmniDev IME must " +
+                    "be enabled and active. Actions: commit_text, delete, get_selected, get_before_cursor, status, switch_back.",
+            parameters = listOf(
+                ToolParameter(
+                    name = "action",
+                    type = "string",
+                    description = "One of: commit_text, delete, get_selected, get_before_cursor, status, switch_back",
+                    required = true,
+                    // The dispatch lowercases the action; these six are every branch it has.
+                    allowedValues = listOf(
+                        "commit_text", "delete", "get_selected", "get_before_cursor", "status", "switch_back"
+                    )
+                ),
+                ToolParameter(
+                    name = "text",
+                    type = "string",
+                    description = "Text to commit (for commit_text action)",
+                    required = false,
+                    requiredForActions = listOf("commit_text")
+                ),
+                ToolParameter(
+                    name = "length",
+                    type = "string",
+                    description = "Number of chars for delete/get_before_cursor (default: 1 for delete, 100 for get)",
+                    required = false
+                )
+            )
+        )
+    )
 }
