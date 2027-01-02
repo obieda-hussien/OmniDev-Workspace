@@ -3,7 +3,6 @@ package com.omnidev.workspace.data.tools
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -47,9 +46,6 @@ object TaskManagerTool {
     private fun notifyChanged() { _tasksFlow.value = tasks.toList() }
 
     private fun now() = System.currentTimeMillis()
-    private fun fmtTime(ms: Long): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ms))
-
     // ── Tool definitions ─────────────────────────────────────────────────
 
     fun getToolDefinitions(): List<ToolDefinition> = listOf(

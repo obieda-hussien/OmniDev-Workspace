@@ -403,12 +403,6 @@ object EnvironmentSetupManager {
 
     suspend fun findBinary(name: String): String? = resolveBinary(name)
 
-    internal suspend fun resolveInterpreterAndEnv(venvPath: String? = null): Pair<String, String>? {
-        if (!venvPath.isNullOrBlank()) return "${venvPath.trimEnd('/')}/bin/python" to ""
-        val path = resolveBinary("python3") ?: resolveBinary("python") ?: return null
-        return path to ""
-    }
-
     suspend fun runBootstrap(
         plan: List<BootstrapStep>,
         onProgress: ((stepId: String, result: BootstrapResult) -> Unit)? = null

@@ -80,10 +80,6 @@ object AccessibilityStateManager {
     private val rootGeneration = AtomicLong(0L)
     internal fun snapshotGeneration(): Long = rootGeneration.get()
 
-    /** Last package hash used for debouncing. */
-    @Volatile
-    private var lastKnownPackage: String? = null
-
     // ── Public API ───────────────────────────────────────────────────────────
 
     /** Constant-time publication only. Never traverse a remote tree in a service callback. */

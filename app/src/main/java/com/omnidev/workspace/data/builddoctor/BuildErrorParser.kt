@@ -48,11 +48,6 @@ object BuildErrorParser {
         """^([^:]+\.java):(\d+):\s*error:\s*(.+)$""",
         RegexOption.IGNORE_CASE
     )
-    // Gradle: > Task :module:compileXxx FAILED
-    private val GRADLE_TASK_FAILED = Regex(
-        """^>\s*Task\s+([:\w-]+)\s+FAILED""",
-        RegexOption.IGNORE_CASE
-    )
     // Resource: AAPT: error: resource ... not found
     private val AAPT_ERROR = Regex(
         """^.*?(?:AAPT|aapt2).*?error:\s*(.+)$""",

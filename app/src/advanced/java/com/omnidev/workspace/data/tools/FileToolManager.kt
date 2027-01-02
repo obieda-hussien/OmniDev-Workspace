@@ -82,8 +82,6 @@ class FileToolManager(
         /** Maximum file size (in bytes) that can be created via create_file. */
         private const val MAX_CREATE_FILE_SIZE = 1_048_576L // 1 MB
 
-        /** Maximum file size (in bytes) that can be read via read_file. */
-        private const val MAX_FILE_READ_SIZE = 2_097_152L // 2 MB
 
         /** Maximum number of files allowed in multi_read operations. */
         private const val MAX_MULTI_READ_FILES = 20
