@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arabic copy of values/strings.xml: the system-facing permission and accessibility text. -->
+<resources>
+    <string name="app_name">OmniDev Workspace</string>
+    <string name="perm_control_core_description">تسمح لتطبيق مرافق موثوق موقّع بمفتاح OmniDev بإرسال أوامر بصلاحيات مرتفعة إلى OmniCoreService، بما في ذلك تنفيذ أوامر الشل والاستعلام عن حالة الجهاز. لا تمنحها أبدًا لتطبيقات لا تعرفها.</string>
+    <string name="perm_control_launcher_description">تسمح لـ OmniDev بالتحكم في مشغّلات التطبيقات الافتراضية المتوافقة عبر بروتوكول AIDL مشترك.</string>
+    <string name="accessibility_service_description">يستخدم OmniDev Workspace هذه الخدمة لقراءة الشاشة والتفاعل معها دلاليًا. يستطيع وكيل الذكاء الاصطناعي رؤية عناصر واجهة المستخدم (الأزرار وحقول النص والتسميات) في جميع التطبيقات، وتنفيذ إجراءات مثل النقر والكتابة والتمرير، دون الاعتماد على إحداثيات بكسل غير ثابتة. هذا يتيح أتمتة ذكية تدرك السياق.</string>
+</resources>

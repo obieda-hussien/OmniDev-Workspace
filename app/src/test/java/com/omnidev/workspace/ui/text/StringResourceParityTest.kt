@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class StringResourceParityTest {
 
-    private val translated = listOf("strings_runtime_copy.xml", "strings_run_status.xml")
+    private val translated = listOf("strings_runtime_copy.xml", "strings_run_status.xml", "strings.xml")
 
     @Test
     fun everyStringHasAnArabicCopy() {
@@ -46,7 +46,7 @@ class StringResourceParityTest {
 
     @Test
     fun noStringIsDefinedTwiceInOneFile() {
-        for (name in translated + "strings.xml") {
+        for (name in translated) {
             val text = resource("values/$name").readText()
             val keys = STRING.findAll(text).map { it.groupValues[1] }.toList()
             assertEquals("$name defines a key twice", keys.distinct().size, keys.size)
