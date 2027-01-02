@@ -1,9 +1,12 @@
 package com.omnidev.workspace.data.tools
 
 import com.omnilink.transport.InMemoryPeerTrustStore
+import com.omnilink.transport.OmniTcpServer
+import com.omnilink.transport.PeerAdmissionHandler
 import com.omnilink.transport.JvmEcSigningIdentity
 import com.omnilink.transport.PeerRole
 import com.omnilink.transport.PeerTrustRecord
+import com.omnilink.transport.PeerTrustProfiles
 import com.omnilink.transport.PeerTrustStore
 import com.omnilink.transport.TransportTrustLevel
 import com.omnidev.workspace.core.policy.ConfirmationGate
@@ -14,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
 
 /**
  * The refusal paths of `desktop_link`, driven through [DesktopLinkTool.dispatch] with a fake store
@@ -167,5 +171,43 @@ class DesktopLinkToolTest {
 
         assertEquals("CAPABILITY_NOT_GRANTED", errorCode(result))
         assertEquals(0, gateCalls)
+    }
+
+    @Test
+    fun `pairing writes a record with no inbound authority`() = runBlocking {
+        val desktopIdentity = JvmEcSigningIdentity.generate("desktop-pair", PeerRole.DESKTOP)
+        val server = OmniTcpServer(
+            identity = desktopIdentity,
+            trustStore = InMemoryPeerTrustStore(),
+            admissionHandler = PeerAdmissionHandler { candidate ->
+                PeerTrustProfiles.chatSandbox(candidate)
+            },
+            bindAddress = InetAddress.getLoopbackAddress(),
+            port = 0
+        )
+        server.start(onSession = { it.close() }, onError = {})
+        val store = store()
+
+        val result = DesktopLinkTool.dispatch(
+            store,
+            "trust_peer",
+            mapOf(
+                "host" to "127.0.0.1",
+                "port" to server.localPort.toString(),
+                "public_key_sha256" to desktopIdentity.publicKeySha256(),
+                "capabilities" to "desktop.read_file",
+                "trust_until" to "8h"
+            ),
+            ConfirmationGate { _, _, _ -> true }
+        )
+
+        val record = store.trust.get(desktopIdentity.peerId)
+        assertTrue(result.output, JSONObject(result.output).getBoolean("ok"))
+        assertNotNull(record)
+        assertEquals(emptySet<String>(), record!!.inboundCapabilities)
+        assertEquals(setOf("desktop.read_file"), record.outboundCapabilities)
+        assertNotNull(record.expiresAtEpochMs)
+
+        server.close()
     }
 }

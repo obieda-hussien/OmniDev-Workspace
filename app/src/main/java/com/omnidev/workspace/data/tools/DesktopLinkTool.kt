@@ -204,7 +204,9 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
                 PeerTrustProfiles.trustedDesktop(
                     candidate = candidate,
                     expectedPublicKeySha256 = fingerprint,
-                    inboundCapabilities = setOf(DesktopLinkPolicy.INBOUND_PLACEHOLDER),
+                    // Empty means deny-all inbound: the desktop cannot call into this phone at
+                    // all, rather than holding a capability that no code handles.
+                    inboundCapabilities = emptySet(),
                     outboundCapabilities = capabilities,
                     expiresAtEpochMs = expiresAtEpochMs
                 ).also { pinned = it }

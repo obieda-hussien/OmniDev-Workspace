@@ -19,12 +19,6 @@ internal object DesktopLinkPolicy {
     const val MAX_TIMEOUT_MS = 120_000L
     const val MAX_CAPABILITIES = 16
 
-    /**
-     * The transport requires explicit ACLs in both directions. Workspace runs no server, so the
-     * inbound side is an inert capability nothing handles: the desktop cannot call into the phone.
-     */
-    const val INBOUND_PLACEHOLDER = "desktop.notify"
-
     private val CAPABILITY = Regex("^[a-z][a-z0-9_.-]{0,63}$")
     private val FINGERPRINT = Regex("^[0-9a-f]{64}$")
     private val PEER_ID = Regex("^[A-Za-z0-9_.:@-]{1,64}$")
