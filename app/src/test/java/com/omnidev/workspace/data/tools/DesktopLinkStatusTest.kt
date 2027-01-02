@@ -18,7 +18,13 @@ class DesktopLinkStatusTest {
             localPeerId = "phone-1",
             localFingerprint = localFingerprint,
             peers = listOf(
-                DesktopLinkStatus.peer(record(), "192.168.1.5:49371", includeFingerprints = false)
+                DesktopLinkStatus.peer(
+                    record(),
+                    "192.168.1.5:49371",
+                    includeFingerprints = false,
+                    identityKind = DesktopLinkIdentity.KIND_SOFTWARE,
+                    hardwareKeyAvailable = true
+                )
             ),
             includeFingerprints = false
         )
@@ -26,6 +32,10 @@ class DesktopLinkStatusTest {
         assertEquals("phone-1", body.getString("local_peer_id"))
         assertEquals(8, body.getJSONArray("peers").getJSONObject(0).getString("fingerprint_prefix").length)
         assertFalse(containsFullFingerprint(body.toString()))
+        val peer = body.getJSONArray("peers").getJSONObject(0)
+        assertEquals(DesktopLinkIdentity.KIND_SOFTWARE, peer.getString("identity"))
+        assertTrue(peer.getBoolean("migration_pending"))
+        assertTrue(peer.getBoolean("hardware_key_available"))
     }
 
     @Test
@@ -33,7 +43,15 @@ class DesktopLinkStatusTest {
         val body = DesktopLinkStatus.response(
             localPeerId = "phone-1",
             localFingerprint = localFingerprint,
-            peers = listOf(DesktopLinkStatus.peer(record(), null, includeFingerprints = true)),
+            peers = listOf(
+                DesktopLinkStatus.peer(
+                    record(),
+                    null,
+                    includeFingerprints = true,
+                    identityKind = DesktopLinkIdentity.KIND_HARDWARE,
+                    hardwareKeyAvailable = true
+                )
+            ),
             includeFingerprints = true
         )
 

@@ -25,7 +25,9 @@ internal object DesktopLinkStatus {
     fun peer(
         record: PeerTrustRecord,
         endpoint: String?,
-        includeFingerprints: Boolean
+        includeFingerprints: Boolean,
+        identityKind: String,
+        hardwareKeyAvailable: Boolean
     ): JSONObject {
         val peer = JSONObject()
             .put("peer_id", record.peerId)
@@ -36,6 +38,12 @@ internal object DesktopLinkStatus {
             .put("trust_until_epoch_ms", record.expiresAtEpochMs ?: JSONObject.NULL)
             .put("legacy_bare_pin", DesktopLinkTrust.isLegacyBarePin(record))
             .put("bounded_level_fits", DesktopLinkTrust.fitsBoundedLevel(record))
+            .put("identity", identityKind)
+            .put("hardware_key_available", hardwareKeyAvailable)
+            .put(
+                "migration_pending",
+                DesktopLinkIdentity.migrationPending(identityKind, hardwareKeyAvailable)
+            )
             .put("endpoint", endpoint ?: JSONObject.NULL)
         if (includeFingerprints && record.publicKeySha256.length == FULL_FINGERPRINT_CHARS) {
             peer.put("public_key_sha256", record.publicKeySha256)
