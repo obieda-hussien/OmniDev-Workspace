@@ -18,7 +18,7 @@ Validation covers foreground/background sequencing, companion permissions, denia
 
 ## Lock screen and sensitive access
 
-The access center now has separate authenticated opt-ins for waking the display, requesting Android unlock, assistant presence on the lock screen, semantic lock-screen inspection and Android Settings access. Admin can also store a local encrypted PIN and authorize one keypad attempt for 15 minutes, without exposing the code to the model. See [setup, limits and verification](docs/DEVICE_LOCK_ACCESS.md). Every new scope starts disabled; Admin automatic action approval does not grant user consent.
+The access center now has separate authenticated opt-ins for waking the display, requesting Android unlock, assistant presence on the lock screen, semantic lock-screen inspection and Android Settings access. Admin can also store a local encrypted PIN and authorize one keypad attempt for 15 minutes, without exposing the code to the model. See [setup, limits and verification](docs/RUNTIME_AND_STATE.md). Every new scope starts disabled; Admin automatic action approval does not grant user consent.
 
 ## Access paths
 

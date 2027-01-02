@@ -7,18 +7,18 @@ Six self-contained prompts, one per repository, kept as the historical record of
 > Historical integration and prompt index. For the current application inventory, five flavors, Room v17, and the local decision engine, read [README.md](../README.md), [PROJECT_ARCHITECTURE.md](../PROJECT_ARCHITECTURE.md), and [DECISION_ENGINE.md](../DECISION_ENGINE.md). The prompts below describe design intent and must be reconciled with code before implementation.
 
 
-The coding agent (Jules / Claude Code) only ever works inside **one repo per session**. Each file below is a self-contained prompt for one repo. Feed them **in this order**:
+The coding agent (Jules / Claude Code) only ever works inside **one repo per session**. Each file below is a self-contained prompt for one repo. Feed them **in this order**. Prompts 01 and 02 are separate files; prompts 03 through 08 are sections of this page:
 
-| Order | File | Repo | Phases | Depends on |
+| Order | Prompt | Repo | Phases | Depends on |
 |---|---|---|---|---|
 | 1 | `01_OmniLinkSDK_PROMPT.md` | OmniLinkSDK | 11, all complete | none — build & tag this first |
 | 2 | `02_OmniDev-Workspace_PROMPT.md` | OmniDev-Workspace | 8 | OmniLinkSDK tagged release |
-| 3 | `03_OmniEqualizer_PROMPT.md` | OmniEqualizer | 3 | OmniLinkSDK tagged release |
-| 4 | `04_OmniNote_PROMPT.md` | OmniNote | 4 | OmniLinkSDK tagged release |
-| 5 | `05_OmniMemoria_PROMPT.md` | OmniMemoria | 3 | OmniLinkSDK tagged release |
-| 6 | `06_Omni-launcher_PROMPT.md` | Omni-launcher | 5 | one `.aidl` file copied from OmniLinkSDK Phase 8, not a full dependency |
-| 7 | `07_OmniPriceWatch_PROMPT.md` | OmniPriceWatch | 5 | OmniLinkSDK tag + Workspace's heartbeat (file 02, Phase 6) |
-| 8 | `08_OmniDev-Workspace_PaymentVault_PROMPT.md` | OmniDev-Workspace (same repo as file 02, separate addendum) | 8 | files 01–02; not exposed via the extension protocol at all |
+| 3 | The OmniEqualizer prompt, below | OmniEqualizer | 3 | OmniLinkSDK tagged release |
+| 4 | The OmniNote prompt, below | OmniNote | 4 | OmniLinkSDK tagged release |
+| 5 | The OmniMemoria prompt, below | OmniMemoria | 3 | OmniLinkSDK tagged release |
+| 6 | The Omni-launcher prompt, below | Omni-launcher | 5 | one `.aidl` file copied from OmniLinkSDK Phase 8, not a full dependency |
+| 7 | The OmniPriceWatch prompt, below | OmniPriceWatch | 5 | OmniLinkSDK tag + Workspace's heartbeat (file 02, Phase 6) |
+| 8 | The PaymentVault prompt, below | OmniDev-Workspace (same repo as file 02, separate addendum) | 8 | files 01–02; not exposed via the extension protocol at all |
 | — | `generate_omni_shared_keystore.sh` | run once, in Termux, before any app is release-built | n/a — a script, not a prompt | referenced by file 02's Phase 8 |
 
 ---
@@ -392,7 +392,7 @@ Build this first because everything else depends on these values existing and be
 
 1. A dedicated Settings screen (separate Activity, not reachable from any agent tool call) where the user — after biometric re-auth — sets: the merchant domain allowlist, per-transaction spend cap, cumulative daily/weekly spend cap, a "trivial amount" threshold below which a payment can proceed with post-hoc notification instead of a pre-payment confirmation, and a **velocity limit** (max transactions allowed within a rolling time window — e.g. default "max 1 per 5 minutes, max 3 per day," user-adjustable).
 2. **Structural guarantee, not a convention:** audit the agent's full tool registry and confirm there is no tool — none, ever — that can modify the allowlist, either spend cap, or the trivial-amount threshold. These values are read-only from the agent's execution path.
-3. Store these values using the same modern pattern as Phase 2's vault: Keystore-backed keys, accessed through Jetpack DataStore with Tink-based encryption — not `EncryptedSharedPreferences`, which Google has deprecated (see the note in `04_OmniNote_PROMPT.md` Phase 1 for why). A setting this security-critical shouldn't be built on a library Google itself has moved away from.
+3. Store these values using the same modern pattern as Phase 2's vault: Keystore-backed keys, accessed through Jetpack DataStore with Tink-based encryption — not `EncryptedSharedPreferences`, which Google has deprecated (see the note in the OmniNote prompt's Phase 1 on this page for why). A setting this security-critical shouldn't be built on a library Google itself has moved away from.
 
 **Acceptance criteria:** a code-level check (lint rule, test, or manual audit) confirms zero agent-invokable code paths write to allowlist/caps/threshold storage; changing any of them requires a fresh biometric prompt every time, no session-level "already authenticated" shortcut.
 

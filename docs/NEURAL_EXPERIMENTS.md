@@ -7,7 +7,7 @@ The record of the local decision specialists: the algorithm research, the offlin
 Sources inspected on 2026-11-13. These are research candidates, not implemented
 algorithms or reproduced performance results unless explicitly stated below.
 Our actual [bilingual experiment](BILINGUAL_REFUSAL_TRAINING.md) remains separate.
-The subsequent [independent domain-presence baseline](MULTI_INTENT_REFUSAL.md) is also
+The subsequent [independent domain-presence baseline](NEURAL_EXPERIMENTS.md) is also
 implemented and measured; it is not a reproduction of any algorithm in the table.
 
 ### Findings and boundaries
@@ -100,7 +100,7 @@ exclude the JVM, arrays, activations, features and application memory. No model 
 Before application integration: curate independently labelled real tasks, evaluate ranking/abstention
 and calibration against deterministic baselines, test API 30 on hardware, then use shadow-only rollout.
 
-The separate [bilingual text experiment](TEXT_INTENT_EXPERIMENT.md) now exercises a bounded text encoder,
+The separate [bilingual text experiment](NEURAL_EXPERIMENTS.md) now exercises a bounded text encoder,
 an authored multilingual corpus, a centroid comparison and text-checkpoint parity. Its results do not
 authorize production integration.
 
@@ -260,7 +260,7 @@ feature/hyperparameter decisions, including ambiguity, out-of-domain, negation a
 Only demonstrated improvements over deterministic baselines and real API 30 hardware measurements can justify
 a shadow adapter in the app. P0/P2/P5/P6 and flavor authorization remain final authorities.
 
-The [frozen-model risk audit](DECISION_RISK_EVALUATION.md) adds separate ambiguity/out-of-scope
+The [frozen-model risk audit](NEURAL_EXPERIMENTS.md) adds separate ambiguity/out-of-scope
 challenges and selective-error/calibration metrics. Its observed failures reinforce the deployment block.
 
 ## Independent domain-presence follow-up
@@ -342,14 +342,14 @@ prior refusal preservation, caller-array mutation and malformed/budgeted contrac
 Local source/target-8 fitting and compiled checks were run. Strict `--release 8`, JUnit
 and application regressions for the revised PR remain CI work until observed passing.
 This is an independent binary-head baseline, not ProtoNN, SetFit, SNGP, fastText, Jev
-or a trained semantic language encoder. The [research review](NEURAL_ALGORITHM_RESEARCH.md)
+or a trained semantic language encoder. The [research review](NEURAL_EXPERIMENTS.md)
 records those separate candidates and their limits. The next experiment needs improved
 representations and fresh reviewed bilingual data rather than tuning these now-observed
 regression thresholds to make a better-looking report.
 
 ## Separate refusal gate experiment
 
-Android parity and measurement harness: [standalone validation](NEURAL_ANDROID_VALIDATION.md).
+Android parity and measurement harness: [standalone validation](NEURAL_EXPERIMENTS.md).
 
 Starting main: `b07e2e4aef20d3562df759245d27a4596e99cd82`. The previous joint six-class
 model improved a narrow English subset but changed the original five-domain classifier,
@@ -478,7 +478,7 @@ Future deployment requires fresh independent bilingual evaluation, regression re
 OOD/ambiguity coverage and actual API 30 hardware latency/memory measurements. Do not
 tune against the already-observed tests and report them as unseen generalization.
 
-The [separate refusal gate](SEPARATE_REJECTION_GATE.md) explores freezing the original
+The [separate refusal gate](NEURAL_EXPERIMENTS.md) explores freezing the original
 domain head to avoid the joint model's domain-score regression. It retains explicit
 accepted-coverage counters and includes whole-text timing, not just kernel timing.
 
@@ -908,7 +908,7 @@ APK because the app does not declare a dependency on this module.
   explicit abstention and caller-provided calibration temperature. No language
   encoder, tool execution or permission decisions. Desktop-only supervised
   training and portable checkpoint experiments are described in
-  [Offline decision training](NEURAL_DECISION_TRAINING.md).
+  [Offline decision training](NEURAL_EXPERIMENTS.md).
 
 ### Important limits
 * NOT a port of Racore's Mega-RAM-100K weights/architecture. It neither
@@ -971,7 +971,7 @@ neural tool selection, change permissions, or modify P0/P2/P5/P6.
 
 The separate refusal gate preserves the original domain distribution, but its
 rejection quality remains insufficient for production. Android compatibility and
-latency evidence cannot fix that limitation. See [the experiment](SEPARATE_REJECTION_GATE.md).
+latency evidence cannot fix that limitation. See [the experiment](NEURAL_EXPERIMENTS.md).
 
 ### Correctness contract
 
@@ -1033,7 +1033,7 @@ parity field and the invocation ID before accepting a correctness report.
 The opt-in Android benchmark now rotates six modes over twelve batches: the original
 dense/sparse single and gated paths, plus rich dense/sparse. It still excludes model
 construction/cold start and has no timing assertions or physical-phone claim. See
-[the full experiment](RICH_TEXT_PRESENCE.md) for quality and host-cost tradeoffs.
+[the full experiment](NEURAL_EXPERIMENTS.md) for quality and host-cost tradeoffs.
 
 ### Measurement limits
 
@@ -1091,11 +1091,11 @@ Build alongside Autopilot, not inside an unrestricted event executor. Reuse the 
 | User-facing idea | What Omni already has | Next useful addition |
 | --- | --- | --- |
 | Activity outside chat | A [durable background chat registry](../app/src/main/java/com/omnidev/workspace/data/background/BackgroundChatTaskStore.kt), Scheduled Tasks and in-chat execution evidence | **First slice:** Scheduled Tasks → Work activity, showing aggregate recorded run states on demand. Next: a list with one row per run and a safe jump to its originating conversation. |
-| File and artifact delivery | Project files, attachments and [durable generated media](CHAT_MEDIA_AND_UNLOCK_RECOVERY.md) | One artifact list with provenance, clear export preview and native Android sharing only when explicitly chosen. |
+| File and artifact delivery | Project files, attachments and [durable generated media](CHAT.md) | One artifact list with provenance, clear export preview and native Android sharing only when explicitly chosen. |
 | Browser collaboration | [Headless browser sessions](../app/src/main/java/com/omnidev/workspace/data/tools/HeadlessBrowserManager.kt) and a visible browser viewer | Hand the exact current session to the owner for a login or decision; continue only once control is explicitly returned. No copying credentials between sessions. |
-| Connected apps | A [tool and skill catalog](TOOL_AND_SKILL_CATALOG.md) and [Google connection roadmap](GOOGLE_CONNECTIONS_ROADMAP.md) | Report Not linked / Ready / Needs permission per operation using real runtime state. Registration alone is not readiness. |
-| Voice and companion | [Local wake phrase](HI_OMNI_LOCAL_WAKE.md) and [virtual companion](virtual-companion.md) | Improve visual state feedback for listening, thinking and waiting before introducing another wake path. |
-| Concurrent background work and event watches | [Live steering](LIVE_AGENT_STEERING.md), scheduled jobs and [notify-only Autopilot](AUTOPILOT_EVENT_TASKS.md) | Keep this separate: bounded, durable event execution with explicit stop/restart behavior. |
+| Connected apps | A [tool and skill catalog](TOOL_AND_SKILL_CATALOG.md) and [Google connection roadmap](GOOGLE_CONNECTIONS.md) | Report Not linked / Ready / Needs permission per operation using real runtime state. Registration alone is not readiness. |
+| Voice and companion | [Local wake phrase](ASSISTANT_AND_VOICE.md) and [virtual companion](virtual-companion.md) | Improve visual state feedback for listening, thinking and waiting before introducing another wake path. |
+| Concurrent background work and event watches | [Live steering](RUNTIME_AND_STATE.md), scheduled jobs and [notify-only Autopilot](AUTOPILOT_EVENT_TASKS.md) | Keep this separate: bounded, durable event execution with explicit stop/restart behavior. |
 
 ### Work activity first-slice acceptance
 

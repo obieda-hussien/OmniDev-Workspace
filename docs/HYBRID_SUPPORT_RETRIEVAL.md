@@ -3,7 +3,7 @@
 This is documentation retrieval for possible larger-model context, not a generative model,
 chat-title model, execution authorizer or completion verifier. It is not enabled in the normal
 APK. P0/P2/P5/P6, edition permissions and provider routing are unchanged. History titles remain
-the separate deterministic metadata feature described in [history metadata](CHAT_HISTORY_METADATA.md).
+the separate deterministic metadata feature described in [history metadata](CHAT.md).
 
 ## Why change the representation
 

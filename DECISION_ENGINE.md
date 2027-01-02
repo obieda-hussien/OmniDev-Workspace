@@ -64,7 +64,7 @@ Abbreviated `domain/` and `data/` paths start at `app/src/main/java/com/omnidev/
 
 ## Model-assisted local decision experiment
 
-The optional [local structured decision probe](docs/LOCAL_STRUCTURED_DECISION_PROBE.md) compares the deterministic heuristic with an already-loaded user-selected GGUF model. It is not part of AUTO and does not authorize actions or mode changes. It enforces a closed JSON contract, rejects malformed/ambiguous outputs, and reports file size, available RAM, process PSS, and latency. The runtime memory guard is sampled rather than a hard allocator limit, so only device benchmarks can establish whether a model fits the target memory budget.
+The optional [local structured decision probe](docs/NEURAL_EXPERIMENTS.md) compares the deterministic heuristic with an already-loaded user-selected GGUF model. It is not part of AUTO and does not authorize actions or mode changes. It enforces a closed JSON contract, rejects malformed/ambiguous outputs, and reports file size, available RAM, process PSS, and latency. The runtime memory guard is sampled rather than a hard allocator limit, so only device benchmarks can establish whether a model fits the target memory budget.
 
 Do not add a second inference runtime or bundle model weights by default. First evaluate accuracy, Arabic/English coverage, latency and PSS on held-out requests; keep existing permission gates and user-controlled mode-switch policy authoritative.
 

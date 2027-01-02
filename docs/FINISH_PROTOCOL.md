@@ -58,7 +58,7 @@ A matching digest alone is not accepted as proof.
 ## Lifecycle limits (read before relying on it)
 
 The ledger and run state are in memory and scoped to one `AgentPipeline.execute` call. Runs bound by the protocol are
-also written to the persistent task store (see [persistent task state](PERSISTENT_TASK_STATE.md)) when it is wired.
+also written to the persistent task store (see [persistent task state](RUNTIME_AND_STATE.md)) when it is wired.
 
 | Event | Ledger / run state |
 | --- | --- |

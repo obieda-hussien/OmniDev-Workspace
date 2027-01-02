@@ -36,7 +36,7 @@ Paths below start at `app/src/main/java/com/omnidev/workspace/`.
 
 ## Storage and evidence retrieval
 
-Room v19 stores chats, system knowledge, execution logs, memories, repository symbols, scheduled tasks and shared memory. Chat recall uses original messages and source IDs; see [recall limits](docs/CHAT_HISTORY_RECALL.md). Code retrieval indexes a selected scope and returns local snippets with file/line references. A retrieved snippet does not prove that the rest of a file is irrelevant.
+Room v19 stores chats, system knowledge, execution logs, memories, repository symbols, scheduled tasks and shared memory. Chat recall uses original messages and source IDs; see [recall limits](docs/CHAT.md). Code retrieval indexes a selected scope and returns local snippets with file/line references. A retrieved snippet does not prove that the rest of a file is irrelevant.
 
 ## Flavors and privileged integrations
 

@@ -13,7 +13,7 @@ OmniDev Workspace combines chat, tool agents, teams, a floating assistant, chat 
 | Maintenance | `scripts/` | Source metrics, tool/skill inventory and repository security checks |
 | WhatsApp bridge | `whatsapp-bridge/` | Termux bridge, setup and execution |
 | Operating and integration guides | `docs/` and specialized root documents | Assistant, access, memory, performance and OmniLink |
-| Planning materials | `docs/prompts/00_INTEGRATION_ORDER.md`, `docs/prompts/01_...` through `docs/prompts/08_..._PROMPT.md` | Historical Omni specifications; compare with source before implementation |
+| Planning materials | `docs/INTEGRATION_PROMPTS.md`, `docs/prompts/01_...` and `docs/prompts/02_..._PROMPT.md` | Historical Omni specifications; compare with source before implementation |
 
 ## Entry points
 
@@ -80,13 +80,13 @@ A tool family is not a single tool count. Definitions, dispatch paths, flavors, 
 | Layers and contracts | [Architecture](../PROJECT_ARCHITECTURE.md) |
 | Quick entry points | [Mental map](../MENTAL_MAP.md) |
 | AUTO and outcome learning | [Decision engine](../DECISION_ENGINE.md) |
-| Floating assistant | [Screen assistant](SCREEN_ASSISTANT.md) |
+| Floating assistant | [Screen assistant](ASSISTANT_AND_VOICE.md) |
 | Device permissions | [Device access](../DEVICE_ACCESS.md) |
-| Chat memory | [History recall](CHAT_HISTORY_RECALL.md) |
-| Motion and performance | [Performance guide](UI_PERFORMANCE.md) |
+| Chat memory | [History recall](CHAT.md) |
+| Motion and performance | [Performance guide](RUNTIME_AND_STATE.md) |
 | Omni applications | [OmniLink](OMNILINK_V3_INTEGRATION.md), [protocol](LINK_PROTOCOL.md) |
-| Launcher | [Launcher integration](LAUNCHER_INTEGRATION.md) |
-| Telegram and WhatsApp | [Telegram](TELEGRAM_INTEGRATION.md), [WhatsApp](../whatsapp-bridge/README.md) |
+| Launcher | [Launcher integration](ASSISTANT_AND_VOICE.md) |
+| Telegram and WhatsApp | [Telegram](EXPERIMENTS_AND_AUDITS.md), [WhatsApp](../whatsapp-bridge/README.md) |
 | Future module separation | [Modularization roadmap](../MODULARIZATION_ROADMAP.md) |
 | Attribution | [Attribution](../ATTRIBUTION.md) |
 

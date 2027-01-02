@@ -68,4 +68,4 @@ If a real credential leaks, revoke/rotate it at the issuing provider before trea
 
 A fix should preserve or strengthen receiver/runtime enforcement, include a regression that reproduces the boundary failure and state its device/provider validation limits. Coordinate cross-app fixes when the caller and receiver share a protocol. Keep credentials, signing keys and real private reports out of public test fixtures.
 
-See [Privacy](PRIVACY.md), [Contributing](CONTRIBUTING.md), [tool contracts](docs/TOOL_EXECUTION_CONTRACT.md) and [device-lock access](docs/DEVICE_LOCK_ACCESS.md).
+See [Privacy](PRIVACY.md), [Contributing](CONTRIBUTING.md), [tool contracts](docs/TOOL_EXECUTION_CONTRACT.md) and [device-lock access](docs/RUNTIME_AND_STATE.md).

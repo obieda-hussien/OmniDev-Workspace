@@ -40,7 +40,7 @@ matched by the launcher's local consent and receiving-side flavor ceiling.
 
 Public `ASK_OMNI` / `OPEN_OMNI` intents are a separate user-visible draft/chat entry point. They do
 not require BIND_EXTENSION or authorize launcher mutations. Payloads and limits are documented in
-[docs/LAUNCHER_INTEGRATION.md](LAUNCHER_INTEGRATION.md) and the
+[docs/ASSISTANT_AND_VOICE.md](ASSISTANT_AND_VOICE.md) and the
 [SDK launcher contract](https://github.com/obieda-hussien/OmniLinkSDK/blob/main/docs/LAUNCHER_CONTRACT.md)
 (after that documentation proposal merges).
 
@@ -108,7 +108,7 @@ matched by the launcher's local consent and receiving-side flavor ceiling.
 
 Public `ASK_OMNI` / `OPEN_OMNI` intents are a separate user-visible draft/chat entry point. They do
 not require BIND_EXTENSION or authorize launcher mutations. Payloads and limits are documented in
-[docs/LAUNCHER_INTEGRATION.md](LAUNCHER_INTEGRATION.md) and the
+[docs/ASSISTANT_AND_VOICE.md](ASSISTANT_AND_VOICE.md) and the
 [SDK launcher contract](https://github.com/obieda-hussien/OmniLinkSDK/blob/main/docs/LAUNCHER_CONTRACT.md)
 (after that documentation proposal merges).
 
@@ -231,7 +231,7 @@ resume is a feature of the SDK's encrypted network data plane, not of this URI p
 #### Omni Launcher integration
 
 Workspace provides a public question-draft activity entry point and a separate
-same-signer launcher extension path. See [docs/LAUNCHER_INTEGRATION.md](LAUNCHER_INTEGRATION.md)
+same-signer launcher extension path. See [docs/ASSISTANT_AND_VOICE.md](ASSISTANT_AND_VOICE.md)
 for all six capabilities, exact payloads, local consent, flavor ceilings, dry-run/approval behavior,
 limits, and the distinction from legacy LauncherConnectionManager. Both callers and receivers
 apply the policy. Search is a user-visible draft handoff, not a privileged agent submission.
@@ -271,7 +271,7 @@ Paths above are relative to each named repository. Pin all links and follow-up e
 
 #### SDK baseline and next queue
 
-docs/prompts/00_INTEGRATION_ORDER.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
+docs/INTEGRATION_PROMPTS.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
 
 Proceed with consumer adoption in separate repository PRs, beginning with the missing services and their security/confirmation contracts. Verify actual capabilities rather than marking a numbered prompt complete from dependency declarations.
 
@@ -397,7 +397,7 @@ Paths above are relative to each named repository. Pin all links and follow-up e
 
 ### SDK baseline and next queue
 
-docs/prompts/00_INTEGRATION_ORDER.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
+docs/INTEGRATION_PROMPTS.md marks all eleven SDK phases complete. Workspace and Launcher already consume v3.0.0. The owner identifies the public v3.0.0 tag dated September 24 and seven SDK Dependabot PRs as the remaining SDK queue. This audit does not turn consumer gaps into SDK feature requests or claim those dependency PRs were reviewed.
 
 Proceed with consumer adoption in separate repository PRs, beginning with the missing services and their security/confirmation contracts. Verify actual capabilities rather than marking a numbered prompt complete from dependency declarations.
 

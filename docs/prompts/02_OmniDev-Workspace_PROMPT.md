@@ -46,7 +46,7 @@ The SDK only knows about generic infrastructure concepts — a caller, a request
 
 ## Phase 4 — Unify extension tools with the existing MCP tool pipeline
 
-1. Extend the existing `McpRegistry` translation pattern (from `mcp_plan.md`) to also enumerate currently-bound extensions from `ExtensionConnectionManager`.
+1. Extend the existing `McpRegistry` translation pattern (from the MCP implementation plan in `docs/MCP.md`) to also enumerate currently-bound extensions from `ExtensionConnectionManager`.
 2. Prefix locally-bound extension tools `ext_[app_name]_`, mirroring the `mcp_[server_name]_` convention already used, so `ToolDefinition` objects are source-agnostic to the LLM.
 3. In `AgentPipeline.kt`, merge `McpRegistry.fetchAllAvailableTools()` and the new extension-tool list into one `toolDefs` array before each completion call.
 4. Route any tool call starting with `ext_` through `ExtensionConnectionManager.execute(appName, action, payload)`, parallel to how `mcp_` calls already route through `McpHttpClient`. **Implement `execute()` as a suspend function calling `executeActionAsync` + awaiting the `IOmniResultCallback` result, not the synchronous `executeAction`.** Per the SDK's Phase 7 guidance, the sync path blocks a binder thread in the *callee's* process for the full duration of the call — since agent tool calls routinely trigger real work (DB queries, network fetches, file I/O) in the satellite app, defaulting to the async path here is what actually delivers on the "never block the binder thread" guarantee the SDK's base class was designed around.

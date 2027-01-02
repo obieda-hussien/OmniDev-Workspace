@@ -29,7 +29,7 @@ not introduce a new repository-wide license or relicense upstream/third-party ma
 
 The proposal on feature/omni-launcher-integration adds public question draft ingress, singleTop
 navigation, preservation of existing drafts/runs, a launcher capability ceiling and agent guidance.
-Its checks are described in [docs/LAUNCHER_INTEGRATION.md](docs/LAUNCHER_INTEGRATION.md).
+Its checks are described in [docs/ASSISTANT_AND_VOICE.md](docs/ASSISTANT_AND_VOICE.md).
 The Launcher side implements the app-owned settings/UI capabilities. The SDK supplies the existing
 v3.0.0 protocol and trust primitives; there is no new SDK release or ABI change for this proposal.
 
