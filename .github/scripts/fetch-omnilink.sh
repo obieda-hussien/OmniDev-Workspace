@@ -2,8 +2,17 @@
 set -euo pipefail
 
 # OmniLink v3 is a multi-module Gradle publication. The aggregate is POM-only:
-# NEVER request OmniLinkSDK-v3.0.0.aar (that file cannot exist).
-VERSION="${OMNILINK_VERSION:-v3.0.0}"
+# NEVER request OmniLinkSDK-<version>.aar (that file cannot exist).
+#
+# The staged version must be the one the app actually depends on. When it lags the pinned
+# coordinates, Gradle resolves from JitPack directly and the retry/backoff below never runs, so the
+# default is read from the dependency line rather than written down here a second time.
+PINNED_VERSION="$(sed -n 's/.*OmniLinkSDK:omni-link-sdk:\(v[0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -n1)"
+VERSION="${OMNILINK_VERSION:-$PINNED_VERSION}"
+if [[ -z "$VERSION" ]]; then
+  echo "::error::Cannot determine which OmniLink version to stage: set OMNILINK_VERSION or pin omni-link-sdk in app/build.gradle.kts."
+  exit 1
+fi
 GROUP_PATH="com/github/obieda-hussien/OmniLinkSDK"
 DEST_ROOT="${OMNILINK_LOCAL_REPO:-$PWD/ci-m2}"
 BASE_URL="https://jitpack.io/$GROUP_PATH"
