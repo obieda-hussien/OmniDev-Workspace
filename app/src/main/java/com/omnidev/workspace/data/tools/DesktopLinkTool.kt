@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.omnidev.workspace.core.policy.ConfirmationGate
+import com.omnidev.workspace.core.policy.OmniAuditLog
 import com.omnidev.workspace.core.policy.ConfirmationKind
 import com.omnidev.workspace.core.policy.TierPolicyHolder
 import com.omnilink.transport.ExportedJvmIdentity
@@ -69,7 +70,7 @@ Talk to a paired desktop computer over the authenticated, encrypted OmniLink tra
 Actions:
 • status       — this phone's identity fingerprint and the paired desktops (ids, fingerprints, granted capabilities).
 • trust_peer   — pair a desktop. Needs host, public_key_sha256 (as shown on the desktop), capabilities (comma separated, explicit names, no wildcards) and trust_until (8h, 30d by default, or never). The user must approve a dialog showing the fingerprint and how long the trust lasts. Never pair on your own initiative.
-• ping         — peer_id (+ host/port if not remembered): check the desktop is reachable and authenticated.
+• ping         — peer_id (+ host/port if not remembered): check the desktop is reachable and authenticated. Not gated, but rate limited per peer and recorded in the audit log.
 • request      — peer_id, capability, json_payload (optional, max 4,000 characters and 990 line breaks so the full payload is reviewable), timeout_ms (optional): call a capability that was granted at pairing time. Each request needs user approval.
 • remove_peer  — peer_id: forget a paired desktop (needs approval).
 
@@ -243,6 +244,16 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
         val (record, host, port) = target
         val connectHost = DesktopLinkPolicy.resolvePrivateHost(host)
             ?: return fail("HOST_NOT_ALLOWED", "Host must resolve only to private-network addresses.")
+        // A reachability check does not need a dialog, but it is a remote action the user never
+        // sees, so it is rate limited per peer and written to the audit log instead.
+        val now = System.currentTimeMillis()
+        if (!DesktopLinkPingGuard.tryAcquire(record.peerId, now)) {
+            val waitSeconds = (DesktopLinkPingGuard.remainingMillis(record.peerId, now) + 999L) / 1000L
+            return fail(
+                "PING_COOLDOWN",
+                "'${record.peerId}' was pinged a moment ago. Wait ${waitSeconds}s before checking it again."
+            )
+        }
         val session = OmniTcpClient.connect(
             connectHost, port, store.identity(), store.trust,
             config = transportConfig()
@@ -251,11 +262,18 @@ Only private-network hosts (LAN, loopback, Tailscale-style 100.64/10, .local/.la
             session.close()
             return fail("PEER_MISMATCH", "The host answered as a different peer.")
         }
+        var roundTripMs = -1L
         val result = OmniMultiplexedConnection(session).use { connection ->
-            val roundTripMs = connection.ping()
+            roundTripMs = connection.ping()
             store.saveEndpoint(record.peerId, connectHost, port)
             ok(JSONObject().put("reachable", true).put("peer_id", record.peerId).put("round_trip_ms", roundTripMs))
         }
+        OmniAuditLog.record(
+            tier = TierPolicyHolder.current.tier,
+            autoApproved = false,
+            kind = ConfirmationKind.CONNECTED_APP_ACTION,
+            preview = "desktop_link ping ${record.peerId}: reachable in ${roundTripMs} ms"
+        )
         // The session is closed, so narrowing the record here cannot disturb a running connection.
         narrowTrustIfItFits(store, record)
         return result
