@@ -32,6 +32,10 @@ internal object DesktopLinkStatus {
             .put("fingerprint_prefix", shortFingerprint(record.publicKeySha256))
             .put("granted_capabilities", JSONArray(record.outboundCapabilities.sorted()))
             .put("expired", record.isExpired())
+            .put("trust_level", record.trustLevel.name)
+            .put("trust_until_epoch_ms", record.expiresAtEpochMs ?: JSONObject.NULL)
+            .put("legacy_bare_pin", DesktopLinkTrust.isLegacyBarePin(record))
+            .put("bounded_level_fits", DesktopLinkTrust.fitsBoundedLevel(record))
             .put("endpoint", endpoint ?: JSONObject.NULL)
         if (includeFingerprints && record.publicKeySha256.length == FULL_FINGERPRINT_CHARS) {
             peer.put("public_key_sha256", record.publicKeySha256)
