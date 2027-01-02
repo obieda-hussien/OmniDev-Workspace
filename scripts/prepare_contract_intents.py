@@ -143,6 +143,16 @@ def validate(data):
 REVIEWED_SOURCES = {
     (TOOLS+'MemoryManager.kt', 'b8a9e0235beabb77fed23dfce8ba72b12d82c49f164a19ef235221e1b36bb3ef', 49):
         ('33fbc7df5d69adb23d441d0387c34062b75ccde83c8677bbe493036cecae1761', 51),
+    # Reviewed 2 January 2027: the tool declarations in this file gained allowedValues,
+    # requiredForActions and satisfiedBy between 27 and 30 December (e012530a, 91816423,
+    # 348dee9e, 6ffad0a9), which moved the anchor from line 450 to 460. Each of those changes
+    # declared the actions a tool already implemented; the implementation did not change.
+    (TOOLS+'AdvancedSystemTools.kt', '12bee3475ec6501626953a23647b997aa6fc45be997a5984fd68153de806705f', 450):
+        ('a0a6ceee89966a0829d555262f2bed15bbd73cce12b7027fbf96aa676a1d25bc', 460),
+    # Reviewed 2 January 2027: the file was last rewritten in 48f89517 (#646). The anchor
+    # 'name = "web_search"' is still on line 29 and the tool still declares the same parameters.
+    (TOOLS+'WebSearchTool.kt', '844cc58bbff378e3753a708616752ab1d2f231947631b5b0d92b9266b26cfed2', 29):
+        ('0b7decaaa4df6e0ec072da5c37fcb6027eba35dfd9493754b39e901dc638c2c4', 29),
 }
 
 

@@ -1,10 +1,24 @@
 name: Omni Neural Core (experimental)
 
 on:
+  # The contract check pins six tool sources and one document by digest. A change to any of them
+  # can break it, so those paths belong in the trigger; a weekly run is the backstop for a pin that
+  # drifts without touching neural-core at all.
+  schedule:
+    - cron: '0 4 * * 1'
   pull_request:
     branches: [main, 'feat/chat-history-metadata', 'feat/neural-product-retrieval', 'feat/neural-support-ranking-v2', 'feat/neural-hybrid-support', 'feat/neural-support-data-v4', 'feat/neural-query-memory', 'feat/neural-selective-support', 'feat/neural-subword-support', 'feat/neural-answerability-support', 'feat/neural-recall-aware-support', 'feat/neural-paired-rescue']
     paths:
       - 'neural-core/**'
+      - 'neural-core/fixtures/contract-intents/**'
+      - 'scripts/prepare_contract_intents.py'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/AgentRuntimeTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/GitHubManagerTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/BuildDoctorTools.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/AdvancedSystemTools.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/WebSearchTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/MemoryManager.kt'
+      - 'docs/TOOL_EXECUTION_CONTRACT.md'
       - 'neural-android/**'
       - 'scripts/prepare_neural_android_fixtures.sh'
       - 'scripts/prepare_bilingual_refusal.py'
