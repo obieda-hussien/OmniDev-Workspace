@@ -101,7 +101,7 @@ Conversations, memory, learned tasks, indexed repository text and keys stay on t
 
 ## Documentation
 
-Five documents cover most of it: [Architecture](PROJECT_ARCHITECTURE.md) for the request lifecycle, [Device access](DEVICE_ACCESS.md) for permissions, [Autopilot](docs/AUTOPILOT_EVENT_TASKS.md) for background runs, [Tool contracts](docs/TOOL_EXECUTION_CONTRACT.md) for how a tool result is judged, and [Development](docs/DEVELOPMENT.md) for building. The rest are indexed in the README's documentation map and in `docs/`.
+Five documents cover most of it: [Architecture](PROJECT_ARCHITECTURE.md) for the request lifecycle, [Device access](DEVICE_ACCESS.md) for permissions, [Autopilot](docs/AUTOPILOT_EVENT_TASKS.md) for background runs, [Tool contracts](docs/TOOL_EXECUTION_CONTRACT.md) for how a tool result is judged, and [Development](docs/DEVELOPMENT.md) for building. The rest are indexed in [Project files](docs/PROJECT_FILES.md) and in `docs/`.
 
 ## License
 
