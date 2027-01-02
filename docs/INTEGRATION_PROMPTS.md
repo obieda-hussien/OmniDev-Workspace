@@ -2,6 +2,8 @@
 
 Six self-contained prompts, one per repository, kept as the historical record of how the Omni apps were to be built and integrated. The index below gives the order they were meant to be run in.
 
+## Omni Ecosystem Integration - Prompt Index
+
 > Historical integration and prompt index. For the current application inventory, five flavors, Room v17, and the local decision engine, read [README.md](../README.md), [PROJECT_ARCHITECTURE.md](../PROJECT_ARCHITECTURE.md), and [DECISION_ENGINE.md](../DECISION_ENGINE.md). The prompts below describe design intent and must be reconciled with code before implementation.
 
 
