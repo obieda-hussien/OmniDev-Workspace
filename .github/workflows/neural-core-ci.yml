@@ -1,10 +1,24 @@
 name: Omni Neural Core (experimental)
 
 on:
+  # The contract check pins six tool sources and one document by digest. A change to any of them
+  # can break it, so those paths belong in the trigger; a weekly run is the backstop for a pin that
+  # drifts without touching neural-core at all.
+  schedule:
+    - cron: '0 4 * * 1'
   pull_request:
     branches: [main, 'feat/chat-history-metadata', 'feat/neural-product-retrieval', 'feat/neural-support-ranking-v2', 'feat/neural-hybrid-support', 'feat/neural-support-data-v4', 'feat/neural-query-memory', 'feat/neural-selective-support', 'feat/neural-subword-support', 'feat/neural-answerability-support', 'feat/neural-recall-aware-support', 'feat/neural-paired-rescue']
     paths:
       - 'neural-core/**'
+      - 'neural-core/fixtures/contract-intents/**'
+      - 'scripts/prepare_contract_intents.py'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/AgentRuntimeTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/GitHubManagerTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/BuildDoctorTools.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/AdvancedSystemTools.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/WebSearchTool.kt'
+      - 'app/src/main/java/com/omnidev/workspace/data/tools/MemoryManager.kt'
+      - 'docs/TOOL_EXECUTION_CONTRACT.md'
       - 'neural-android/**'
       - 'scripts/prepare_neural_android_fixtures.sh'
       - 'scripts/prepare_bilingual_refusal.py'
@@ -261,6 +275,8 @@ jobs:
           retention-days: 30
 
   rich-text-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Rich text training + fused checkpoint parity
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -287,6 +303,8 @@ jobs:
           retention-days: 30
 
   public-bilingual-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Public Arabic-English training + checkpoint parity
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -316,6 +334,8 @@ jobs:
           retention-days: 30
 
   residual-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Bounded residual training + preservation evidence
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -342,6 +362,8 @@ jobs:
           retention-days: 30
 
   utility-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Utility-aware AdamW training + expert policy integrity
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -368,6 +390,8 @@ jobs:
           retention-days: 30
 
   prototype-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Bounded prototype fit + retention evidence
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -394,6 +418,8 @@ jobs:
           retention-days: 30
 
   expert-trust-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Counterfactual trust training + fixed-base integrity
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -423,6 +449,8 @@ jobs:
           retention-days: 30
 
   contract-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Source-anchored corpus training + policy integrity
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -449,6 +477,8 @@ jobs:
           retention-days: 30
 
   android-runtime:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Experimental neural ART parity (API 30)
     needs: java-compat
     runs-on: ubuntu-24.04
@@ -487,6 +517,8 @@ jobs:
           retention-days: 14
 
   product-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Documentation support training + guarded evidence parity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -510,6 +542,8 @@ jobs:
           retention-days: 30
 
   pairwise-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Pairwise support ranking + retained-default integrity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -533,6 +567,8 @@ jobs:
           retention-days: 30
 
   hybrid-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Bilingual field fusion + compound evidence coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -556,6 +592,8 @@ jobs:
           retention-days: 30
 
   expanded-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Expanded scenario data + matched training comparison
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -579,6 +617,8 @@ jobs:
           retention-days: 30
 
   query-memory-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Train-only query memory + scenario exclusion parity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -602,6 +642,8 @@ jobs:
           retention-days: 30
 
   query-memory-runtime:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Compact memory raw parity + host footprint audit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -626,6 +668,8 @@ jobs:
           retention-days: 30
 
   support-reliability-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Learned correctness selector + disjoint calibration
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -649,6 +693,8 @@ jobs:
           retention-days: 30
 
   subword-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Tolerant token coverage + matched augmentation training
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -672,6 +718,8 @@ jobs:
           retention-days: 30
 
   answerability-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Paired answerability fits + reserved preservation follow-up
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -695,6 +743,8 @@ jobs:
           retention-days: 30
 
   recall-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Recall-weighted fits + broad preservation guard
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -718,6 +768,8 @@ jobs:
           retention-days: 30
 
   contrastive-support-training:
+    # The weekly schedule exists to catch a drifted pin, not to retrain every model.
+    if: github.event_name != 'schedule'
     name: Balanced pairwise training + linear/nonlinear matched arms
     runs-on: ubuntu-24.04
     timeout-minutes: 15
