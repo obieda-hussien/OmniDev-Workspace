@@ -236,9 +236,10 @@ class CompositeToolManager(
             ))
             add(ToolDefinition(
                 name = "enhanced_intent_resolver",
-                description = "Resolve intents across activities, services, and receivers. Use action, uri, or mime_type.",
+                description = "Resolve intents across activities, services, and receivers. Use intent_action, uri, or mime_type. " +
+                    "This only reports which installed components would handle the intent; it never starts, sends or binds anything.",
                 parameters = listOf(
-                    ToolParameter(name = "action", type = "string", description = "Intent action (default ACTION_VIEW)", required = false),
+                    ToolParameter(name = "intent_action", type = "string", description = "Android intent action (default ACTION_VIEW)", required = false),
                     ToolParameter(name = "uri", type = "string", description = "URI to resolve (e.g., 'https://example.com')", required = false),
                     ToolParameter(name = "mime_type", type = "string", description = "MIME type to resolve (e.g., 'image/png')", required = false)
                 )
@@ -1032,7 +1033,7 @@ class CompositeToolManager(
                     ?: return ToolExecutionResult("Enhanced intent resolver requires Android context.", isError = true)
                 val res = EnhancedAppManifestAnalyzerTool.resolveIntentAll(
                     context = ctx,
-                    action = arguments["action"],
+                    action = arguments["intent_action"],
                     uri = arguments["uri"],
                     mimeType = arguments["mime_type"]
                 )
